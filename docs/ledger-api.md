@@ -32,7 +32,7 @@ A reserve and a record also carry an optional `jobKey`, and a settle and a recor
 The engine calls only `POST /v1/reserve`, `POST /v1/settle` and `POST /v1/record`. The other three
 routes (`GET /v1/today`, `GET /v1/entries`, `GET /v1/public-key`) serve dashboards and receipt
 verification. A laptop can additionally upload its finished local runs with the opt-in
-[`POST /v1/ingest`](#post-v1ingest) route, using a sync-scoped token instead of an Actions OIDC
+[`POST /v1/ingest`](#local-run-sync-post-v1ingest) route, using a sync-scoped token instead of an Actions OIDC
 token.
 
 All bodies and responses are JSON (`Content-Type: application/json`). Amounts are USD as JSON
@@ -334,7 +334,7 @@ entry:
 ```
 
 `source` is additive: it is `"actions"` or `"local"`, and an absent field defaults to `"actions"`.
-`"local"` marks a laptop run uploaded through [`POST /v1/ingest`](#post-v1ingest). It is kept so
+`"local"` marks a laptop run uploaded through [`POST /v1/ingest`](#local-run-sync-post-v1ingest). It is kept so
 a ledger can unify laptop and Actions spend by repository without ever counting a local run
 against the daily or weekly limit. A client that reads Actions figures must ignore entries whose
 `source` is `"local"`, or it double-counts them; `wachiman ledger pull` stores them in the day files

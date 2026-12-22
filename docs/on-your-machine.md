@@ -206,7 +206,7 @@ the `WACHIMAN_*` settings are read by name in `src/config.ts`
 
 - **Credentials:** `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `GH_TOKEN`,
   `TYPESAFE_API_KEY` (the ranker's key, sent only to the ranker's address),
-  `WACHIMAN_LEDGER_TOKEN` (the ledger read token) and `ACTIONS_ID_TOKEN_REQUEST_TOKEN` (GitHub's
+  `WACHIMAN_LEDGER_TOKEN` (the ledger read or sync-scoped token) and `ACTIONS_ID_TOKEN_REQUEST_TOKEN` (GitHub's
   token request secret). `OPENCODE_API_KEY` is used locally only when `WACHIMAN_OPENCODE_AUTH=api-key`
   in `wachiman local` or `wachiman ask`, and in CI when `provider: opencode` and
   `OPENCODE_AUTH_JSON` is empty; otherwise it is read only to check output for a leak and to note
@@ -262,8 +262,8 @@ or token files of Claude Code or `gh`. Claude Code finds its own sign-in through
 `CLAUDE_CONFIG_DIR`. `wachiman profile remove` says the Keychain entry is not touched
 (`src/accounts/commands.ts`). The one read inside `~/.claude` is `wachiman doctor` checking whether the
 directories `~/.claude/skills/wachiman-review`, `wachiman-loop` and `wachiman-audit` exist
-(`src/doctor/checks.ts`); it opens no file there. The one credential Wachiman reads and stores itself is the ledger read
-token you give to `wachiman ledger connect`.
+(`src/doctor/checks.ts`); it opens no file there. The one credential Wachiman reads and stores itself is the ledger token you give to
+`wachiman ledger connect`.
 
 ## What runs
 

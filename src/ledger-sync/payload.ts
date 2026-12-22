@@ -322,13 +322,16 @@ export function buildIngestBatches(input: { machine: MachineSource; label?: stri
   };
   for (const run of mapped) {
     if (current.length >= MAX_RUNS_PER_BATCH) flush();
-    current.push(run);
-    if (bodyBytes(requestOf(machine, current)) > MAX_BODY_BYTES) {
-      if (current.length === 1) throw new Error(`run ${run.id} exceeds the ${MAX_BODY_BYTES}-byte ingest body limit.`);
-      current.pop();
-      flush();
-      current = [run];
+    const candidate = [...current, run];
+    if (bodyBytes(requestOf(machine, candidate)) <= MAX_BODY_BYTES) {
+      current = candidate;
+      continue;
     }
+    if (current.length === 0) throw new Error(`run ${run.id} exceeds the ${MAX_BODY_BYTES}-byte ingest body limit.`);
+    flush();
+    if (bodyBytes(requestOf(machine, [run])) > MAX_BODY_BYTES)
+      throw new Error(`run ${run.id} exceeds the ${MAX_BODY_BYTES}-byte ingest body limit.`);
+    current = [run];
   }
   flush();
   return {

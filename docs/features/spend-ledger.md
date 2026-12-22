@@ -43,7 +43,7 @@ contract in [ledger-api.md](../ledger-api.md). Evidence: [record](../research/20
    when `DO_NOT_TRACK` is unset) to send finished laptop runs from `usage.sqlite` to `POST /v1/ingest`.
    The ledger stores them as `source: "local"`; they never count against the daily or weekly CI spend
    limits, and `GET /v1/entries` may return them beside Actions entries with the additive `source`
-   field ([ledger-api.md](../ledger-api.md#post-v1ingest)).
+   field ([ledger-api.md](../ledger-api.md#local-run-sync-post-v1ingest)).
 
 ## Modes & flags
 

@@ -9,7 +9,7 @@ import { repositoryKey } from "../history/store";
 import { deleteCredentials, normaliseLedgerUrl, resolveCredentials, writeCredentials, credentialsPath } from "./credentials";
 import { DEFAULT_PULL_DAYS, MAX_PULL_DAYS, pullLedger, realPullDeps, type PullDeps } from "./pull";
 
-export const ledgerUsage = `wachiman ledger connect <url>            ask for the read token (not echoed) and keep it, mode 0600
+export const ledgerUsage = `wachiman ledger connect <url>            ask for the ledger token (read or sync-scoped; not echoed) and keep it, mode 0600
 wachiman ledger disconnect              delete the stored credentials
 wachiman ledger pull [--since <n>d]     download the last ${DEFAULT_PULL_DAYS} days (at most ${MAX_PULL_DAYS}) of the ledger's entries
 wachiman ledger push [--all] [--dry-run] [--machine <label>]
@@ -177,13 +177,14 @@ interface PushSummary {
 
 function pushSummary(result: PushSummary): string {
   const noun = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  const batches = `${result.batches} ${result.batches === 1 ? "batch" : "batches"}`;
   const counts = `${noun(result.runs, "run")} (${noun(result.calls, "call")})`;
   const skipped = result.skipped > 0 ? `, ${result.skipped} skipped` : "";
   const dropped = result.droppedCalls > 0 ? `, ${result.droppedCalls} call(s) past the per-run limit skipped` : "";
   if (result.dryRun)
-    return `Dry run: ${counts} from ${noun(result.projects, "project")} would be sent in ${noun(result.batches, "batch")}${skipped}${dropped}; nothing was sent.\n`;
+    return `Dry run: ${counts} from ${noun(result.projects, "project")} would be sent in ${batches}${skipped}${dropped}; nothing was sent.\n`;
   if (result.batches === 0) return "Nothing to push: no finished local runs match the selected projects.\n";
-  return `Pushed ${result.confirmed} of ${counts} in ${noun(result.batches, "batch")} to account ${result.account ?? "unknown"}: ${result.accepted} accepted, ${result.updated} updated, ${result.duplicate} duplicate${skipped}${dropped}.\n`;
+  return `Pushed ${result.confirmed} of ${counts} in ${batches} to account ${result.account ?? "unknown"}: ${result.accepted} accepted, ${result.updated} updated, ${result.duplicate} duplicate${skipped}${dropped}.\n`;
 }
 
 async function runSyncConfig(args: Extract<LedgerArgs, { action: "sync-config" }>, home: string, io: LedgerIo): Promise<number> {

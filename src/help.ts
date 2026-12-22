@@ -490,7 +490,7 @@ const ledgerPage = (usage: string, summary: string, options: readonly Row[], exa
 });
 const ledgerRoot = ledgerPage(
   ledgerUsage,
-  "Connect with a read token (not the workflow's `ledger_url`), download the spend ledger's entries, and optionally upload finished local runs from ~/.wachiman/usage.sqlite. `pull` and `push` make a request only when you run them; uploads happen only through an explicit push or opt-in auto sync. Run `wachiman ledger <subcommand> --help` for one of them.",
+  "Connect with a ledger token (not the workflow's `ledger_url`), download the spend ledger's entries, and optionally upload finished local runs from ~/.wachiman/usage.sqlite. `pull` and `push` make a request only when you run them; uploads happen only through an explicit push or opt-in auto sync. Run `wachiman ledger <subcommand> --help` for one of them.",
   [],
   ["wachiman ledger connect https://ledger.example.com", "wachiman ledger pull --since 14d", "wachiman ledger push --dry-run"],
 );
@@ -504,7 +504,7 @@ const pushSummary =
 const ledgerSubs: Record<string, Page> = {
   connect: ledgerPage(
     "wachiman ledger connect <url>",
-    "Ask for the read token on standard input (not echoed) and keep it in ~/.wachiman/ledger/credentials.json, mode 0600.",
+    "Ask for the ledger token (read or sync-scoped) on standard input (not echoed) and keep it in ~/.wachiman/ledger/credentials.json, mode 0600.",
     [["<url>", "https, or http only for localhost, 127.0.0.1 or [::1]"]],
     ["wachiman ledger connect https://ledger.example.com"],
   ),

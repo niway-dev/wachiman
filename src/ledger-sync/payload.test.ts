@@ -255,6 +255,14 @@ describe("allowlisted payload mapper", () => {
     expect(built.requests.flatMap((r) => r.runs.map((x) => x.id)).sort()).toEqual(["big-1", "big-2", "big-3", "big-4"]);
   });
 
+  test("rejects a single run over the body limit both alone and after a normal run", () => {
+    const huge = "\uD800".repeat(200);
+    const calls = Array.from({ length: 200 }, (_, i) => call(i + 1, { operation: huge, label: huge, model: huge, terminal_reason: huge }));
+    const bad = input({ run: { ...run, id: "huge-1" }, calls, findings: [] });
+    expect(() => buildIngestBatches({ machine: { id: "m-1" }, runs: [bad] })).toThrow(/exceeds/);
+    expect(() => buildIngestBatches({ machine: { id: "m-1" }, runs: [input(), bad] })).toThrow(/exceeds/);
+  });
+
   test("rejects an invalid machine id and drops an unsafely shaped machine label", () => {
     expect(() => buildIngestBatches({ machine: { id: "../bad" }, runs: [] })).toThrow();
     const built = buildIngestBatches({ machine: { id: "m-1" }, label: "bad label with spaces!", runs: [input()] });
