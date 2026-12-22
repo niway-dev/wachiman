@@ -773,9 +773,7 @@ function assertVerifierModel(provider: ProviderName, config: EngineConfig): void
   const crossProvider = config.verifierProvider !== undefined;
   if (crossProvider) checkRoleModel(label, provider, model);
   if (provider === "codex" && model.startsWith("claude")) {
-    throw new UsageError(
-      `--verify on Codex needs ${label} set to a Codex model, such as gpt-6.1-sol: the verifier model is ${model}.`,
-    );
+    throw new UsageError(`--verify on Codex needs ${label} set to a Codex model, such as gpt-6.1-sol: the verifier model is ${model}.`);
   }
   if (provider === "antigravity" && (isKnownClaudeModel(model) || /^(gpt|o[1-9])(-|$)/i.test(model))) {
     throw new UsageError(
@@ -892,9 +890,7 @@ export function openLocalSession(p: {
       : { ...configEnv, WACHIMAN_PROVIDER: fallbackRun.provider, WACHIMAN_MODEL: fallbackRun.model, WACHIMAN_EFFORT: fallbackRun.effort };
   const warnings: string[] = [];
   const fromEnv = loadConfig(loadEnv, (line) => warnings.push(line), { local: true });
-  const resolvedRoles: ResolvedLocalRoles = reviewRoles
-    ? resolveLocalRoles({ envConfig: fromEnv, storedConfig })
-    : { config: fromEnv };
+  const resolvedRoles: ResolvedLocalRoles = reviewRoles ? resolveLocalRoles({ envConfig: fromEnv, storedConfig }) : { config: fromEnv };
   for (const line of warnings) {
     if (resolvedRoles.config.verify && line.startsWith("Verification stays off:")) continue;
     p.stderr(line);
@@ -1621,7 +1617,16 @@ export async function runLocal(
 ): Promise<number> {
   const outcome: LocalAttemptOutcome = {};
   const buffered: string[] = [];
-  const code = await runLocalAttempt(args, repoDir, env, { ...io, stdout: (text) => buffered.push(text) }, deps, context, undefined, outcome);
+  const code = await runLocalAttempt(
+    args,
+    repoDir,
+    env,
+    { ...io, stdout: (text) => buffered.push(text) },
+    deps,
+    context,
+    undefined,
+    outcome,
+  );
   const fallback = outcome.fallback;
   const primary = outcome.primaryProvider;
   const effort = fallback?.effort ?? outcome.effort;

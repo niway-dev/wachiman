@@ -35,7 +35,7 @@ import {
   type ProviderResult,
 } from "./types";
 
-const BINARY = "codex";
+export const BINARY = "codex";
 /** Any OpenAI key shape: `sk-…`, `sk-proj-…`, `sk-svcacct-…`. Also matches other vendors' `sk-` keys, which is fine. */
 const KEY_SHAPE = /sk-[A-Za-z0-9_-]*[A-Za-z0-9]{20,}/;
 

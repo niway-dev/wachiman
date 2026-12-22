@@ -53,13 +53,19 @@ describe("resolveLocalRoles whole-role precedence", () => {
     expect(before.verify).toBe(false);
     const on = resolveLocalRoles({
       envConfig: before,
-      storedConfig: stored({ providers: ["opencode"], roles: { verifier: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash" } } }),
+      storedConfig: stored({
+        providers: ["opencode"],
+        roles: { verifier: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash" } },
+      }),
     });
     expect(on.config.verify).toBe(true);
     const off = loadConfig({ WACHIMAN_PROVIDER: "codex", WACHIMAN_VERIFY: "0" }, () => {}, { local: true });
     const kept = resolveLocalRoles({
       envConfig: off,
-      storedConfig: stored({ providers: ["opencode"], roles: { verifier: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash" } } }),
+      storedConfig: stored({
+        providers: ["opencode"],
+        roles: { verifier: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash" } },
+      }),
     });
     expect(kept.config.verify).toBe(false);
   });

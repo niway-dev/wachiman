@@ -14,6 +14,12 @@ export interface Tools {
   claudeVersion?: string | null;
   /** What `claude auth status` prints, per configuration directory (undefined: the shell's own). */
   auth?: (configDir: string | undefined) => { status: number; stdout: string };
+  /** Local non-Claude provider CLIs. */
+  opencodeVersion?: string | null;
+  opencodeSignedIn?: boolean;
+  antigravityVersion?: string | null;
+  antigravitySignedIn?: boolean;
+  codexVersion?: string | null;
 }
 
 export interface RecordedCall {
@@ -49,6 +55,22 @@ export function fakeToolchain(tools: Tools = {}) {
     if (binary === "git") return answer(tools.git, "git version 2.43.0");
     if (binary === "tar") return answer(tools.tar, "bsdtar 3.5.3 - libarchive 3.5.3");
     if (binary === "rg" || binary === "/usr/bin/rg") return answer(tools.rg, "ripgrep 15.2.0 (rev e89fff89ac)");
+    if (binary === "opencode") {
+      if (args[0] === "--version") return answer(tools.opencodeVersion, "2.6.6");
+      if (args[0] === "auth" && args[1] === "list") {
+        const entries = tools.opencodeSignedIn === false ? [] : [{ id: "opencode-go", connections: [{ type: "oauth" }] }];
+        return { status: 0, stdout: JSON.stringify(entries), stderr: "" };
+      }
+    }
+    if (binary === "agy") {
+      if (args[0] === "--version") return answer(tools.antigravityVersion, "1.5.32");
+      if (args[0] === "models") {
+        return tools.antigravitySignedIn === false
+          ? { status: 1, stdout: "", stderr: "not signed in" }
+          : { status: 0, stdout: "gemini-4-neon\n", stderr: "" };
+      }
+    }
+    if (binary === "codex" && args[0] === "--version") return answer(tools.codexVersion, "0.153.4");
     if (args[0] === "--version") return answer(tools.claudeVersion, "2.1.321 (Claude Code)");
     if (args[0] === "auth" && args[1] === "status") {
       const out = (tools.auth ?? ((dir) => signedIn(dir)))(options.env.CLAUDE_CONFIG_DIR);

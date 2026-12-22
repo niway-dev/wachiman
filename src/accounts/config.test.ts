@@ -238,10 +238,22 @@ describe("readConfig", () => {
     ["an invalid provider in providers", (c) => ({ ...c, providers: ["opencode", "nope"] }), "providers[1]"],
     ["a non-string provider in providers", (c) => ({ ...c, providers: [3] }), "providers[0]"],
     ["roles not an object", (c) => ({ ...c, roles: [] }), "roles"],
-    ["an unknown role key", (c) => ({ ...c, roles: { reviewer: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash" } } }), "roles.reviewer"],
-    ["a role whose provider is not a provider", (c) => ({ ...c, roles: { verifier: { provider: "nope", model: "x" } } }), "roles.verifier.provider"],
+    [
+      "an unknown role key",
+      (c) => ({ ...c, roles: { reviewer: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash" } } }),
+      "roles.reviewer",
+    ],
+    [
+      "a role whose provider is not a provider",
+      (c) => ({ ...c, roles: { verifier: { provider: "nope", model: "x" } } }),
+      "roles.verifier.provider",
+    ],
     ["a role without a model", (c) => ({ ...c, roles: { verifier: { provider: "opencode" } } }), "roles.verifier.model"],
-    ["a role model with an invalid slug", (c) => ({ ...c, roles: { verifier: { provider: "opencode", model: "bad slug" } } }), "roles.verifier.model"],
+    [
+      "a role model with an invalid slug",
+      (c) => ({ ...c, roles: { verifier: { provider: "opencode", model: "bad slug" } } }),
+      "roles.verifier.model",
+    ],
     [
       "a #variant on a non-opencode role",
       (c) => ({ ...c, roles: { squadSpecialist: { provider: "codex", model: "gpt-6.1-sol#high" } } }),
@@ -266,8 +278,16 @@ describe("readConfig", () => {
     ["fallback not an object", (c) => ({ ...c, fallback: "codex" }), "fallback"],
     ["fallback without a provider", (c) => ({ ...c, fallback: { model: "gpt-6.1-sol" } }), "fallback.provider"],
     ["fallback with an invalid model", (c) => ({ ...c, fallback: { provider: "opencode", model: "bad slug" } }), "fallback.model"],
-    ["fallback with a #variant outside opencode", (c) => ({ ...c, fallback: { provider: "codex", model: "gpt-6.1-sol#high" } }), "fallback.model"],
-    ["fallback with an unknown nested key", (c) => ({ ...c, fallback: { provider: "codex", model: "gpt-6.1-sol", foo: 1 } }), "fallback.foo"],
+    [
+      "fallback with a #variant outside opencode",
+      (c) => ({ ...c, fallback: { provider: "codex", model: "gpt-6.1-sol#high" } }),
+      "fallback.model",
+    ],
+    [
+      "fallback with an unknown nested key",
+      (c) => ({ ...c, fallback: { provider: "codex", model: "gpt-6.1-sol", foo: 1 } }),
+      "fallback.foo",
+    ],
   ];
 
   test.each(routingCorruptions)("%s is corrupt and names the field", (_name, corrupt, field) => {
