@@ -1558,6 +1558,30 @@ exit 9`);
     }
   });
 
+  test("a failed per-call import returns a zero-cost auth error instead of throwing or leaking the export", async () => {
+    const binary = stubBinary(`
+if [ "$1" = "auth" ] && [ "$2" = "import" ]; then
+  echo "HTTP 403 invalid credential refresh-token-1234567890abcdef" >&2
+  exit 2
+fi
+exit 9`);
+    const saved = process.env.OPENCODE_AUTH_JSON;
+    process.env.OPENCODE_AUTH_JSON = authJson;
+    try {
+      const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "oauth-token", binary }).run(request);
+      expect(result.isError).toBe(true);
+      expect(result.terminalReason).toBe("error");
+      expect(result.costUsd).toBe(0);
+      expect(result.costKnown).toBe(true);
+      expect(result.turns).toBe(0);
+      expect(result.providerError).toBe("auth");
+      expect(result.errorText).toBe("opencode auth import failed");
+    } finally {
+      if (saved === undefined) delete process.env.OPENCODE_AUTH_JSON;
+      else process.env.OPENCODE_AUTH_JSON = saved;
+    }
+  });
+
   test("each call imports auth into fresh 0700 scratch data and removes it, never passing either secret to the child", async () => {
     const log = mkdtempSync(join(tmpdir(), "opencode-oauth-run-"));
     const binary = stubBinary(`

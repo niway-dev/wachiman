@@ -60,8 +60,9 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
   error) if any text it would post (the review body, its inline comments, thread replies, refusal
   notices and answers) contains any configured credential in the engine's environment
   (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `OPENCODE_API_KEY`, `GH_TOKEN`,
-  `GITHUB_TOKEN`, `TYPESAFE_API_KEY`, `WACHIMAN_LEDGER_TOKEN`, `ACTIONS_ID_TOKEN_REQUEST_TOKEN`)
-  plus every long secret string extracted from `OPENCODE_AUTH_JSON` — verbatim (for the
+  `GITHUB_TOKEN`, `TYPESAFE_API_KEY`, `WACHIMAN_LEDGER_TOKEN`, `ACTIONS_ID_TOKEN_REQUEST_TOKEN`),
+  plus, while an OpenCode adapter is active (provider, verifier, squad specialist or K9 provider),
+  every long secret string extracted from `OPENCODE_AUTH_JSON` — verbatim (for the
   active provider credential of any length, and for other engine environment credentials of at least
   12 characters) or in reversed, base64/base64url, hex, percent-/`\xNN`/`\uXXXX`-encoded, or
   whitespace-/punctuation-split form (for values of at least 12 characters) — or anything shaped like
@@ -128,7 +129,8 @@ call's `finally`; the export never enters child env, argv or error messages. Wit
 `XDG_DATA_HOME`/`XDG_STATE_HOME`. Both credentials are covered by the outgoing secret guard
 (`OPENCODE_API_KEY`, and every long string extracted from `OPENCODE_AUTH_JSON`, verbatim or
 obfuscated). The hosted `ubuntu-latest` workflow path, including the installer and OpenCode's
-`/proc` deny rules, is **not yet verified**. `wachiman-platform.yml` keeps its OIDC ledger guard:
+`/proc` deny rules, is **not yet verified**, nor is whether OpenCode rotates refresh tokens on use
+(if it does, a static export could need re-exporting after the first refresh). `wachiman-platform.yml` keeps its OIDC ledger guard:
 with a `ledger_url` and a job OIDC request token, `loadConfig` refuses `opencode` (only
 `claude-code` is accepted there). The footer's `ESTIMATE_NOTE` wording also remains the shared
 Claude wording.

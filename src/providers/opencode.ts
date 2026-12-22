@@ -1343,12 +1343,33 @@ export class OpencodeProvider implements ProviderAdapter {
       const started = Date.now();
       const remaining = () => Math.max(1, timeoutMs - (Date.now() - started));
       if (this.auth === "oauth-token") {
-        const authJson = parseOpencodeAuthJson(process.env[OPENCODE_AUTH_JSON_VAR]);
-        importOpencodeAuthJson(this.binary, authJson, {
-          env,
-          cwd: workDir,
-          timeoutMs: Math.min(AUTH_PROBE_TIMEOUT_MS, remaining()),
-        });
+        let importError: string | undefined;
+        try {
+          const authJson = parseOpencodeAuthJson(process.env[OPENCODE_AUTH_JSON_VAR]);
+          importOpencodeAuthJson(this.binary, authJson, {
+            env,
+            cwd: workDir,
+            timeoutMs: Math.min(AUTH_PROBE_TIMEOUT_MS, remaining()),
+          });
+        } catch (error) {
+          const raw = error instanceof Error ? error.message : String(error);
+          importError = this.leaksSecret([raw]) ? "opencode auth import failed" : raw;
+        }
+        if (importError !== undefined) {
+          const classified = classifyProviderError(importError);
+          return {
+            costUsd: 0,
+            costKnown: true,
+            model: baseModel(this.opts.model, this.auth),
+            turns: 0,
+            durationMs: Date.now() - started,
+            terminalReason: "error",
+            isError: true,
+            errorText: importError,
+            providerError: classified === "other" ? "auth" : classified,
+            raw: { authImportFailed: true },
+          };
+        }
       }
       const run = await spawnCapture(this.binary, buildOpencodeArgs({ model: this.opts.model, effort: this.effort, auth: this.auth }), {
         cwd: workDir,

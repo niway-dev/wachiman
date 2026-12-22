@@ -205,8 +205,8 @@ the `WACHIMAN_*` settings are read by name in `src/config.ts`
   `OPENCODE_AUTH_JSON` is empty; otherwise it is read only to check output for a leak and to note
   that it is unused, and is never passed to `opencode`. `OPENCODE_AUTH_JSON` is read in CI (or a
   dry run) when `provider: opencode`: it is validated, imported on stdin into scratch storage per
-  call, never passed in child environment/argv/errors, and its long secret strings are checked for
-  leaks in output. Which child process gets which one is described under "What the model's child
+  call, never passed in child environment/argv/errors, and, while an OpenCode adapter runs, its
+  long secret strings are checked for leaks in output. Which child process gets which one is described under "What the model's child
   process gets" below.
 - **Provider and ledger settings:** `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `WACHIMAN_LEDGER_URL`,
   `ACTIONS_ID_TOKEN_REQUEST_URL`.

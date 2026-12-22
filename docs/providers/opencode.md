@@ -66,9 +66,9 @@ passes both CI OpenCode secrets when the caller supplies them:
   `OPENCODE_AUTH_JSON` and `OPENCODE_API_KEY`. A dry run with neither variable falls back to the
   machine's signed-in `opencode` subscription; an explicit local mode (`WACHIMAN_OPENCODE_AUTH`)
   is never changed by ambient CI credentials.
-- **Outgoing guard:** `leaksSecret` checks `OPENCODE_API_KEY` and every long string extracted from
-  `OPENCODE_AUTH_JSON` (`opencodeAuthJsonSecrets`), verbatim and obfuscated; `src/secrets.ts` also
-  lists `OPENCODE_API_KEY` among the engine's secret environment variables.
+- **Outgoing guard:** on OpenCode runs, `leaksSecret` checks `OPENCODE_API_KEY` and every long
+  string extracted from `OPENCODE_AUTH_JSON` (`opencodeAuthJsonSecrets`), verbatim and obfuscated;
+  `src/secrets.ts` also lists `OPENCODE_API_KEY` among the engine's secret environment variables.
 
 The workflow's `Install OpenCode` step runs `src/install-opencode.sh` when
 `inputs.provider == 'opencode'` in all three jobs (`review`, `threads`, `on-demand`) and adds the
@@ -138,7 +138,7 @@ else and the adapter pins what stays reachable.
 | Start outside the head | The working directory is a fresh empty scratch directory; the prompt names the head's absolute path | Project config, skills and `AGENTS.md` loading from the reviewed branch |
 | Allowlisted environment | `PATH`, `HOME`, `TMPDIR`, `TERM`, `LANG`, `LC_*`, `CI`, `GITHUB_ACTIONS`, the `XDG_*` data/state/cache/runtime directories, `DBUS_SESSION_BUS_ADDRESS`, `SSH_CONNECTION`/`SSH_CLIENT`/`SSH_TTY`, and the Windows basics on Windows; `api-key` mode additionally forwards `OPENCODE_API_KEY` and overrides `XDG_DATA_HOME`/`XDG_STATE_HOME` with scratch directories; `oauth-token` mode exports neither `OPENCODE_AUTH_JSON` nor `OPENCODE_API_KEY` | `OPENCODE_API_KEY` outside `api-key` mode, `OPENCODE_AUTH_JSON` always, `OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR`, `GH_TOKEN`, `SSH_AUTH_SOCK`, proxies, `NODE_OPTIONS` |
 | No web fetch | A request for `webfetch` is refused before the call, as in Codex | Network |
-| Key in output | `leaksSecret`: `OPENCODE_API_KEY` and every long secret string extracted from `OPENCODE_AUTH_JSON` (and their obfuscated forms) in both modes | Posting a key or OAuth tokens |
+| Key in output | On OpenCode runs, `leaksSecret`: `OPENCODE_API_KEY` and every long secret string extracted from `OPENCODE_AUTH_JSON` (and their obfuscated forms) in every mode | Posting a key or OAuth tokens |
 | Time limit | `WACHIMAN_CALL_TIMEOUT_S` per call, then `SIGKILL` | A call that never ends; there is no dollar cap |
 
 In subscription mode (`WACHIMAN_OPENCODE_AUTH` unset or `subscription`), if `OPENCODE_API_KEY` is
@@ -227,6 +227,8 @@ the key, not a subscription estimate); local reports say the same amount is esti
 - `wachiman-platform.yml` keeps its OIDC ledger guard: with a `ledger_url` and a job OIDC request
   token, `loadConfig` refuses any provider other than `claude-code` (including `opencode`); use
   `review.yml` without a ledger for OpenCode until runner isolation is verified with a ledger.
+- Whether OpenCode rotates refresh tokens on use (which would make a static `OPENCODE_AUTH_JSON`
+  export need re-exporting after its first refresh) has not been verified.
 - The footer's estimate note still reads "Claude subscription"; the wording is shared across
   subscription providers and is unchanged for OpenCode in this release.
 - `--archived` keeps sessions out of session lists, but `opencode` v2.6.6 has no no-persistence flag,

@@ -199,7 +199,8 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
   into scratch storage.** A non-empty `OPENCODE_AUTH_JSON` (from
   `opencode auth export --standalone opencode`) selects `auth: "oauth-token"` and wins over
   `OPENCODE_API_KEY`; with both set, the key is excluded from the child environment and preflight
-  never falls back. The export is validated as non-empty valid JSON, imported via
+  never falls back. Whether a static export survives refresh-token rotation on use is not verified.
+  The export is validated as non-empty valid JSON, imported via
   `opencode auth import --standalone` on stdin into a `0o700` scratch `XDG_DATA_HOME` per preflight
   and per call (`runOnce`), and the scratch directory is removed in `finally`; there is no
   persistent credential file on disk. With no export, `OPENCODE_API_KEY` selects `auth: "api-key"`
@@ -254,7 +255,7 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
   refused; the environment is allowlisted (`OPENCODE_API_KEY` excluded unless `api-key` mode,
   `OPENCODE_AUTH_JSON` always excluded, `GH_TOKEN`, `SSH_AUTH_SOCK`, proxies and `NODE_OPTIONS`
   always excluded); `leaksSecret` checks `OPENCODE_API_KEY` and the secrets extracted from
-  `OPENCODE_AUTH_JSON` (verbatim and obfuscated) in every mode; a timeout kills the child with
+  `OPENCODE_AUTH_JSON` (verbatim and obfuscated) in every OpenCode mode; a timeout kills the child with
   `SIGKILL`. *Rejected:* running in the pull request's head `cwd`, forwarding both the key and the
   user's OAuth data home, or using `--agent plan` (which allows shell and web fetch). *Reopen when:*
   OpenCode adds a native read-only sandbox flag or a no-session-persistence mode.
