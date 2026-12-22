@@ -35,7 +35,9 @@ history is in the [record](../research/2026-12-12-local-codex-record.md).
    databases, is removed after the call.
 4. If Codex refreshed the token during the call, the new file is written back (`returnSignIn`), only when the
    original is still the one that was lent and the copy is whole JSON, a killed call included, since the
-   refresh may already be in its copy.
+   refresh may already be in its copy. Lend and write-back operations serialize in-process per canonical
+   `realpath(signInHome)` through `withSignInLock`, so parallel calls never race reading or renaming
+   `auth.json`; a generation guard (`current === lent`) prevents an older call overwriting a newer sign-in.
 5. Every call of the run (review, K9 units, verifier) goes through the same adapter. Cost is Codex's token
    counts priced by the adapter's table or `WACHIMAN_PRICE_PER_MTOK`; on a ChatGPT sign-in it is an
    API-equivalent estimate, as for the Claude subscription.
@@ -58,9 +60,11 @@ history is in the [record](../research/2026-12-12-local-codex-record.md).
   and the update check, each checked against Codex 0.174.0 with `--strict-config`.
 - **The leak check covers the sign-in:** the read-only sandbox lets the model read `auth.json`, and a ChatGPT
   token is not key-shaped, so `leaksSecret` matches every string of 20 characters or more from every sign-in
-  lent or seen written back, as well as the `sk-` shape.
-- **The write-back is best effort:** a failure never fails a call already paid for; it warns and suggests
-  `codex login`.
+  lent or seen in a call's copy (including a refresh that lost the write-back race), as well as the `sk-` shape.
+- **The write-back is best effort and coordinated in process:** lend/write-back operations are serialized
+  per canonical `realpath(signInHome)` by an in-process async lock (`withSignInLock`), never cross-process
+  and with no new dependency; a failure never fails a call already paid for, it warns and suggests
+  `codex login`. A damaged copy is never written back and an older call never overwrites a newer sign-in.
 - **Codex roles accept only compatible models:** `isKnownCodexModel` (a `CODEX_PRICES` key, or a
   `gpt-`, `o<n>` or `codex-` id without `#variant`) is the strict filter for `.wachiman.yml`.
   Explicit verifier and role models also accept custom proxy ids, rejecting only clearly foreign
@@ -100,16 +104,24 @@ history is in the [record](../research/2026-12-12-local-codex-record.md).
   Astra models keep `max`; unknown models pass through. *Rejected:* keeping verification off by
   default and burning high effort on small diffs; passing `max` to every model. *Reopen when:* Codex
   quota or pricing makes default verification too expensive, or adaptive effort mis-sizes Codex diffs.
+- **Parallel local calls coordinate `auth.json` in process with a per-home lock.** Lend and write-back
+  operations serialize by canonical `realpath(signInHome)` and keep the `current === lent` generation
+  guard, so concurrent batches, K9 units and squad calls never race reading or renaming the sign-in or
+  clobber a newer refresh. *Rejected:* a cross-process lock file or third-party lock package (local
+  calls share one engine process; the CLI itself writes refresh tokens atomically). *Reopen when:*
+  parallel local Codex runs span multiple engine processes sharing one sign-in home.
 
 ## Gotchas
 
 - A `WACHIMAN_PROVIDER=codex` set for CI in a shell now also switches `wachiman local` to Codex.
-- Parallel calls share one refresh token: each call has its own copy of the same `auth.json`. If the access
-  token expires during a run and the server rotates refresh tokens on use, the first call to refresh wins and
-  the others may fail with an auth error. Not observed in the smoke run (no refresh happened); running `codex`
-  once before a long run makes it unlikely.
-- No per-call spend cap: a call is bounded by `WACHIMAN_CALL_TIMEOUT_S` only. The leak check catches literal
-  tokens, not an encoded copy; the sandbox has no network, so the answer is the only way out.
+- Parallel calls share one refresh token: each call has its own copy of the same `auth.json`. Lend and
+  write-back are serialized in process and an older call never overwrites a newer one, but if the access
+  token expires during a run and the server rotates refresh tokens on use, the first call to refresh wins
+  and the others may still fail with an auth error. Not observed in the smoke run (no refresh happened);
+  running `codex` once before a long run makes it unlikely.
+- No per-call spend cap: a call is bounded by `WACHIMAN_CALL_TIMEOUT_S` and the observed command cap
+  (`WACHIMAN_MAX_TURNS`, default 40). The leak check catches literal tokens, not an encoded copy; the
+  sandbox has no network, so the answer is the only way out.
 - Codex's own traffic with these switches off is not verified by a packet capture, neither is Claude Code's.
 - A ChatGPT sign-in does not serve every model; a refused model fails the first call.
 - An unlisted Codex model on a subscription warns once and returns `costUsd: 0, costKnown: false`

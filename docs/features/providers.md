@@ -143,8 +143,8 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
 - **A subscription run's dollar figure is an estimate, and the note precedes it:** the footer puts
   the estimate note before the dollar figure, so `readAutoCost` and the other signed-footer readers
   parse old and new footers alike (`ESTIMATE_NOTE` and `isEstimate` in `src/cost.ts`).
-- Codex's own contracts (read-only sandbox, time-only bound, never with an OIDC token, one lent
-  file, K9 only locally) are in [Codex provider](codex-provider.md#contracts).
+- Codex's own contracts (read-only sandbox, time and observed-command bounds, never with an OIDC
+  token, one lent file, K9 only locally) are in [Codex provider](codex-provider.md#contracts).
 
 ## Decisions
 
