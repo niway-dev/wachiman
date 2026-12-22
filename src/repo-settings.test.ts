@@ -419,6 +419,16 @@ describe("verifier_model (ADR 0049: env, then the base commit's file, then the d
     });
   });
 
+  test("checks verifier_model against the configured verifier provider, not the primary one", () => {
+    const config = applyRepoSettings(
+      loadConfig({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFIER_PROVIDER: "claude-code" }, () => {}, { local: true }),
+      { verifierModel: "claude-opus-5-5" },
+      opts(),
+    );
+    expect(config).toMatchObject({ verifierModel: "claude-opus-5-5", verifierModelSource: "file" });
+    expect(warnings).toEqual([]);
+  });
+
   test("on Claude Code a model Wachiman does not know as Claude is skipped with a warning", () => {
     const config = applyRepoSettings(loadConfig({}), { verifierModel: "llama-3" }, opts());
     expect(config).toMatchObject({ verifierModel: "claude-sonnet-5-5", verifierModelSource: "default" });

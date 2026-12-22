@@ -554,7 +554,7 @@ export function applyRepoSettings(
     }
   }
   if (config.verifierModelSource === "default" && settings.verifierModel !== undefined) {
-    const skipped = skippedFileModel(config.provider, settings.verifierModel);
+    const skipped = skippedFileModel(config.verifierProvider ?? config.provider, settings.verifierModel);
     if (skipped !== undefined) {
       opts.warn(
         `ignored verifier_model "${settings.verifierModel}" from ${SETTINGS_PATH} at ${opts.where}: ${skipped}; using ${config.verifierModel}`,
