@@ -1014,6 +1014,12 @@ describe("the codex provider defaults", () => {
       verifierModel: "gpt-6.2-sol",
       verifierModelSource: "default",
     });
+    expect(local({ WACHIMAN_PROVIDER: "codex", WACHIMAN_MODEL: "my-proxy-model" }).config).toMatchObject({
+      model: "my-proxy-model",
+      verifierModel: "my-proxy-model",
+      verifierModelSource: "default",
+      verify: true,
+    });
     expect(
       local({
         WACHIMAN_PROVIDER: "codex",

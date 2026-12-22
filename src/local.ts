@@ -831,7 +831,8 @@ function assertVerifierModel(provider: ProviderName, config: EngineConfig): void
   const label = config.verifierModelSource === "home" ? "config.json roles.verifier.model" : "WACHIMAN_VERIFIER_MODEL";
   const crossProvider = config.verifierProvider !== undefined;
   if (crossProvider) checkRoleModel(label, provider, model);
-  if (provider === "codex" && !isKnownCodexModel(model)) {
+  // A default verifier follows the primary model (accepted as written) or the provider default; an explicit verifier model must be a Codex model.
+  if (provider === "codex" && config.verifierModelSource !== "default" && !isKnownCodexModel(model)) {
     throw new UsageError(`--verify on Codex needs ${label} set to a Codex model, such as gpt-6.1-sol: the verifier model is ${model}.`);
   }
   if (provider === "antigravity" && (isKnownClaudeModel(model) || /^(gpt|o[1-9])(-|$)/i.test(model))) {

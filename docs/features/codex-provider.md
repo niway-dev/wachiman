@@ -22,13 +22,14 @@ family reads the change ([record](../research/2026-12-11-providers-record.md#why
 
 1. `preflight` checks that the binary answers and a sign-in or key exists. API-key mode also requires
    a known model price (`PRICES` in `src/providers/codex.ts`, or `WACHIMAN_PRICE_PER_MTOK`); local
-   subscription mode warns once for an unlisted model and reports `costUsd: 0, costKnown: false`
-   from `run()` instead of failing.
+   subscription mode warns once for an unlisted model, and `run()` returns `costUsd: 0,
+   costKnown: false` (counted at the per-call cap by the engine) instead of failing.
 2. Each call starts in an empty scratch directory with a fresh `CODEX_HOME`, a read-only sandbox,
    `-c agents.enabled=false` and the features in `DISABLED_FEATURES` turned off. The prompt gives
    the head's absolute path.
 3. The call is bounded by `WACHIMAN_CALL_TIMEOUT_S` only. Its cost is priced from token usage
-   afterwards (or `$0` with unknown cost for an unlisted subscription model).
+   afterwards (or `costUsd: 0, costKnown: false` for an unlisted subscription model, counted at its
+   cap by the engine).
 
 ## Modes & flags
 
@@ -49,9 +50,10 @@ family reads the change ([record](../research/2026-12-11-providers-record.md#why
   roles. `codexEffort` clamps `max` to `xhigh` on Sol/Codex models, keeps `max` on
   `gpt-6*-astra` models, and leaves unknown models unchanged.
 - **Subscription pricing never fabricates a dollar figure:** an unlisted model in local
-  subscription mode warns once and returns `costUsd: 0, costKnown: false`; API-key mode stays
-  fail-closed on a missing price. `classifyProviderError` maps OpenAI underscore auth and billing
-  codes (`invalid_api_key`, `refresh_token_*`, `token_expired`, `usage_limit_reached`).
+  subscription mode warns once and returns `costUsd: 0, costKnown: false` (the engine counts it at
+  the per-call cap); API-key mode stays fail-closed on a missing price. `classifyProviderError` maps
+  OpenAI underscore auth and billing codes (`invalid_api_key`, `refresh_token_*`, `token_expired`,
+  `usage_limit_reached`).
 - **Codex calls are bounded by time only:** `codex exec` has no spend cap or turn cap, so the
   adapter ignores the dollar cap and `WACHIMAN_MAX_TURNS`. A killed call still reports the cost it
   has, which can be below what it spent.
@@ -99,11 +101,11 @@ family reads the change ([record](../research/2026-12-11-providers-record.md#why
   through unchanged. *Rejected:* clamping every model or passing `max` everywhere. *Reopen when:*
   Codex adds `max` to Sol/Codex or a new family needs its own clamp.
 - **Codex ships current Sol, Codex and Astra models in `PRICES`, and unlisted subscription models
-  report unknown zero cost.** New prices use the GPT-6.1 Sol list figures provisionally; an unlisted
-  model in local subscription mode warns once and returns `costUsd: 0, costKnown: false`, while
-  API-key mode still fails preflight without a price. *Rejected:* fabricating estimates for unlisted
-  models or failing ChatGPT subscription runs. *Reopen when:* subscription runs need accurate
-  pricing or Codex reports prices in its events.
+  report unknown cost.** New prices use the GPT-6.1 Sol list figures provisionally; an unlisted
+  model in local subscription mode warns once and returns `costUsd: 0, costKnown: false` (counted
+  at its cap by the engine), while API-key mode still fails preflight without a price. *Rejected:*
+  fabricating estimates for unlisted models or failing ChatGPT subscription runs. *Reopen when:*
+  subscription runs need accurate pricing or Codex reports prices in its events.
 - **Codex `0.174.0` hardening disables new default-on features.** `-c agents.enabled=false` joins
   `--disable multi_agent`, and `DISABLED_FEATURES` adds `unified_exec_tty`, `daemon_auto_start`,
   `daemon_updates`, `plugin_sharing`, `system_proxy_fallback` and `mcp_connection_sharing`,
@@ -151,10 +153,10 @@ family reads the change ([record](../research/2026-12-11-providers-record.md#why
 - A Codex dry run is not free: it skips posting but still calls the model under the machine's own
   login (`src/providers/codex.ts`).
 - Models missing from the price table fail `preflight` in API-key mode until `WACHIMAN_PRICE_PER_MTOK`
-  is set. In local subscription mode an unlisted model warns once and reports `costUsd: 0,
-  costKnown: false`. The table holds the current Sol, Codex and Astra ids (`PRICES` in
-  `src/providers/codex.ts`), using GPT-6.1 Sol list figures provisionally where no separate price is
-  confirmed. Codex budgets are only as accurate as that table.
+  is set. In local subscription mode an unlisted model warns once and returns `costUsd: 0,
+  costKnown: false` (counted at its cap by the engine). The table holds the current Sol, Codex and
+  Astra ids (`PRICES` in `src/providers/codex.ts`), using GPT-6.1 Sol list figures provisionally
+  where no separate price is confirmed. Codex budgets are only as accurate as that table.
 - A Codex K9 unit sends its prompt's code to OpenAI through the developer's ChatGPT account; the stderr line
   `k9 providers: ...` names each unit's provider before any call (`src/local.ts`). Each unit is one more
   call with no spend cap of its own (only time bounds it), priced by the adapter's estimate; Codex quotas are

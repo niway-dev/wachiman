@@ -28,8 +28,8 @@ history is in the [record](../research/2026-12-12-local-codex-record.md).
    `provider: codex, signed in through <path>/auth.json` before any call. The sign-in is `$CODEX_HOME`, else
    `~/.codex`; `preflight` stops the run when it holds no `auth.json` ("Run `codex login` first").
    A `.wachiman.yml` model that is not a Codex model (Claude, Gemini, OpenCode-prefixed) is skipped
-   with a warning; an unlisted Codex model in subscription mode warns once and reports `costUsd: 0`
-   with `costKnown: false` rather than failing preflight.
+   with a warning; an unlisted Codex model in subscription mode warns once and returns `costUsd: 0`
+   with `costKnown: false` (counted at the per-call cap by the engine) rather than failing preflight.
 3. Each call gets a fresh `CODEX_HOME` and `HOME`, as in the GitHub mode; the one file copied in is
    `auth.json` (`lendSignIn` in `src/providers/codex.ts`). The fresh home, with its logs, history and state
    databases, is removed after the call.
@@ -66,8 +66,9 @@ history is in the [record](../research/2026-12-12-local-codex-record.md).
   and verifier-role checks. `max` is clamped to `xhigh` for Sol/Codex models and kept for Astra
   models; an unknown model keeps the effort as written.
 - **An unlisted subscription model never fabricates a dollar figure:** `preflight` warns once and
-  the call reports `costUsd: 0, costKnown: false`; API-key mode remains strict and refuses a missing
-  price. See [Codex provider](codex-provider.md#decisions).
+  the adapter returns `costUsd: 0, costKnown: false` (the engine counts an unknown-cost call at its
+  per-call cap); API-key mode remains strict and refuses a missing price. See
+  [Codex provider](codex-provider.md#decisions).
 - **`wachiman doctor` probes `codex login status`** in a scratch cwd with the allowlisted environment
   and the user's `CODEX_HOME`, reading no credential file; exit 0 is signed in, any other exit is
   `not-signed-in` with `fix: "codex login"`.
@@ -107,5 +108,6 @@ history is in the [record](../research/2026-12-12-local-codex-record.md).
   tokens, not an encoded copy; the sandbox has no network, so the answer is the only way out.
 - Codex's own traffic with these switches off is not verified by a packet capture, neither is Claude Code's.
 - A ChatGPT sign-in does not serve every model; a refused model fails the first call.
-- An unlisted Codex model on a subscription warns once and reports `costUsd: 0, costKnown: false`
-  (no dollar estimate); set `WACHIMAN_PRICE_PER_MTOK` to price it.
+- An unlisted Codex model on a subscription warns once and returns `costUsd: 0, costKnown: false`
+  (no dollar estimate; the engine counts the call at its per-call cap); set
+  `WACHIMAN_PRICE_PER_MTOK` to price it.

@@ -1186,6 +1186,29 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens
       expect(s.calls()).toEqual([]);
     }, 60_000);
 
+    test("a custom WACHIMAN_MODEL on Codex is accepted as the inherited default verifier", () => {
+      const repo = branchRepo();
+      const s = stubs("ok", repo.dir);
+      const readCodex = codexStub(s.bin);
+      const out = runCli(["local", "--repo-dir", repo.dir, "--format", "json"], {
+        PATH: `${s.bin}:${process.env.PATH ?? ""}`,
+        HOME: temp("wachiman-home-"),
+        USER: "dev",
+        WACHIMAN_EXP_PROMPT: "v1",
+        WACHIMAN_CONTEXT_GRAPH: "0",
+        WACHIMAN_PROVIDER: "codex",
+        WACHIMAN_MODEL: "my-proxy-model",
+        WACHIMAN_PRICE_PER_MTOK: "1,0.1,4",
+        CODEX_HOME: signedIn(),
+      });
+      expect(out.code).toBe(0);
+      expect(out.stderr).toContain("verify: on (my-proxy-model, reserve $1.00)");
+      const calls = (readCodex("calls") ?? "").split("\n").filter(Boolean);
+      expect(calls).toHaveLength(2);
+      for (const call of calls) expect(call).toContain("--model my-proxy-model");
+      expect(s.calls()).toEqual([]);
+    }, 60_000);
+
     test("--profile and an incompatible Codex verifier model are refused before any call", () => {
       const r = local("ok", ["--profile", "default"], {
         WACHIMAN_PROVIDER: "codex",

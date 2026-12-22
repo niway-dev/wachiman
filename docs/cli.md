@@ -300,8 +300,9 @@ environment. It refuses, with exit 2, `--profile` (a Claude Code account) and a 
 `--verify` model; verification defaults to `gpt-6.1-sol` (or the primary's model). A `.wachiman.yml`
 model that is not a Codex model is skipped with a warning, and a `codex` with no `auth.json` stops
 before any call. The effort defaults to `auto`, and `max` clamps to `xhigh` on Sol/Codex models
-(keeping `max` on Astra). An unlisted model in subscription mode warns once and reports unknown
-`$0` cost; set `WACHIMAN_PRICE_PER_MTOK` to price it. A review on GPT-6.2 Sol at high reasoning:
+(keeping `max` on Astra). An unlisted model in subscription mode warns once and the adapter returns
+`costUsd: 0, costKnown: false` (the engine counts an unknown-cost call at its per-call cap); set
+`WACHIMAN_PRICE_PER_MTOK` to price it. A review on GPT-6.2 Sol at high reasoning:
 
 ```sh
 WACHIMAN_PROVIDER=codex WACHIMAN_MODEL=gpt-6.2-sol WACHIMAN_EFFORT=high wachiman local

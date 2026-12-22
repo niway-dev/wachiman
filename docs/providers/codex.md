@@ -30,7 +30,8 @@ Requirements: the `codex` binary on the `PATH`, and `OPENAI_API_KEY` in the envi
 Codex, so it spends whatever that login is billed for. `preflight()` fails before any call is paid for if the binary does
 not answer `--version`, the key is unset outside a dry run, or the model has no known price in
 API-key mode. In local subscription mode an unlisted model warns once and reports an unknown cost
-(`$0`) instead of failing.
+(`costUsd: 0, costKnown: false`; the engine counts it at the per-call cap like any unknown cost)
+instead of failing.
 
 ## Why it is hardened differently from Claude Code
 
@@ -101,8 +102,9 @@ wachiman local
 `gpt-6.2-sol` is in the price table at the provisional figures above; `WACHIMAN_EFFORT=max` is
 clamped to `xhigh` on Sol/Codex models and kept on Astra models (`gpt-6*-astra`), while an unknown
 model receives the effort unchanged. The local default effort is `auto` (resolved from the diff); a
-plain Codex run defaults to `high`. An unlisted model warns once and reports `costUsd: 0` with
-`costKnown: false` instead of failing preflight; set `WACHIMAN_PRICE_PER_MTOK` to price it.
+plain Codex run defaults to `high`. An unlisted model warns once and the adapter returns
+`costUsd: 0` with `costKnown: false` instead of failing preflight (the engine counts an unknown-cost
+call at its per-call cap); set `WACHIMAN_PRICE_PER_MTOK` to price it.
 
 What changes from the GitHub mode, and how it compares with
 [Claude Code's local mode](claude-code.md#in-local-mode-auth-subscription):
@@ -159,9 +161,10 @@ invoice. See [costs.md](../costs.md).
 
 In API-key mode, any model not in this table needs
 `WACHIMAN_PRICE_PER_MTOK="input,cached_input,output"` and fails `preflight()` without it. In local
-subscription mode an unlisted model warns once and reports `costUsd: 0, costKnown: false` instead
-of failing, so it is never assigned a fabricated price. These prices are what the code holds, not a
-current quote: check them against OpenAI's pricing page before relying on a budget.
+subscription mode an unlisted model warns once and returns `costUsd: 0, costKnown: false` instead
+of failing (the engine counts an unknown-cost call at its per-call cap), so it is never assigned a
+fabricated price. These prices are what the code holds, not a current quote: check them against
+OpenAI's pricing page before relying on a budget.
 
 The model ID is pinned, not "the latest Sol": a review that silently changes model breaks the
 precision comparisons in `docs/precision.md`. A ChatGPT login does not serve every model to Codex:
