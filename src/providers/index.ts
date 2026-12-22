@@ -7,6 +7,7 @@ import { OpencodeProvider } from "./opencode";
 import type { Effort, ProviderAdapter } from "./types";
 
 export type { NeutralTool, ProviderAdapter, ProviderRequest, ProviderResult } from "./types";
+export type { OpencodeAuth } from "./opencode";
 
 export const PROVIDER_NAMES = ["claude-code", "codex", "antigravity", "opencode"] as const;
 export const DEFAULT_PROVIDER = "claude-code";
@@ -76,12 +77,17 @@ export function getProvider(
     return new AntigravityProvider({ model: options.model, effort: options.effort, priceOverride: options.pricePerMTok });
   }
   if (name === "opencode") {
-    if (options.auth !== "subscription") {
+    if (options.auth !== "subscription" && options.auth !== "api-key") {
       throw new UnknownProviderError(
-        "The opencode provider runs only in `wachiman local` and `wachiman ask`, on your signed-in `opencode`: there is no CI route.",
+        "The opencode provider runs only in `wachiman local` and `wachiman ask`, on your signed-in `opencode` or an explicit OPENCODE_API_KEY opt-in (WACHIMAN_OPENCODE_AUTH=api-key): there is no CI route.",
       );
     }
-    return new OpencodeProvider({ model: options.model, effort: options.effort, priceOverride: options.pricePerMTok });
+    return new OpencodeProvider({
+      model: options.model,
+      effort: options.effort,
+      auth: options.auth,
+      priceOverride: options.pricePerMTok,
+    });
   }
   throw new UnknownProviderError(`Unknown provider "${name}". Accepted values: ${PROVIDER_NAMES.join(", ")}.`);
 }

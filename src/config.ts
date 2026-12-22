@@ -1,5 +1,5 @@
 /** The `WACHIMAN_*` settings, read once. */
-import { DEFAULT_MODELS, PROVIDER_NAMES } from "./providers";
+import { DEFAULT_MODELS, PROVIDER_NAMES, type OpencodeAuth } from "./providers";
 import { DEFAULT_MODE, K9_UNITS, REVIEW_MODES, parseMode, retiredModeNotice, type ReviewMode } from "./lenses";
 import { EXP_PROMPT_VERSIONS, type ExpPromptVersion } from "./prompt-v2";
 import { DEFAULT_CALL_TIMEOUT_S, DEFAULT_EFFORT, DEFAULT_MAX_TURNS, EFFORTS, type Effort } from "./providers/types";
@@ -97,6 +97,8 @@ export interface EngineConfig {
   /** Where `model` came from. `loadConfig` sets `env` or `default`; `applyRepoSettings` may change `default` to `file`. */
   modelSource?: SettingSource;
   provider: string;
+  /** `WACHIMAN_OPENCODE_AUTH`, local only: `api-key` opts into `OPENCODE_API_KEY` instead of the signed-in subscription. */
+  opencodeAuth?: OpencodeAuth;
   /** `WACHIMAN_PRICE_PER_MTOK`: "input,cached_input,output" USD per million tokens, for a Codex model without a built-in price. */
   pricePerMTok?: string;
   /**
@@ -547,6 +549,17 @@ export function loadConfig(
   const get = (name: string) => readSetting(env, name);
   const roleEnv = (name: string) => get(name)?.trim() || undefined;
   const k9ProvidersRaw = env[K9_PROVIDERS_ENV]?.trim() || undefined;
+  const opencodeAuthRaw = get("OPENCODE_AUTH")?.trim() || undefined;
+  if (opencodeAuthRaw !== undefined) {
+    if (!options.local) {
+      throw new UsageError(
+        "WACHIMAN_OPENCODE_AUTH works only with `wachiman local` and `wachiman ask`: there is no CI route for opencode yet. Unset it for this run.",
+      );
+    }
+    if (opencodeAuthRaw !== "subscription" && opencodeAuthRaw !== "api-key") {
+      throw new UsageError(`WACHIMAN_OPENCODE_AUTH must be subscription or api-key, got "${opencodeAuthRaw}".`);
+    }
+  }
   const verifierProviderRaw = roleEnv("VERIFIER_PROVIDER");
   const squadProviderRaw = roleEnv("SQUAD_SPECIALIST_PROVIDER");
   const squadModelRaw = roleEnv("SQUAD_SPECIALIST_MODEL");
@@ -821,6 +834,7 @@ export function loadConfig(
     limitBypass: bypass === "1" || bypass === "true",
     ledgerUnavailable,
     k9Providers: k9ProvidersRaw === undefined ? undefined : parseK9Providers(k9ProvidersRaw),
+    ...(opencodeAuthRaw !== undefined ? { opencodeAuth: opencodeAuthRaw as OpencodeAuth } : {}),
     ...(verifierProvider !== undefined ? { verifierProvider } : {}),
     ...(squadSpecialist !== undefined ? { squadSpecialist } : {}),
     ...(squadSpecialistModelExplicit ? { squadSpecialistModelExplicit } : {}),
