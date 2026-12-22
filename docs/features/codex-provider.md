@@ -179,6 +179,9 @@ family reads the change ([record](../research/2026-12-11-providers-record.md#why
   call with no spend cap of its own (only time and the observed command cap bound it), priced by the adapter's estimate; Codex quotas are
   narrower, so a call can fail mid-review, and a quota failure costs the failed call plus one primary call. Parallel calls share one Codex refresh token, while lend/write-back of `auth.json` is serialized in process. The fallback acts on any error
   result, so its cause shows only in the log text.
+- One Codex turn can run several `command_execution` items; the cap counts commands, so a read-heavy
+  batch can hit `WACHIMAN_MAX_TURNS` earlier than a Claude turn count would suggest. Raise
+  `WACHIMAN_MAX_TURNS` if a legitimate Codex batch is cut off at the command cap.
 - Codex refuses some models on a ChatGPT sign-in; see the [Codex page](../providers/codex.md).
 - The Codex Linux sandbox was verified on a Linux host with `codex-cli 0.174.0` by the opt-in test
   (`WACHI_CODEX_LINUX_SANDBOX=1 bun test test/codex-sandbox-linux.test.ts`); GitHub runners are not

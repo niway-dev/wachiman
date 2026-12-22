@@ -2,8 +2,8 @@
  * Runs an agent CLI to completion without blocking the process, so several calls can be in flight
  * at once (the batches of one review). It keeps what `spawnSync` gave the adapters: the whole
  * output as text, a hard kill at the time limit, a cap on each stream's output, and the same `error` codes
- * (`ETIMEDOUT` for the kill, `ENOBUFS` for an output past the cap, `ENOENT` for a missing binary).
- */
+ * (`ETIMEDOUT` for the time limit, `ENOBUFS` for an output past the cap, `ENOENT` for a missing binary,
+ * or the code passed by an `onStdoutChunk` caller such as `ECOMMANDLIMIT`, default `ECANCELLED`). */
 import { spawn } from "node:child_process";
 
 /** How long the pipes may stay open after the process exited before what was read is taken as the output. */
@@ -15,7 +15,10 @@ export interface SpawnOutcome {
   /** The exit code; null when a signal ended the process or it never started. */
   status: number | null;
   signal: NodeJS.Signals | null;
-  /** `ETIMEDOUT` after the time limit killed it; `ENOBUFS` past `maxBuffer`; otherwise whatever `spawn` reported. */
+  /**
+   * `ETIMEDOUT` after the time limit killed it; `ENOBUFS` past `maxBuffer`; the code an
+   * `onStdoutChunk` caller cancelled with (`ECANCELLED` by default); otherwise whatever `spawn` reported.
+   */
   error?: NodeJS.ErrnoException;
 }
 

@@ -154,10 +154,11 @@ stdout incrementally, dedupes `item.started`/`item.completed` by `item.id`, and 
 at the `maxTurns + 1`-th unique `command_execution`, reporting `terminalReason: "turns"`,
 `errorText: "command limit reached (<maxTurns>)"`, `isError: true`, `costKnown: false` while keeping
 completed-turn usage), and the engine's running total, which stops new calls once the total budget
-is used. The command cap is a command-count proxy for turns, not a USD cap. A single call can cost
-more than the per-batch figure. Only completed turns are counted, so a call killed by the time
-limit or command cap can have spent more than it reports. The footer's cost is an estimate from
-the table below, not an invoice. See [costs.md](../costs.md).
+is used. The command cap is a command-count proxy for turns, not a USD cap; since one Codex turn can
+run several commands, raise `WACHIMAN_MAX_TURNS` if a legitimate batch is cut off. A single call can
+cost more than the per-batch figure. Only completed turns are counted, so a call killed by the time
+limit or command cap can have spent more than it reports. The footer's cost is an estimate from the
+table below, not an invoice. See [costs.md](../costs.md).
 
 | Model | Input | Cached input | Output | Source |
 | --- | --- | --- | --- | --- |
