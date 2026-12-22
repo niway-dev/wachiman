@@ -29,7 +29,7 @@ import {
 import { PER_BATCH_USD } from "./estimate";
 import { DEFAULT_MODELS } from "./providers";
 import { baseModel as antigravityBaseModel, PRICES as ANTIGRAVITY_PRICES } from "./providers/antigravity";
-import { baseModel as opencodeBaseModel, PRICES as OPENCODE_PRICES } from "./providers/opencode";
+import { baseModel as opencodeBaseModel, PRICES as OPENCODE_PRICES, type OpencodeAuth } from "./providers/opencode";
 import { DEFAULT_MODE, REVIEW_MODES, parseMode, retiredModeNotice, type ReviewMode } from "./lenses";
 import { DEFAULT_EFFORT, EFFORTS, type Effort } from "./providers/types";
 import { DEFAULT_OWN_PROMPT_ROLE, OWN_PROMPT_ROLES, type OwnPromptSetting } from "./own-prompt";
@@ -490,14 +490,17 @@ export const isKnownAntigravityModel = (model: string) => {
   return Object.hasOwn(ANTIGRAVITY_PRICES, antigravityBaseModel(lower)) || lower.startsWith("gemini-");
 };
 
-/** Whether `model` is an OpenCode model accepted by the OpenCode adapter. */
-export const isKnownOpencodeModel = (model: string) => {
+/** Whether `model` is an OpenCode model accepted by the OpenCode adapter in `auth` mode. */
+export const isKnownOpencodeModel = (model: string, auth: OpencodeAuth = "subscription") => {
   const lower = model.trim().toLowerCase();
-  return lower.startsWith("opencode-go/") || lower.startsWith("opencode/") || Object.hasOwn(OPENCODE_PRICES, opencodeBaseModel(lower));
+  if (auth === "api-key" && !lower.includes("/")) return false;
+  return (
+    lower.startsWith("opencode-go/") || lower.startsWith("opencode/") || Object.hasOwn(OPENCODE_PRICES, opencodeBaseModel(lower, auth))
+  );
 };
 
 /** Why a file model is skipped on this provider, or undefined when it applies. Shared by runs and `wachiman doctor`. */
-export function skippedFileModel(provider: string, model: string): string | undefined {
+export function skippedFileModel(provider: string, model: string, auth?: OpencodeAuth): string | undefined {
   if (provider === "claude-code") {
     return isKnownClaudeModel(model) ? undefined : `not a Claude model Wachiman knows (its id is not claude-<${FAMILIES.join("|")}>-...)`;
   }
@@ -505,7 +508,11 @@ export function skippedFileModel(provider: string, model: string): string | unde
     return isKnownAntigravityModel(model) ? undefined : "not a Gemini model for Antigravity (its id does not start with gemini-)";
   }
   if (provider === "opencode") {
-    return isKnownOpencodeModel(model)
+    const mode = auth ?? "subscription";
+    if (mode === "api-key" && !model.includes("/")) {
+      return "not a full OpenCode model id for api-key mode (use the <provider>/<model> id from `opencode models --standalone`)";
+    }
+    return isKnownOpencodeModel(model, mode)
       ? undefined
       : "not an OpenCode model Wachiman knows (use opencode-go/<model> or a known OpenCode Go model)";
   }
@@ -545,7 +552,7 @@ export function applyRepoSettings(
 ): EngineConfig {
   const next = { ...config };
   if (config.modelSource === "default" && settings.model !== undefined) {
-    const skipped = skippedFileModel(config.provider, settings.model);
+    const skipped = skippedFileModel(config.provider, settings.model, config.opencodeAuth);
     if (skipped !== undefined) {
       opts.warn(`ignored model "${settings.model}" from ${SETTINGS_PATH} at ${opts.where}: ${skipped}; using ${config.model}`);
     } else {
@@ -554,7 +561,7 @@ export function applyRepoSettings(
     }
   }
   if (config.verifierModelSource === "default" && settings.verifierModel !== undefined) {
-    const skipped = skippedFileModel(config.verifierProvider ?? config.provider, settings.verifierModel);
+    const skipped = skippedFileModel(config.verifierProvider ?? config.provider, settings.verifierModel, config.opencodeAuth);
     if (skipped !== undefined) {
       opts.warn(
         `ignored verifier_model "${settings.verifierModel}" from ${SETTINGS_PATH} at ${opts.where}: ${skipped}; using ${config.verifierModel}`,
@@ -679,7 +686,8 @@ export function effectiveSettings(
   const model = first("WACHIMAN_MODEL");
   const effort = first("WACHIMAN_EFFORT");
   const defaultModel = DEFAULT_MODELS[provider as keyof typeof DEFAULT_MODELS] ?? DEFAULT_MODELS["claude-code"];
-  const skipped = settings?.model !== undefined ? skippedFileModel(provider, settings.model) : undefined;
+  const opencodeAuth: OpencodeAuth = env.WACHIMAN_OPENCODE_AUTH?.trim() === "api-key" ? "api-key" : "subscription";
+  const skipped = settings?.model !== undefined ? skippedFileModel(provider, settings.model, opencodeAuth) : undefined;
   return {
     model:
       model !== undefined

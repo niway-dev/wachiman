@@ -52,7 +52,7 @@ lead and specialists on a risky change. The user reference is in
 | --- | --- | --- | --- | --- |
 | `mode` | `patrol` | One-review command (`/wachiman review`, `/wachiman detective`, `/wachiman patrol-v2`), then the `mode` input or `WACHIMAN_MODE`, then `.wachiman.yml` at the base commit, then `patrol` | Only `patrol` exists; the retired words read as `patrol` with a notice | When no caller sends a retired word |
 | `WACHIMAN_EXP_PROMPT` | unset (`v2`) | Operator environment only. `v1` or `v2`; anything else is a usage error | `v1` is the rollback to the 1.x prompt, without the ledger; the squad still runs, without ledger claims | When Patrol v2 is measured as the stable default |
-| `WACHIMAN_LENSES` | unset (no units) | Internal and undocumented; no stability promise. `between`, `outside`, `twice`; `all` (or `1`, `true`) is those three; `settle` only by name or `all+settle`; `0`, `false`, `none` select none; `--exec` adds `repro` | K9 calls per code batch; the adaptive squad is skipped | When the K9 research ends ([record](../research/2026-12-12-k9-units-record.md)) |
+| `WACHIMAN_LENSES` | unset (no units) | Internal and undocumented; no stability promise. `between`, `outside`, `twice`; `all` (or `1`, `true`) is those three; `settle` only by name or `all+settle`; `0`, `false`, `none` select none; `--exec` adds `repro` | K9 calls per code batch; the adaptive squad is skipped unless `WACHIMAN_EXP_SQUAD_WITH_LENSES=1` | When the K9 research ends ([record](../research/2026-12-12-k9-units-record.md)) |
 | `WACHIMAN_K9_COVERAGE` | off | Internal, with `WACHIMAN_LENSES` | Every K9 call must return `checked_sites`, up to 15 rows | With the K9 hook |
 
 ## Contracts

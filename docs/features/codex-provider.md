@@ -49,12 +49,17 @@ model) is [local review on Codex](local-codex.md).
   `codex` binary.
 - **Local Codex lends one file:** only `auth.json` is copied into each call's fresh home; the
   flags, write-back and leak check are in [local review on Codex](local-codex.md#contracts).
-- **K9 units on Codex stay local:** a CI run keeps one provider and one key, so `src/config.ts`
-  refuses `WACHIMAN_K9_PROVIDERS` outside `wachiman local`.
-- **A failed Codex K9 call falls back once:** a throw, an error result (a quota, say) or no structured output
-  runs the same unit once more on the primary, with the warning "K9 unit X failed on codex (...); falling back
-  to ..."; the failed call's cost still counts (`src/engine.ts`). Each K9 finding's source names the
-  provider and model that answered, so a fallback finding names the primary ([finding sources](finding-sources.md)).
+- **K9 units stay local:** a CI run keeps one provider and one key, so `src/config.ts`
+  refuses `WACHIMAN_K9_PROVIDERS` and the other cross-provider role variables outside
+  `wachiman local`. Codex K9 calls keep the 300-second cap; other providers use
+  `WACHIMAN_CALL_TIMEOUT_S`.
+- **A failed secondary role call falls back once:** a throw, an error result (a quota, say) or no
+  structured output runs a failed K9 unit or secondary specialist once more on the primary, within
+  the remaining budget (`budgetUsd - failedCost`, skipped below `MIN_BATCH_USD` and never after a
+  budget stop), with a warning; the failed call's cost still counts (`src/engine.ts`). A
+  cross-provider verifier follows the same rule unless the primary refused an earlier call. Each
+  finding's source names the provider and model that answered, so a fallback finding names the
+  primary ([finding sources](finding-sources.md)).
 - **A defect may not stay inside `contracts`:** a Codex call whose schema asks for `contracts` gets
   `CODEX_CONTRACT_FINDING_NOTE`, and a failed call carries `errorText` and its `providerError` class like
   Claude Code's (`src/providers/codex.ts`; evidence in the [recall roadmap record](../research/2026-12-12-recall-roadmap-record.md#codex-fixes-and-the-ensemble)).
@@ -79,11 +84,16 @@ model) is [local review on Codex](local-codex.md).
   has no spend or turn limit to pass, so time is the only bound it enforces. *Rejected:* a fixed
   per-call dollar figure, which the CLI cannot enforce. *Reopen when:* `codex exec`
   exposes a spend or turn limit.
-- **K9 units can run on Codex, only locally, as an experiment with a gate.** On one 13-bug catalogue
-  version 1's detective mode on Sonnet and on Opus each found defects the other missed; mixing a second
-  family is the hypothesis, and a K9 unit's output has no `contracts` section, so what Codex sees must be a
-  finding. The variable stays only if a measured comparison shows a Codex unit adds at least one important
-  defect the primary alone misses in two runs, with at most one extra false positive; not yet run
+- **K9 units and role routing can run on another local provider, only locally, as an experiment
+  with a gate.** On one 13-bug catalogue version 1's detective mode on Sonnet and on Opus each found
+  defects the other missed; mixing a second family is the hypothesis, and a K9 unit's output has no
+  `contracts` section, so what Codex sees must be a finding. `WACHIMAN_K9_PROVIDERS`, the verifier
+  and adaptive-specialist role selectors now accept all four local providers
+  (`claude-code`, `codex`, `antigravity`, `opencode`); `#variant` slugs are accepted only for
+  OpenCode. Codex K9 calls keep the 300-second cap (`K9_CODEX_CALL_TIMEOUT_S`), while other
+  providers use `WACHIMAN_CALL_TIMEOUT_S`. The variable stays only if a measured comparison shows a
+  Codex unit adds at least one important defect the primary alone misses in two runs, with at most
+  one extra false positive; not yet run
   ([record](../research/2026-12-12-k9-units-record.md#codex-k9-units)). *Rejected:* the whole review on both
   families, merged (doubles every batch and adds duplicate noise); Codex as the primary (that exists as
   `WACHIMAN_PROVIDER=codex` and loses the primary's review call); a mixed-provider CI run (a second

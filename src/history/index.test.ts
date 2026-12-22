@@ -22,7 +22,7 @@ afterAll(() => {
 const BAD = "const total = items[i + 1].price;";
 
 /** Reviews the repository's current HEAD, whose `src/a.ts` is `content`, reporting `findings` (titles at line 2). */
-function review(home: string, repo: string, content: string, findings: string[], usageRunId?: string) {
+function review(home: string, repo: string, content: string, findings: string[], usageRunId?: string, credential?: string) {
   const sha = git(repo, "rev-parse", "HEAD").trim();
   const headDir = temp("wachiman-hist-snap-");
   mkdirSync(join(headDir, "src"));
@@ -43,6 +43,7 @@ function review(home: string, repo: string, content: string, findings: string[],
     engineVersion: "0",
     days: 30,
     ...(usageRunId ? { usageRunId } : {}),
+    ...(credential ? { credential } : {}),
     warn: (l) => warnings.push(l),
   });
   return readRuns(historyRoot(home), repositoryKey(repo).key, () => {}).at(-1)!;
@@ -72,6 +73,17 @@ describe("saveRun across branches", () => {
     commit(repo, { "src/a.ts": clean }, "fix");
     const fixed = review(home, repo, clean, []);
     expect(fixed.settled.map((s) => s.status)).toEqual(["probably-fixed"]);
+  });
+
+  test("saves the provider credential with the run and leaves old runs without one", () => {
+    const home = temp("wachiman-hist-home-");
+    const repo = emptyRepo();
+    git(repo, "remote", "add", "origin", "https://github.com/o/cred.git");
+    commit(repo, { "src/a.ts": "export {};\n" }, "base");
+    const apiRun = review(home, repo, "export {};\n", [], undefined, "api-key");
+    expect(apiRun.credential).toBe("api-key");
+    const oldRun = review(home, repo, "export {};\n", []);
+    expect(oldRun.credential).toBeUndefined();
   });
 });
 

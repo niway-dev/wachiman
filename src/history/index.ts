@@ -20,6 +20,8 @@ export interface SaveRunParams {
   days: number;
   /** The usage log's id for this run (`UsageRun.runId()`), written into the run file; absent when the run was not recorded there. */
   usageRunId?: string;
+  /** Provider credential (`api-key`, `subscription`, ...) for spend labelling in status and the store report. */
+  credential?: string;
   warn: (line: string) => void;
   now?: () => Date;
   git?: GitRunner;
@@ -81,6 +83,7 @@ export function saveRun(p: SaveRunParams): HistoryAnnotation {
     engine: { version: p.engineVersion },
     repository,
     result: p.result,
+    ...(p.credential !== undefined ? { credential: p.credential } : {}),
     tracking: out.tracking,
     settled: out.settled,
     unknown: out.unknown,

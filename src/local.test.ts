@@ -2832,13 +2832,68 @@ describe("opencode local wiring", () => {
     expect(() => localProviderAllowed("other", {}, {})).toThrow("or on OpenCode, your signed-in `opencode`");
   });
 
-  test("getProvider refuses opencode outside subscription mode", () => {
+  test("getProvider refuses opencode outside local mode", () => {
     expect(() => getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high" })).toThrow(
       UnknownProviderError,
     );
     expect(() => getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high" })).toThrow(
-      "The opencode provider runs only in `wachiman local` and `wachiman ask`, on your signed-in `opencode`: there is no CI route.",
+      "The opencode provider runs only in `wachiman local` and `wachiman ask`, on your signed-in `opencode` or an explicit OPENCODE_API_KEY opt-in (WACHIMAN_OPENCODE_AUTH=api-key): there is no CI route.",
     );
+  });
+
+  test("openLocalSession opens opencode in api-key mode only when WACHIMAN_OPENCODE_AUTH=api-key, without the unused-key note", () => {
+    const repo = branchRepo();
+    const stderr: string[] = [];
+    const seen: { name: string; auth?: string; model: string; effort: string }[] = [];
+    const fake = fakeProvider("opencode");
+    const session = openLocalSession({
+      verify: false,
+      repoDir: repo.dir,
+      env: {
+        WACHIMAN_PROVIDER: "opencode",
+        WACHIMAN_VERIFY: "0",
+        WACHIMAN_OPENCODE_AUTH: "api-key",
+        OPENCODE_API_KEY: "opencode-secret-key-1234567890",
+      },
+      stderr: (line) => stderr.push(line),
+      deps: {
+        getProvider: (name, options) => {
+          seen.push({ name, auth: options.auth, model: options.model, effort: options.effort });
+          return fake.provider;
+        },
+      },
+    });
+    expect(seen).toEqual([{ name: "opencode", auth: "api-key", model: "opencode-go/deepseek-v4.1-flash", effort: "high" }]);
+    expect(session.provider.name).toBe("opencode");
+    expect(session.profileNote).toContain("OPENCODE_API_KEY");
+    expect(stderr).toContain("provider: opencode, on OPENCODE_API_KEY (WACHIMAN_OPENCODE_AUTH=api-key)");
+    expect(stderr).not.toContain("note: OPENCODE_API_KEY is set and is not used: the local review runs on your signed-in `opencode`.");
+  });
+
+  test("ask's shared opener ignores review roles but keeps opencode api-key mode", () => {
+    const repo = branchRepo();
+    const seen: { auth?: string }[] = [];
+    const fake = fakeProvider("opencode");
+    const session = openLocalSession({
+      verify: false,
+      reviewRoles: false,
+      repoDir: repo.dir,
+      env: {
+        WACHIMAN_PROVIDER: "opencode",
+        WACHIMAN_VERIFY: "0",
+        WACHIMAN_OPENCODE_AUTH: "api-key",
+        OPENCODE_API_KEY: "opencode-secret-key-1234567890",
+      },
+      stderr: () => {},
+      deps: {
+        getProvider: (_name, options) => {
+          seen.push({ auth: options.auth });
+          return fake.provider;
+        },
+      },
+    });
+    expect(seen).toEqual([{ auth: "api-key" }]);
+    expect(session.provider.name).toBe("opencode");
   });
 
   test("openLocalSession opens opencode in subscription mode, notes an unused key, and preflights the provider", () => {
@@ -3438,9 +3493,9 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
     providerError: "billing",
     raw: {},
   };
-  const adapter = (name: string, result: () => ProviderResult): ProviderAdapter => ({
+  const adapter = (name: string, result: () => ProviderResult, auth: "subscription" | "api-key" = "subscription"): ProviderAdapter => ({
     name,
-    auth: "subscription",
+    auth,
     preflight: () => {},
     modelLabel: () => `${name} model`,
     leaksSecret: () => false,
@@ -3889,6 +3944,34 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
     expect(stdout.join("")).toContain("stop: quota");
     expect(stderr.join("\n")).not.toContain("fallback");
   });
+
+  test("a run with roles on different credentials records mixed for status and spend labels", async () => {
+    const repo = branchRepo();
+    const home = configHome({
+      providers: ["codex"],
+      roles: { verifier: { provider: "codex", model: "gpt-6.1-sol" } },
+    });
+    const stderr: string[] = [];
+    const code = await runLocal(
+      parseLocalArgs(["--history", "--format", "json"]),
+      repo.dir,
+      baseEnv(home, {
+        WACHIMAN_OPENCODE_AUTH: "api-key",
+        OPENCODE_API_KEY: "opencode-secret-key-1234567890",
+        WACHIMAN_VERIFY: "1",
+      }),
+      { stdout: () => {}, stderr: (line) => stderr.push(line), engineVersion: "0" },
+      { getProvider: (name) => adapter(name, () => OK, name === "opencode" ? "api-key" : "subscription") },
+    );
+    expect(code).toBe(0);
+    const keys = readdirSync(join(home, "history"));
+    expect(keys).toHaveLength(1);
+    const runsDir = join(home, "history", keys[0]!, "runs");
+    const saved = readdirSync(runsDir)
+      .filter((name) => name.endsWith(".json"))
+      .map((name) => JSON.parse(readFileSync(join(runsDir, name), "utf8")) as { credential?: string });
+    expect(saved[0]?.credential).toBe("mixed");
+  });
 });
 
 describe("wachiman local --allow-web-fetch (spec 7B phase 2)", () => {
@@ -3937,4 +4020,77 @@ describe("wachiman local --allow-web-fetch (spec 7B phase 2)", () => {
     expect(r.stderr).toContain("--allow-web-fetch is local only: it is refused in CI.");
     expect(r.calls()).toEqual([]);
   }, 30_000);
+});
+
+describe("opencode api-key mode (AC10-AC11)", () => {
+  const ANSWER = JSON.stringify(JSON.parse(OK_RESULT).structured_output);
+  const event = (text: string) => JSON.stringify({ type: "text", part: { text } });
+  const stepStart = JSON.stringify({ type: "step_start", part: { type: "step" } });
+  const finish = JSON.stringify({
+    type: "step_finish",
+    part: { reason: "stop", tokens: { input: 1000, output: 100, reasoning: 20, cache: { read: 500, write: 50 } } },
+  });
+  const stream = (text: string) => [stepStart, event(text), finish].join("\n");
+
+  test("WACHIMAN_OPENCODE_AUTH=api-key runs local with OPENCODE_API_KEY and isolated data/state, without auth list", () => {
+    const repo = branchRepo();
+    const s = stubs("ok", repo.dir);
+    const log = join(s.bin, "opencode-apikey-log");
+    writeFileSync(
+      join(s.bin, "opencode"),
+      `#!/bin/sh
+if [ "$1" = "auth" ]; then echo "auth list must not run" >&2; exit 8; fi
+if [ "$1" = "--version" ]; then echo "2.6.6"; exit 0; fi
+if [ "$1" = "models" ]; then printf '%s\\n' 'opencode/deepseek-v4.1-flash'; exit 0; fi
+echo "$*" >> "${log}.args"
+printf '%s' "$OPENCODE_API_KEY" > "${log}.key"
+printf '%s' "$XDG_DATA_HOME" > "${log}.data"
+printf '%s' "$XDG_STATE_HOME" > "${log}.state"
+env | sort > "${log}.env"
+cat > "${log}.stdin"
+cat <<'JSON'
+${stream(ANSWER)}
+JSON
+`,
+    );
+    chmodSync(join(s.bin, "opencode"), 0o755);
+    const userData = temp("opencode-user-data-");
+    const userState = temp("opencode-user-state-");
+    const home = temp("wachiman-home-");
+    const secret = "opencode-secret-key-" + "k".repeat(20);
+    const out = runCli(["local", "--repo-dir", repo.dir, "--format", "json", "--history"], {
+      PATH: `${s.bin}:${process.env.PATH ?? ""}`,
+      HOME: home,
+      USER: "dev",
+      WACHIMAN_VERIFY: "0",
+      WACHIMAN_EXP_PROMPT: "v1",
+      WACHIMAN_CONTEXT_GRAPH: "0",
+      WACHIMAN_PROVIDER: "opencode",
+      WACHIMAN_OPENCODE_AUTH: "api-key",
+      OPENCODE_API_KEY: secret,
+      XDG_DATA_HOME: userData,
+      XDG_STATE_HOME: userState,
+    });
+    expect(out.code).toBe(0);
+    expect(out.stderr).toContain("provider: opencode, on OPENCODE_API_KEY (WACHIMAN_OPENCODE_AUTH=api-key)");
+    expect(out.stderr).not.toContain("OPENCODE_API_KEY is set and is not used");
+    expect(readFileSync(`${log}.key`, "utf8")).toBe(secret);
+    expect(readFileSync(`${log}.data`, "utf8")).not.toBe(userData);
+    expect(readFileSync(`${log}.state`, "utf8")).not.toBe(userState);
+    expect(readFileSync(`${log}.data`, "utf8")).not.toBe(readFileSync(`${log}.state`, "utf8"));
+    expect(readFileSync(`${log}.args`, "utf8")).toContain("-m opencode-go/deepseek-v4.1-flash#high");
+    expect(readFileSync(`${log}.stdin`, "utf8")).toContain("src/a.ts");
+    expect(s.calls()).toEqual([]);
+    expect(existsSync(s.canary)).toBe(false);
+    expect(JSON.parse(out.stdout).findings.length).toBeGreaterThan(0);
+    const historyDir = join(home, ".wachiman", "history");
+    const historyKeys = readdirSync(historyDir);
+    expect(historyKeys).toHaveLength(1);
+    const runsDir = join(historyDir, historyKeys[0]!, "runs");
+    const saved = readdirSync(runsDir)
+      .filter((name) => name.endsWith(".json"))
+      .map((name) => JSON.parse(readFileSync(join(runsDir, name), "utf8")) as { credential?: string });
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.credential).toBe("api-key");
+  }, 60_000);
 });

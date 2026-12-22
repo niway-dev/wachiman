@@ -5,25 +5,37 @@
 model: `opencode-go/deepseek-v4.1-flash`; default verifier: `opencode-go/deepseek-v4.1-flash`.
 Decision record: [providers](../features/providers.md).
 
-> **`wachiman local` and `wachiman ask` only.** The adapter runs on your signed-in `opencode` (an
-> OpenCode Go subscription, `auth: "subscription"`). There is no API-key route yet:
-> `getProvider("opencode")` outside a local run stops with a usage error, and the reusable workflow
-> installs neither `opencode` nor a key. A direct OpenCode API provider is a separate, later
-> adapter; that is why this one is named for the CLI and not for one billing plan.
+> **`wachiman local` and `wachiman ask` only.** By default the adapter runs on your signed-in
+> `opencode` (an OpenCode Go subscription, `auth: "subscription"`). An explicit local opt-in
+> `WACHIMAN_OPENCODE_AUTH=api-key` runs it on `OPENCODE_API_KEY` (pay-as-you-go OpenCode Console
+> credits) with fresh per-call scratch `XDG_DATA_HOME`/`XDG_STATE_HOME`, so the local OAuth
+> `opencode.db` is unreachable. An ambient `OPENCODE_API_KEY` never activates this mode; without
+> `WACHIMAN_OPENCODE_AUTH=api-key` the adapter stays on the subscription and prints a note that the
+> key is not used. There is still no CI route: `getProvider("opencode")` outside a local run stops
+> with a usage error, and the reusable workflow installs neither `opencode` nor a key. It is named
+> for the CLI, not for one billing plan.
 
-> **Verified against opencode v2.6.6 on Linux.** `opencode auth list --standalone --format json`,
+> **Verified against opencode v2.6.6 on Linux (subscription mode).** `opencode auth list --standalone --format json`,
 > `opencode models --standalone`, `opencode run --standalone --archived --format json`, the stdin
 > prompt transport, the `step_start`/`text`/`tool_use`/`step_finish`/`error` NDJSON stream,
 > per-step text extraction for `outputSchema`, `#variant` model slugs, token and API-equivalent cost
 > accounting, the version in `modelLabel`, and end-to-end `wachiman local` and `wachiman ask`
-> reviews were exercised on a signed-in `opencode` session.
+> reviews were exercised on a signed-in `opencode` session. `WACHIMAN_OPENCODE_AUTH=api-key` keeps
+> the same call, parsing and hardening path, but has not yet been smoke-tested against a live
+> Console API key; its `opencode models --standalone` model prefixes and pricing-table coverage
+> should be confirmed with a real key before treating it as stable. Set `WACHIMAN_PRICE_PER_MTOK`
+> for a Console model not in the table below.
 
-Requirements: the `opencode` binary on the `PATH`, a signed-in session (`opencode auth login`), and
-an active OpenCode Go subscription. `preflight()` stops the run before any call if the model has no
-known price, `opencode --version` does not answer, `opencode auth list --standalone --format json`
-fails or lists no signed-in `opencode`/`opencode-go` connection, or `opencode models --standalone`
-fails or (for an `opencode-go/` model) lists no `opencode-go/` models. It warns, and goes on, when
-`opencode models --standalone` does not list the exact slug the run will ask for.
+Requirements: the `opencode` binary on the `PATH`; in subscription mode a signed-in session
+(`opencode auth login`) and an active OpenCode Go subscription; in `api-key` mode a non-empty
+`OPENCODE_API_KEY`. `preflight()` stops the run before any call if the model has no known price or
+`opencode --version` does not answer. In subscription mode it also runs
+`opencode auth list --standalone --format json` (fails or lists no signed-in
+`opencode`/`opencode-go` connection) and `opencode models --standalone` (fails or, for an
+`opencode-go/` model, lists no `opencode-go/` models). In `api-key` mode it skips `opencode auth
+list` and still runs `opencode models --standalone` without enforcing an `opencode-go/` prefix. It
+warns, and goes on, when `opencode models --standalone` does not list the exact slug the run will
+ask for.
 
 ## How a call runs
 
@@ -60,23 +72,30 @@ else and the adapter pins what stays reachable.
 | Measure | How | What it stops |
 | --- | --- | --- |
 | Standalone mode | `--standalone --archived --format json --agent wachiman-reviewer` | A background service that would ignore environment and config overrides; session clutter |
-| Empty scratch config home | `XDG_CONFIG_HOME` points at a fresh empty scratch directory; `HOME` and `XDG_DATA_HOME` are kept so `opencode` finds the OAuth sign-in database (`opencode.db`) | User config, plugins and instructions; losing the sign-in |
+| Empty scratch config home | `XDG_CONFIG_HOME` points at a fresh empty scratch directory; subscription mode keeps `HOME` and `XDG_DATA_HOME` so `opencode` finds the OAuth sign-in database (`opencode.db`), while `api-key` mode points `XDG_DATA_HOME` and `XDG_STATE_HOME` at fresh per-call scratch directories too | User config, plugins and instructions; in subscription mode losing the sign-in, in `api-key` mode reaching the OAuth database |
 | No project loading | `OPENCODE_DISABLE_PROJECT_CONFIG`, `OPENCODE_CONFIG_PROJECT_DISABLE`, `OPENCODE_DISABLE_CLAUDE_CODE`, `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT`, `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS` and `OPENCODE_DISABLE_AUTOUPDATE` set to `1` | Project config, skills, `AGENTS.md`, Claude Code rules and auto-updates |
 | Session config | Strict JSON `OPENCODE_CONFIG_CONTENT` denies everything by default, allows `read`/`glob`/`grep`, denies `/proc/*` after the read allow, and allows `external_directory` only for the head and the extra readable directories with a trailing `/*` (`${dir}/*`), plus each directory's real path when it differs (symlinks such as macOS `/tmp` -> `/private/tmp`) | Shell, writes, MCP tools, the network and similarly named sibling directories |
 | Escaping symlinks | `findEscapingSymlinks` walks the readable directories without following symlinks and refuses the call before spawning `opencode` if any symlink resolves outside the readable directories and their real paths; dangling links are resolved through their nearest existing ancestor | Reading files outside the reviewed head through a planted symlink (OpenCode authorizes lexical paths before following symlinks) |
 | Wildcard paths | Every normalized readable directory is checked for `*` and `?` and refused before the call | OpenCode permission rules treat `*` and `?` as wildcards across separators, so such a directory name would widen `external_directory` |
 | Start outside the head | The working directory is a fresh empty scratch directory; the prompt names the head's absolute path | Project config, skills and `AGENTS.md` loading from the reviewed branch |
-| Allowlisted environment | `PATH`, `HOME`, `TMPDIR`, `TERM`, `LANG`, `LC_*`, `CI`, `GITHUB_ACTIONS`, the `XDG_*` data/state/cache/runtime directories, `DBUS_SESSION_BUS_ADDRESS`, `SSH_CONNECTION`/`SSH_CLIENT`/`SSH_TTY`, and the Windows basics on Windows | `OPENCODE_API_KEY`, `OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR`, `GH_TOKEN`, `SSH_AUTH_SOCK`, proxies, `NODE_OPTIONS` |
+| Allowlisted environment | `PATH`, `HOME`, `TMPDIR`, `TERM`, `LANG`, `LC_*`, `CI`, `GITHUB_ACTIONS`, the `XDG_*` data/state/cache/runtime directories, `DBUS_SESSION_BUS_ADDRESS`, `SSH_CONNECTION`/`SSH_CLIENT`/`SSH_TTY`, and the Windows basics on Windows; `api-key` mode additionally forwards `OPENCODE_API_KEY` and overrides `XDG_DATA_HOME`/`XDG_STATE_HOME` with scratch directories | `OPENCODE_API_KEY` outside `api-key` mode, `OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR`, `GH_TOKEN`, `SSH_AUTH_SOCK`, proxies, `NODE_OPTIONS` |
 | No web fetch | A request for `webfetch` is refused before the call, as in Codex | Network |
-| Key in output | `leaksSecret`: the exact `OPENCODE_API_KEY` value (and its obfuscated forms) | Posting a key |
+| Key in output | `leaksSecret`: the exact `OPENCODE_API_KEY` value (and its obfuscated forms) in both modes | Posting a key |
 | Time limit | `WACHIMAN_CALL_TIMEOUT_S` per call, then `SIGKILL` | A call that never ends; there is no dollar cap |
 
-If `OPENCODE_API_KEY` is set in the environment, `wachiman local` prints a note that it is not used.
+In subscription mode (`WACHIMAN_OPENCODE_AUTH` unset or `subscription`), if `OPENCODE_API_KEY` is
+set in the environment, `wachiman local` prints a note that it is not used. In `api-key` mode
+(`WACHIMAN_OPENCODE_AUTH=api-key`), the key is forwarded with the isolated data/state homes and
+preflight fails if it is empty; `auth` is reported as `"api-key"`, so spend records label the
+calls billed to the API key instead of a subscription estimate (the amount is still the token-price
+estimate below).
 
 ## Models, variants, effort and cost
 
-A bare model name is qualified with the OpenCode Go prefix: `deepseek-v4.1-flash` becomes
-`opencode-go/deepseek-v4.1-flash`. An explicit `<provider>/<model>` is kept as written.
+In subscription mode a bare model name is qualified with the OpenCode Go prefix:
+`deepseek-v4.1-flash` becomes `opencode-go/deepseek-v4.1-flash`, while an explicit
+`<provider>/<model>` is kept as written. In `api-key` mode the slug is kept as written (no
+`opencode-go/` prefix is added); use the full model id from `opencode models --standalone`.
 
 For models the adapter knows, the effort is appended as a `#variant` suffix and clamped to the
 variants the model accepts, so an unsupported variant never fails with `provider.no-route`. A slug
@@ -130,20 +149,32 @@ and `tokens.reasoning` are combined as billable output, `cache.read` is priced a
 | `opencode-go/minimax-m3` | 0.30 | 0.03 | 1.20 |
 
 Another model needs `WACHIMAN_PRICE_PER_MTOK=<input>,<cached>,<output>`, the same override Codex and
-Antigravity use. The figure is an API-price estimate, not a bill; a call that timed out or ended
-without a `step_finish` with tokens reports an unknown cost.
+Antigravity use. The figure is an estimate of what the API key is charged, computed from token
+counts at these configured prices; match them to the current Console price with
+`WACHIMAN_PRICE_PER_MTOK`. It is not the final invoice, and a call that timed out or ended without a
+`step_finish` with tokens reports an unknown cost. In `api-key` mode `auth` is `"api-key"`, so
+`status` and the dashboard count the run in the **billed (API key)** credential category (metered to
+the key, not a subscription estimate); local reports say the same amount is estimated.
 
 ## What is not covered
 
 - The footer's estimate note still reads "Claude subscription"; the wording is shared across
   subscription providers.
 - `--archived` keeps sessions out of session lists, but `opencode` v2.6.6 has no no-persistence flag,
-  so archived session metadata is still recorded in `opencode.db`.
+  so archived session metadata is still recorded in `opencode.db` (in subscription mode, or in the
+  removed per-call scratch data home in `api-key` mode).
 - `opencode` may have more tools than the deny list names. The session config denies everything by
   default, so a new tool is denied until it is explicitly allowed; reads are the only grants.
-- There is no CI route yet: no workflow installer and no `OPENCODE_API_KEY` credential handling.
-- `wachiman doctor` still checks the Claude profile even when `WACHIMAN_PROVIDER=opencode` is set
-  (settings prints the OpenCode model/effort default, while `profile`/`auth` check `claude`).
+- There is no CI route yet: no workflow installer and no `OPENCODE_API_KEY` handling in CI.
+  `WACHIMAN_OPENCODE_AUTH=api-key` is accepted by local commands (`local`, `ask`, and `memory
+  seed`'s local form); the Actions form and other CI entry points refuse it.
+- `wachiman doctor` adds its optional `providers` row for registered non-Claude providers (binary
+  presence and sign-in status, Codex via `auth.json` existence only, never reading credential
+  files), alongside active role/fallback summary. The Claude `profile`/`auth` checks still inspect
+  the Claude account even when `WACHIMAN_PROVIDER=opencode` is set.
 - Web fetch (`--allow-web-fetch`), `--exec` and the split static system prompt are not supported on
-  OpenCode. `WACHIMAN_K9_PROVIDERS` accepts OpenCode with `opencode/` or `opencode-go/` model slugs,
-  and `#variant` suffixes are accepted only for OpenCode.
+  OpenCode. `WACHIMAN_K9_PROVIDERS` and the local role selectors accept OpenCode with `opencode/`
+  or `opencode-go/` model slugs, and `#variant` suffixes are accepted only for OpenCode.
+- `api-key` mode (`WACHIMAN_OPENCODE_AUTH=api-key`) has not yet been smoke-tested against a real
+  OpenCode Console API key; confirm `opencode models --standalone` model prefixes and pricing
+  coverage, setting `WACHIMAN_PRICE_PER_MTOK` for any model missing from the table.

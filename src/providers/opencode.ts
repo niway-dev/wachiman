@@ -3,8 +3,9 @@
  * Everything specific to that CLI lives here; its hardening, and what was verified about it, is
  * documented in docs/providers/opencode.md.
  *
- * It is a local-only adapter: it runs on the developer's signed-in `opencode` (`auth: "subscription"`)
- * and never passes an OpenCode API key. It is named after the CLI rather than one billing plan.
+ * It is a local-only adapter: by default it runs on the developer's signed-in `opencode`
+ * (`auth: "subscription"`), and an explicit `auth: "api-key"` opt-in uses `OPENCODE_API_KEY` with
+ * isolated scratch data and state homes. It is named after the CLI rather than one billing plan.
  *
  * The model reads through `opencode`'s own file tools, so the adapter leans on isolation and on a
  * deny list instead of a tool list:
@@ -12,7 +13,9 @@
  *     discovers project config, skills and `AGENTS.md` from its working directory and config home;
  *     started in the head, a planted file would be loaded when the session opened.
  *   - `XDG_CONFIG_HOME` points at an empty scratch directory (keeping `HOME`/`XDG_DATA_HOME` for the
- *     OAuth sign-in database), and the project, Claude Code and autoupdate loaders are disabled.
+ *     OAuth sign-in database in subscription mode; `api-key` mode points `XDG_DATA_HOME` and
+ *     `XDG_STATE_HOME` at scratch directories too), and the project, Claude Code and autoupdate
+ *     loaders are disabled.
  *   - `OPENCODE_CONFIG_CONTENT` carries a session-only agent that denies everything by default,
  *     allows `read`/`glob`/`grep` and `external_directory` on the scratch folders and the head only,
  *     and denies `/proc/*`.
@@ -35,7 +38,6 @@ import {
   type Effort,
   type NeutralTool,
   type ProviderAdapter,
-  type ProviderAuth,
   type ProviderRequest,
   type ProviderResult,
 } from "./types";
@@ -102,15 +104,18 @@ export const MODEL_VARIANTS: Readonly<Record<string, readonly Effort[]>> = {
   "opencode-go/beam-contributor": ["low", "medium", "high", "xhigh", "max"],
 };
 
-/** Bare names are qualified with the OpenCode Go prefix; an explicit `<provider>/<model>` is kept. */
-export function normalizeModel(model: string): string {
+export type OpencodeAuth = "subscription" | "api-key";
+
+/** Bare names are qualified with the OpenCode Go prefix in subscription mode; api-key mode keeps the slug as written. */
+export function normalizeModel(model: string, auth: OpencodeAuth = "subscription"): string {
   const trimmed = model.trim();
+  if (auth === "api-key") return trimmed;
   return trimmed.includes("/") ? trimmed : `${DEFAULT_OPENCODE_PREFIX}${trimmed}`;
 }
 
-/** The model without a `#variant` suffix, with bare names qualified. */
-export function baseModel(model: string): string {
-  return normalizeModel(model).split("#", 1)[0];
+/** The model without a `#variant` suffix, with bare names qualified in subscription mode. */
+export function baseModel(model: string, auth: OpencodeAuth = "subscription"): string {
+  return normalizeModel(model, auth).split("#", 1)[0];
 }
 
 /** The highest effort `supported` has that is not above `effort`; the lowest when every one is above it. */
@@ -127,8 +132,8 @@ function clampEffort(effort: Effort, supported: readonly Effort[]): Effort {
  * carries a `#variant` is passed untouched, and any model this adapter does not know is passed without
  * a suffix.
  */
-export function opencodeModelArg(model: string, effort: Effort): string {
-  const normalized = normalizeModel(model);
+export function opencodeModelArg(model: string, effort: Effort, auth: OpencodeAuth = "subscription"): string {
+  const normalized = normalizeModel(model, auth);
   if (normalized.includes("#")) return normalized;
   if (Object.hasOwn(MODEL_VARIANTS, normalized)) {
     const clamped = clampEffort(effort, MODEL_VARIANTS[normalized]);
@@ -156,8 +161,8 @@ export function signedInAuthList(stdout: string): boolean {
 }
 
 /** "opencode-go/deepseek-v4.1-flash" becomes "Deepseek V4.1 Flash"; other names are capitalised the same way. */
-export function prettyModel(model: string): string {
-  return baseModel(model)
+export function prettyModel(model: string, auth: OpencodeAuth = "subscription"): string {
+  return baseModel(model, auth)
     .replace(/^[^/]+\//, "")
     .split("-")
     .filter(Boolean)
@@ -172,8 +177,9 @@ const LOCALE_PREFIX = "LC_";
  * there. `XDG_CONFIG_HOME` is not passed through — each call gets an empty scratch one. The
  * remaining `XDG_*` names and `DBUS_SESSION_BUS_ADDRESS` let `opencode` run its desktop and cache
  * paths on Linux, and `SSH_CONNECTION`/`SSH_CLIENT`/`SSH_TTY` are harmless terminal context (never
- * `SSH_AUTH_SOCK`). Nothing that carries a credential, a proxy or a loader (`OPENCODE_API_KEY`,
- * `OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR`, `GH_TOKEN`, `HTTPS_PROXY`, `NODE_OPTIONS`) is passed.
+ * `SSH_AUTH_SOCK`). Nothing that carries a credential, a proxy or a loader (`OPENCODE_API_KEY`
+ * unless `api-key` mode adds it, `OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR`, `GH_TOKEN`,
+ * `HTTPS_PROXY`, `NODE_OPTIONS`) is passed.
  */
 const PASSED_THROUGH = [
   "PATH",
@@ -197,10 +203,21 @@ const WINDOWS_BASICS = ["SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", 
 
 export function buildChildEnv(
   env: Record<string, string | undefined>,
-  opts: { xdgConfigHome: string; configContent?: string },
+  opts: {
+    xdgConfigHome: string;
+    configContent?: string;
+    includeApiKey?: boolean;
+    xdgDataHome?: string;
+    xdgStateHome?: string;
+  },
   platform: NodeJS.Platform = process.platform,
 ) {
   const child: Record<string, string> = {};
+  const overridden = new Set(["XDG_CONFIG_HOME"]);
+  if (opts.includeApiKey) {
+    overridden.add("XDG_DATA_HOME");
+    overridden.add("XDG_STATE_HOME");
+  }
   for (const [name, value] of Object.entries(env)) {
     if (value === undefined) continue;
     const key = platform === "win32" ? name.toUpperCase() : name;
@@ -208,7 +225,23 @@ export function buildChildEnv(
       (PASSED_THROUGH as readonly string[]).includes(key) ||
       key.startsWith(LOCALE_PREFIX) ||
       (platform === "win32" && (WINDOWS_BASICS as readonly string[]).includes(key));
-    if (passed) child[name] = value;
+    if (passed && !overridden.has(key)) child[name] = value;
+  }
+  if (opts.includeApiKey) {
+    const xdgDataHome = opts.xdgDataHome?.trim();
+    const xdgStateHome = opts.xdgStateHome?.trim();
+    if (!xdgDataHome || !xdgStateHome) {
+      throw new Error("buildChildEnv: api-key mode needs scratch XDG_DATA_HOME and XDG_STATE_HOME directories.");
+    }
+    const readEnv = (name: string): string | undefined => {
+      if (platform !== "win32") return env[name];
+      for (const [key, value] of Object.entries(env)) if (key.toUpperCase() === name) return value;
+      return undefined;
+    };
+    child.XDG_DATA_HOME = xdgDataHome;
+    child.XDG_STATE_HOME = xdgStateHome;
+    const apiKey = readEnv("OPENCODE_API_KEY");
+    if (apiKey !== undefined) child.OPENCODE_API_KEY = apiKey;
   }
   child.XDG_CONFIG_HOME = opts.xdgConfigHome;
   child.OPENCODE_DISABLE_PROJECT_CONFIG = "1";
@@ -362,8 +395,18 @@ export function buildOpencodeConfig(opts: { readDirs: readonly string[]; maxTurn
  * diff never exceeds argv. `--standalone` keeps opencode from talking to a background service that
  * would ignore the environment and config overrides.
  */
-export function buildOpencodeArgs(opts: { model: string; effort: Effort }) {
-  return ["run", "--standalone", "--archived", "--format", "json", "--agent", AGENT_NAME, "-m", opencodeModelArg(opts.model, opts.effort)];
+export function buildOpencodeArgs(opts: { model: string; effort: Effort; auth?: OpencodeAuth }) {
+  return [
+    "run",
+    "--standalone",
+    "--archived",
+    "--format",
+    "json",
+    "--agent",
+    AGENT_NAME,
+    "-m",
+    opencodeModelArg(opts.model, opts.effort, opts.auth),
+  ];
 }
 
 /** See `locatePrompt` in locate.ts; the model has no shell here, so it reads by absolute path. */
@@ -643,8 +686,8 @@ export function leaksKey(texts: string[], secrets: readonly string[] = []) {
 
 export class OpencodeProvider implements ProviderAdapter {
   readonly name = "opencode";
-  /** Always the developer's own sign-in: no key is read from the environment (docs/providers/opencode.md). */
-  readonly auth: ProviderAuth = "subscription";
+  /** Subscription by default; `api-key` only when explicitly opted in (docs/providers/opencode.md). */
+  readonly auth: OpencodeAuth;
   private version: string | null = null;
   private readonly binary: string;
   private readonly price: Price | undefined;
@@ -654,6 +697,7 @@ export class OpencodeProvider implements ProviderAdapter {
     private readonly opts: {
       model: string;
       effort: Effort;
+      auth?: OpencodeAuth;
       /** `WACHIMAN_PRICE_PER_MTOK`, for a model not in `PRICES`. */
       priceOverride?: string;
       /** The most one call may run when the request names none. Default `DEFAULT_CALL_TIMEOUT_S`. */
@@ -663,9 +707,39 @@ export class OpencodeProvider implements ProviderAdapter {
       warn?: (line: string) => void;
     },
   ) {
+    this.auth = opts.auth ?? "subscription";
     this.binary = opts.binary ?? BINARY;
-    this.price = opts.priceOverride ? parsePrice(opts.priceOverride) : PRICES[baseModel(opts.model)];
+    this.price = opts.priceOverride ? parsePrice(opts.priceOverride) : PRICES[baseModel(opts.model, this.auth)];
     this.effort = opts.effort;
+  }
+
+  private childEnvOpts(scratch: string, xdgConfigHome: string, configContent?: string) {
+    const base = {
+      xdgConfigHome,
+      ...(configContent !== undefined ? { configContent } : {}),
+    };
+    if (this.auth !== "api-key") return base;
+    const xdgDataHome = join(scratch, "xdg-data");
+    const xdgStateHome = join(scratch, "xdg-state");
+    mkdirSync(xdgDataHome, { recursive: true });
+    mkdirSync(xdgStateHome, { recursive: true });
+    return { ...base, includeApiKey: true, xdgDataHome, xdgStateHome };
+  }
+
+  private requireSubscriptionSignIn(env: Record<string, string>, cwd: string): void {
+    const auth = spawnSync(this.binary, ["auth", "list", "--standalone", "--format", "json"], {
+      encoding: "utf8",
+      env,
+      cwd,
+      timeout: AUTH_PROBE_TIMEOUT_MS,
+    });
+    if (auth.error || auth.status !== 0) {
+      const why = `${auth.error?.message ?? ""}${auth.stdout ?? ""}${auth.stderr ?? ""}`.trim().slice(-500);
+      throw new Error(`Cannot check opencode sign-in${why ? `: ${why}` : ""}. Run \`opencode auth login\` first.`);
+    }
+    if (!signedInAuthList(auth.stdout)) {
+      throw new Error("opencode is not signed in. Run `opencode auth login` first.");
+    }
   }
 
   /** Changes the effort of every later call: the adaptive effort of a local run is known only once the diff is read. */
@@ -675,15 +749,22 @@ export class OpencodeProvider implements ProviderAdapter {
 
   preflight() {
     if (!this.price) {
+      const modeHint =
+        this.auth === "api-key" && !normalizeModel(this.opts.model, this.auth).includes("/")
+          ? " In api-key mode the model slug is kept as written; use the full <provider>/<model> id from `opencode models --standalone`."
+          : "";
       throw new Error(
-        `No price is known for model "${this.opts.model}". Set WACHIMAN_PRICE_PER_MTOK="input,cached_input,output" (USD per million tokens).`,
+        `No price is known for model "${this.opts.model}".${modeHint} Set WACHIMAN_PRICE_PER_MTOK="input,cached_input,output" (USD per million tokens).`,
       );
+    }
+    if (this.auth === "api-key" && !(process.env.OPENCODE_API_KEY ?? "").trim()) {
+      throw new Error("OPENCODE_API_KEY is not set. Set it, or unset WACHIMAN_OPENCODE_AUTH to use the signed-in `opencode` subscription.");
     }
     const scratch = mkdtempSync(join(tmpdir(), "wachiman-preflight-opencode-"));
     try {
       const xdgConfigHome = join(scratch, "xdg-config");
       mkdirSync(xdgConfigHome, { recursive: true });
-      const env = buildChildEnv(process.env, { xdgConfigHome });
+      const env = buildChildEnv(process.env, this.childEnvOpts(scratch, xdgConfigHome));
       const probe = spawnSync(this.binary, ["--version"], {
         encoding: "utf8",
         env,
@@ -694,20 +775,7 @@ export class OpencodeProvider implements ProviderAdapter {
         throw new Error(`The OpenCode binary "${this.binary}" did not run (--version): ${probe.error ?? probe.stderr}`);
       }
       this.version = probe.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? null;
-      // `opencode auth list` checks the sign-in without needing the model list to succeed.
-      const auth = spawnSync(this.binary, ["auth", "list", "--standalone", "--format", "json"], {
-        encoding: "utf8",
-        env,
-        cwd: scratch,
-        timeout: AUTH_PROBE_TIMEOUT_MS,
-      });
-      if (auth.error || auth.status !== 0) {
-        const why = `${auth.error?.message ?? ""}${auth.stdout ?? ""}${auth.stderr ?? ""}`.trim().slice(-500);
-        throw new Error(`Cannot check opencode sign-in${why ? `: ${why}` : ""}. Run \`opencode auth login\` first.`);
-      }
-      if (!signedInAuthList(auth.stdout)) {
-        throw new Error("opencode is not signed in. Run `opencode auth login` first.");
-      }
+      if (this.auth === "subscription") this.requireSubscriptionSignIn(env, scratch);
       const models = spawnSync(this.binary, ["models", "--standalone"], {
         encoding: "utf8",
         env,
@@ -723,8 +791,8 @@ export class OpencodeProvider implements ProviderAdapter {
         .map((line) => line.trim())
         .filter(Boolean);
       const listed = new Set(lines);
-      const target = baseModel(this.opts.model);
-      if (target.startsWith("opencode-go/") && !lines.some((line) => line.startsWith("opencode-go/"))) {
+      const target = baseModel(this.opts.model, this.auth);
+      if (this.auth === "subscription" && target.startsWith("opencode-go/") && !lines.some((line) => line.startsWith("opencode-go/"))) {
         throw new Error("The signed-in opencode account has no opencode-go models available; check your OpenCode Go subscription.");
       }
       if (!listed.has(target)) {
@@ -738,7 +806,7 @@ export class OpencodeProvider implements ProviderAdapter {
   }
 
   modelLabel() {
-    return `${prettyModel(this.opts.model)} via OpenCode${this.version ? ` ${this.version}` : ""}`;
+    return `${prettyModel(this.opts.model, this.auth)} via OpenCode${this.version ? ` ${this.version}` : ""}`;
   }
 
   leaksSecret(texts: string[]) {
@@ -777,10 +845,10 @@ export class OpencodeProvider implements ProviderAdapter {
       );
       const timeoutMs = request.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_S * 1000;
       const started = Date.now();
-      const run = await spawnCapture(this.binary, buildOpencodeArgs({ model: this.opts.model, effort: this.effort }), {
+      const run = await spawnCapture(this.binary, buildOpencodeArgs({ model: this.opts.model, effort: this.effort, auth: this.auth }), {
         cwd: workDir,
         input: schemaPrompt(locatePrompt(request.prompt, request.cwd, request.addDirs), request.outputSchema),
-        env: buildChildEnv(process.env, { xdgConfigHome, configContent }),
+        env: buildChildEnv(process.env, this.childEnvOpts(scratch, xdgConfigHome, configContent)),
         maxBuffer: 256 * 1024 * 1024,
         timeoutMs,
         killSignal: "SIGKILL",
@@ -829,7 +897,7 @@ export class OpencodeProvider implements ProviderAdapter {
         costUsd: costOf(events.hasUsage ? events.usage : undefined, this.price ?? { input: 0, cachedInput: 0, output: 0 }),
         // A killed call, or a stream that never reached a step_finish with tokens, has no complete usage report.
         costKnown: !timedOut && events.hasUsage,
-        model: baseModel(this.opts.model),
+        model: baseModel(this.opts.model, this.auth),
         usage: events.usage,
         turns: events.stepFinishes > 0 ? events.stepFinishes : Math.max(1, events.toolUses),
         durationMs,

@@ -917,4 +917,16 @@ describe("the opencode provider defaults", () => {
       }).config,
     ).toMatchObject({ model: "opencode-go/claude-haiku-5-5", verifierModel: "opencode-go/gpt-6-luna" });
   });
+
+  test("WACHIMAN_OPENCODE_AUTH parses api-key or subscription locally and refuses invalid or non-local use", () => {
+    expect(local({ WACHIMAN_OPENCODE_AUTH: "api-key" }).config.opencodeAuth).toBe("api-key");
+    expect(local({ WACHIMAN_OPENCODE_AUTH: "subscription" }).config.opencodeAuth).toBe("subscription");
+    expect(local({}).config.opencodeAuth).toBeUndefined();
+    expect(local({ WACHIMAN_OPENCODE_AUTH: " api-key " }).config.opencodeAuth).toBe("api-key");
+    expect(() => local({ WACHIMAN_OPENCODE_AUTH: "token" })).toThrow(UsageError);
+    expect(() => local({ WACHIMAN_OPENCODE_AUTH: "token" })).toThrow("subscription or api-key");
+    expect(() => load({ WACHIMAN_OPENCODE_AUTH: "api-key" })).toThrow(UsageError);
+    expect(() => load({ WACHIMAN_OPENCODE_AUTH: "subscription" })).toThrow(UsageError);
+    expect(() => load({ WACHIMAN_OPENCODE_AUTH: "api-key" })).toThrow("no CI route for opencode");
+  });
 });

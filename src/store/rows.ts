@@ -19,7 +19,7 @@ export function readSpendRows(indexPath: string): IndexedSpend {
     const rows: SpendRow[] = [];
     const laptop = db
       .query(
-        `SELECT u.repo_key AS key, COALESCE(r.name, u.repo_key) AS name, u.saved_at, u.day, u.head_sha, u.model, u.effort, u.profile, u.cost_usd
+        `SELECT u.repo_key AS key, COALESCE(r.name, u.repo_key) AS name, u.saved_at, u.day, u.head_sha, u.model, u.effort, u.profile, u.credential, u.cost_usd
          FROM runs u LEFT JOIN repositories r ON r.key = u.repo_key ORDER BY u.saved_at`,
       )
       .all() as {
@@ -31,6 +31,7 @@ export function readSpendRows(indexPath: string): IndexedSpend {
       model: string;
       effort: string;
       profile: string;
+      credential: string;
       cost_usd: number;
     }[];
     for (const r of laptop) {
@@ -46,8 +47,7 @@ export function readSpendRows(indexPath: string): IndexedSpend {
         profile: r.profile,
         costUsd: r.cost_usd,
         reservedUsd: 0,
-        // A local run is on the signed-in Claude Code: an API-equivalent estimate, not a bill (docs/features/local-review.md).
-        calls: [{ model: r.effort ? `${r.model} (${r.effort})` : r.model, auth: "subscription", costUsd: r.cost_usd, costKnown: true }],
+        calls: [{ model: r.effort ? `${r.model} (${r.effort})` : r.model, auth: r.credential, costUsd: r.cost_usd, costKnown: true }],
       });
     }
 

@@ -99,6 +99,16 @@ describe("the model slug and the effort", () => {
     expect(prettyModel("deepseek-v4.1-flash")).toBe("Deepseek V4.1 Flash");
     expect(prettyModel("anthropic/claude-haiku-5-5")).toBe("Claude Haiku 5 5");
   });
+
+  test("api-key mode keeps the model slug as written, without the opencode-go prefix", () => {
+    expect(normalizeModel("deepseek-v4.1-flash", "api-key")).toBe("deepseek-v4.1-flash");
+    expect(normalizeModel("opencode/deepseek-v4.1-flash", "api-key")).toBe("opencode/deepseek-v4.1-flash");
+    expect(baseModel("opencode/deepseek-v4.1-flash#high", "api-key")).toBe("opencode/deepseek-v4.1-flash");
+    expect(baseModel("deepseek-v4.1-flash#high", "api-key")).toBe("deepseek-v4.1-flash");
+    expect(opencodeModelArg("opencode-go/deepseek-v4.1-flash", "high", "api-key")).toBe("opencode-go/deepseek-v4.1-flash#high");
+    expect(opencodeModelArg("deepseek-v4.1-flash", "high", "api-key")).toBe("deepseek-v4.1-flash");
+    expect(buildOpencodeArgs({ model: "deepseek-v4.1-flash", effort: "high", auth: "api-key" })).toContain("deepseek-v4.1-flash");
+  });
 });
 
 describe("buildOpencodeArgs", () => {
@@ -203,6 +213,69 @@ describe("the child environment", () => {
       OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: "1",
       OPENCODE_DISABLE_AUTOUPDATE: "1",
     });
+  });
+
+  test("api-key mode forwards OPENCODE_API_KEY and points XDG_DATA_HOME and XDG_STATE_HOME at scratch directories", () => {
+    const child = buildChildEnv(
+      env,
+      {
+        xdgConfigHome: "/scratch/xdg",
+        includeApiKey: true,
+        xdgDataHome: "/scratch/data",
+        xdgStateHome: "/scratch/state",
+      },
+      "linux",
+    );
+    expect(child.OPENCODE_API_KEY).toBe(env.OPENCODE_API_KEY);
+    expect(child.XDG_DATA_HOME).toBe("/scratch/data");
+    expect(child.XDG_STATE_HOME).toBe("/scratch/state");
+    expect(child.XDG_CONFIG_HOME).toBe("/scratch/xdg");
+    expect(child).not.toHaveProperty("OPENCODE_CONFIG");
+    expect(child).not.toHaveProperty("GH_TOKEN");
+    expect(child).not.toHaveProperty("ANTHROPIC_API_KEY");
+  });
+
+  test("api-key mode refuses to build a child environment without scratch data and state directories", () => {
+    expect(() => buildChildEnv(env, { xdgConfigHome: "/scratch/xdg", includeApiKey: true }, "linux")).toThrow(
+      "scratch XDG_DATA_HOME and XDG_STATE_HOME",
+    );
+    expect(() =>
+      buildChildEnv(
+        env,
+        { xdgConfigHome: "/scratch/xdg", includeApiKey: true, xdgDataHome: "  ", xdgStateHome: "/scratch/state" },
+        "linux",
+      ),
+    ).toThrow("scratch XDG_DATA_HOME and XDG_STATE_HOME");
+    expect(() =>
+      buildChildEnv(env, { xdgConfigHome: "/scratch/xdg", includeApiKey: true, xdgDataHome: "/scratch/data", xdgStateHome: "" }, "linux"),
+    ).toThrow("scratch XDG_DATA_HOME and XDG_STATE_HOME");
+  });
+
+  test("on Windows, api-key mode overrides case-insensitive XDG keys and finds OPENCODE_API_KEY regardless of case", () => {
+    const child = buildChildEnv(
+      {
+        Path: "C:\\Windows\\System32",
+        xdg_config_home: "C:\\Users\\dev\\config",
+        xdg_data_home: "C:\\Users\\dev\\data",
+        xdg_state_home: "C:\\Users\\dev\\state",
+        opencode_api_key: "lowercase-secret-key",
+      },
+      {
+        xdgConfigHome: "C:\\scratch\\config",
+        includeApiKey: true,
+        xdgDataHome: "C:\\scratch\\data",
+        xdgStateHome: "C:\\scratch\\state",
+      },
+      "win32",
+    );
+    expect(child.XDG_CONFIG_HOME).toBe("C:\\scratch\\config");
+    expect(child.XDG_DATA_HOME).toBe("C:\\scratch\\data");
+    expect(child.XDG_STATE_HOME).toBe("C:\\scratch\\state");
+    expect(child.OPENCODE_API_KEY).toBe("lowercase-secret-key");
+    expect(child).not.toHaveProperty("xdg_config_home");
+    expect(child).not.toHaveProperty("xdg_data_home");
+    expect(child).not.toHaveProperty("xdg_state_home");
+    expect(child).not.toHaveProperty("opencode_api_key");
   });
 });
 
@@ -575,6 +648,10 @@ describe("tokens, cost and secrets", () => {
       expect(provider.leaksSecret([`text with ${secret} inside`])).toBe(true);
       expect(provider.leaksSecret([secret.split("").reverse().join("")])).toBe(true);
       expect(provider.leaksSecret(["clean"])).toBe(false);
+      const apiKey = new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "api-key" });
+      expect(apiKey.auth).toBe("api-key");
+      expect(apiKey.leaksSecret([`text with ${secret} inside`])).toBe(true);
+      expect(apiKey.leaksSecret(["clean"])).toBe(false);
     } finally {
       if (saved === undefined) delete process.env.OPENCODE_API_KEY;
       else process.env.OPENCODE_API_KEY = saved;
@@ -1016,6 +1093,81 @@ ${emit(...SUCCESS_STREAM('{"findings":[]}'))}`);
     const { prompt: _prompt, ...rest } = request;
     await expect(provider.run({ ...rest, systemPrompt: "s", sharedPrefix: "p", taskSuffix: "t" })).rejects.toThrow("split");
   });
+
+  test("api-key mode forwards OPENCODE_API_KEY, isolates data/state in scratch, and passes the model as written", async () => {
+    const log = mkdtempSync(join(tmpdir(), "opencode-apikey-run-"));
+    const binary = stubBinary(`
+printf '%s\\n' "$*" > "${log}/args"
+printf '%s' "$OPENCODE_API_KEY" > "${log}/key"
+printf '%s' "$XDG_DATA_HOME" > "${log}/data"
+printf '%s' "$XDG_STATE_HOME" > "${log}/state"
+printf '%s' "$XDG_CONFIG_HOME" > "${log}/config"
+env | sort > "${log}/env"
+cat >/dev/null
+${emit(...SUCCESS_STREAM('{"findings":[]}'))}`);
+    const saved = {
+      key: process.env.OPENCODE_API_KEY,
+      data: process.env.XDG_DATA_HOME,
+      state: process.env.XDG_STATE_HOME,
+      config: process.env.XDG_CONFIG_HOME,
+    };
+    const secret = "opencode-apikey-secret-1234567890";
+    process.env.OPENCODE_API_KEY = secret;
+    process.env.XDG_DATA_HOME = "/home/dev/.local/share";
+    process.env.XDG_STATE_HOME = "/home/dev/.local/state";
+    process.env.XDG_CONFIG_HOME = "/home/dev/.config";
+    try {
+      const result = await new OpencodeProvider({
+        model: "deepseek-v4.1-flash",
+        effort: "high",
+        auth: "api-key",
+        binary,
+      }).run(request);
+      expect(result.isError).toBe(false);
+      expect(result.model).toBe("deepseek-v4.1-flash");
+      expect(readFileSync(join(log, "key"), "utf8")).toBe(secret);
+      expect(readFileSync(join(log, "args"), "utf8")).toContain("-m deepseek-v4.1-flash");
+      const data = readFileSync(join(log, "data"), "utf8");
+      const state = readFileSync(join(log, "state"), "utf8");
+      const config = readFileSync(join(log, "config"), "utf8");
+      expect(data).not.toBe("/home/dev/.local/share");
+      expect(state).not.toBe("/home/dev/.local/state");
+      expect(data).not.toBe(state);
+      expect(data).not.toBe(config);
+      expect(existsSync(data)).toBe(false);
+      expect(existsSync(state)).toBe(false);
+      const env = readFileSync(join(log, "env"), "utf8");
+      expect(env).toContain(`OPENCODE_API_KEY=${secret}`);
+      expect(env).not.toContain("GH_TOKEN");
+      expect(env).not.toContain("ANTHROPIC_API_KEY");
+    } finally {
+      for (const [name, value] of [
+        ["OPENCODE_API_KEY", saved.key],
+        ["XDG_DATA_HOME", saved.data],
+        ["XDG_STATE_HOME", saved.state],
+        ["XDG_CONFIG_HOME", saved.config],
+      ] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
+  test("api-key mode keeps the symlink escape refusal and read-only hardening before spawning", async () => {
+    const root = mkdtempSync(join(tmpdir(), "opencode-apikey-escape-"));
+    const head = join(root, "head");
+    const outside = join(root, "outside");
+    mkdirSync(head);
+    mkdirSync(outside);
+    writeFileSync(join(outside, "secret"), "secret\n");
+    symlinkSync(join(outside, "secret"), join(head, "escape"));
+    const log = mkdtempSync(join(tmpdir(), "opencode-apikey-log-"));
+    const binary = stubBinary(`touch "${log}/ran"`);
+    const provider = new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "api-key", binary });
+    await expect(provider.run({ ...request, cwd: head, addDirs: [] })).rejects.toThrow("Refusing to run opencode");
+    await expect(provider.run({ ...request, allowedTools: ["read", "webfetch"] })).rejects.toThrow("has no web fetch");
+    expect(existsSync(join(log, "ran"))).toBe(false);
+  });
 });
 
 describe("preflight", () => {
@@ -1122,6 +1274,73 @@ exit 9`);
     expect(new Set(xdg).size).toBe(1);
     expect(existsSync(xdg[0]!)).toBe(false);
   });
+
+  test("api-key preflight requires OPENCODE_API_KEY before spawning and checks price, version and models without auth list", () => {
+    const saved = {
+      key: process.env.OPENCODE_API_KEY,
+      data: process.env.XDG_DATA_HOME,
+      state: process.env.XDG_STATE_HOME,
+    };
+    delete process.env.OPENCODE_API_KEY;
+    try {
+      const marker = mkdtempSync(join(tmpdir(), "opencode-apikey-preflight-"));
+      const never = stubBinary(`touch "${marker}/spawned"`);
+      expect(() =>
+        new OpencodeProvider({ model: "opencode-go/deepseek-v4.1-flash", effort: "high", auth: "api-key", binary: never }).preflight(),
+      ).toThrow("OPENCODE_API_KEY is not set");
+      expect(existsSync(join(marker, "spawned"))).toBe(false);
+      expect(() =>
+        new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "api-key", binary: never }).preflight(),
+      ).toThrow("full <provider>/<model> id");
+      expect(existsSync(join(marker, "spawned"))).toBe(false);
+      const secret = "opencode-preflight-secret-1234567890";
+      process.env.OPENCODE_API_KEY = secret;
+      process.env.XDG_DATA_HOME = "/home/dev/.local/share";
+      process.env.XDG_STATE_HOME = "/home/dev/.local/state";
+      expect(() =>
+        new OpencodeProvider({ model: "opencode-go/unknown", effort: "high", auth: "api-key", binary: never }).preflight(),
+      ).toThrow("WACHIMAN_PRICE_PER_MTOK");
+      const log = mkdtempSync(join(tmpdir(), "opencode-apikey-preflight-log-"));
+      const binary = stubBinary(`
+printf '%s\\n' "$*" >> "${log}/calls"
+if [ "$1" = "auth" ]; then exit 77; fi
+if [ "$1" = "--version" ]; then echo "2.6.6"; exit 0; fi
+if [ "$1" = "models" ]; then printf '%s\\n' "$XDG_DATA_HOME:$XDG_STATE_HOME:$OPENCODE_API_KEY" > "${log}/env"; printf '%s\\n' 'opencode/other-model'; exit 0; fi
+exit 9`);
+      const warnings: string[] = [];
+      const provider = new OpencodeProvider({
+        model: "opencode-go/deepseek-v4.1-flash",
+        effort: "high",
+        auth: "api-key",
+        binary,
+        warn: (line) => warnings.push(line),
+      });
+      provider.preflight();
+      const calls = readFileSync(join(log, "calls"), "utf8").trim().split("\n");
+      expect(calls.some((call) => call.startsWith("auth "))).toBe(false);
+      expect(calls.some((call) => call.startsWith("--version"))).toBe(true);
+      expect(calls.some((call) => call.startsWith("models --standalone"))).toBe(true);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain("opencode-go/deepseek-v4.1-flash");
+      const [data, state, key] = readFileSync(join(log, "env"), "utf8").trim().split(":");
+      expect(data).not.toBe("/home/dev/.local/share");
+      expect(state).not.toBe("/home/dev/.local/state");
+      expect(data).not.toBe(state);
+      expect(existsSync(data!)).toBe(false);
+      expect(existsSync(state!)).toBe(false);
+      expect(key).toBe(secret);
+      expect(provider.modelLabel()).toBe("Deepseek V4.1 Flash via OpenCode 2.6.6");
+    } finally {
+      for (const [name, value] of [
+        ["OPENCODE_API_KEY", saved.key],
+        ["XDG_DATA_HOME", saved.data],
+        ["XDG_STATE_HOME", saved.state],
+      ] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
 });
 
 describe("registry and getProvider", () => {
@@ -1134,6 +1353,13 @@ describe("registry and getProvider", () => {
     const provider = getProvider("opencode", { model: "deepseek-v4.1-flash", dryRun: false, effort: "high", auth: "subscription" });
     expect(provider.name).toBe("opencode");
     expect(provider.auth).toBe("subscription");
+    expect(typeof provider.setEffort).toBe("function");
+  });
+
+  test("builds the adapter for an explicit api-key local run", () => {
+    const provider = getProvider("opencode", { model: "deepseek-v4.1-flash", dryRun: false, effort: "high", auth: "api-key" });
+    expect(provider.name).toBe("opencode");
+    expect(provider.auth).toBe("api-key");
     expect(typeof provider.setEffort).toBe("function");
   });
 

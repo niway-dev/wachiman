@@ -13,7 +13,7 @@ export type RowState = "settled" | "reserved" | "unsettled" | "unreserved";
 export type Credential = "billed" | "estimated" | "unknown";
 export const CREDENTIALS: readonly Credential[] = ["billed", "estimated", "unknown"];
 
-/** `api-key` is billed; a subscription token or login gives an API-price estimate, not a charge. */
+/** `api-key` is the billed credential category (metered to a key); a subscription token or login is not charged per call. Both dollar figures are estimates from token counts. */
 export function credentialOf(auth: string): Credential {
   if (auth === "api-key") return "billed";
   if (auth === "oauth-token" || auth === "subscription") return "estimated";

@@ -91,7 +91,7 @@ import {
 import { workingTreeInput, snapshotWorkingTree } from "./connectors/working-tree";
 import { historyRoot, historySettings, saveRun } from "./history";
 import { openUsageRun, runEndOf, runStartOf, spentTodayUsd, type UsageContext } from "./local-usage";
-import { codexSignInHome, DEFAULT_MODELS, getProvider as defaultGetProvider, type ProviderAdapter } from "./providers";
+import { codexSignInHome, DEFAULT_MODELS, getProvider as defaultGetProvider, type OpencodeAuth, type ProviderAdapter } from "./providers";
 import type { Effort } from "./providers/types";
 import { readConfig, wachimanHome, type StoredFallback } from "./accounts/config";
 import { envRoleOverrides, resolveLocalRoles, verifierRoleInEnv, type ResolvedLocalRoles } from "./accounts/roles";
@@ -643,6 +643,7 @@ export interface LocalAdapterSpec {
   effort: Effort;
   claude?: { configDir?: string; binary?: string };
   signInHome?: string;
+  opencodeAuth?: OpencodeAuth;
 }
 
 /** Strictly typed construction of any local provider adapter; notes and model-family checks stay in the session opener. */
@@ -653,7 +654,8 @@ export function buildLocalProviderAdapter(
   state: { interrupted: boolean },
 ): ProviderAdapter {
   const make = deps.getProvider ?? defaultGetProvider;
-  const common = { ...config, model: spec.model, effort: spec.effort, dryRun: false, auth: "subscription" as const };
+  const auth: OpencodeAuth = spec.provider === "opencode" ? (spec.opencodeAuth ?? "subscription") : "subscription";
+  const common = { ...config, model: spec.model, effort: spec.effort, dryRun: false, auth };
   const adapter =
     spec.provider === "claude-code"
       ? make("claude-code", {
@@ -673,6 +675,7 @@ function adapterSpec(
   effort: Effort,
   env: Record<string, string | undefined>,
   claude: LocalClaudeAccount | undefined,
+  opencodeAuth: OpencodeAuth | undefined,
 ): LocalAdapterSpec {
   return {
     provider,
@@ -687,6 +690,7 @@ function adapterSpec(
         }
       : {}),
     ...(provider === "codex" ? { signInHome: codexSignInHome(env) } : {}),
+    ...(provider === "opencode" && opencodeAuth !== undefined ? { opencodeAuth } : {}),
   };
 }
 
@@ -704,6 +708,24 @@ export interface LocalClaudeAccount {
   profileNote?: string;
   configDir?: string;
   binary?: string;
+}
+
+/** The credential of a local run: the single active provider auth, `mixed` when active roles differ, or undefined when none records one. */
+export function runCredentialOf(parts: {
+  provider: { auth?: string };
+  verifier?: { auth?: string };
+  squadSpecialist?: { provider: { auth?: string } };
+  k9Providers?: ReadonlyMap<string, { provider: { auth?: string } }>;
+}): string | undefined {
+  const auths = new Set<string>();
+  for (const auth of [parts.provider.auth, parts.verifier?.auth, parts.squadSpecialist?.provider.auth]) {
+    if (auth !== undefined) auths.add(auth);
+  }
+  for (const entry of parts.k9Providers?.values() ?? []) {
+    if (entry.provider.auth !== undefined) auths.add(entry.provider.auth);
+  }
+  if (auths.size === 0) return undefined;
+  return auths.size === 1 ? [...auths][0] : "mixed";
 }
 
 /** The Claude Code account checks: nothing in the reviewed repository takes part; a refusal or bad profile is exit 2. */
@@ -752,20 +774,36 @@ export function resolveLocalClaudeAccount(
   };
 }
 
-function providerKeyNote(provider: ProviderName, env: Record<string, string | undefined>, stderr: (line: string) => void): void {
+function providerKeyNote(
+  provider: ProviderName,
+  env: Record<string, string | undefined>,
+  stderr: (line: string) => void,
+  opencodeAuth: OpencodeAuth | undefined,
+): void {
   if (provider === "codex" && (env.OPENAI_API_KEY || env.CODEX_API_KEY)) {
     stderr("note: OPENAI_API_KEY or CODEX_API_KEY is set and is not used: the local review runs on your signed-in `codex`.");
   } else if (provider === "antigravity" && (env.GEMINI_API_KEY || env.GOOGLE_API_KEY)) {
     stderr("note: GEMINI_API_KEY or GOOGLE_API_KEY is set and is not used: the local review runs on your signed-in `agy`.");
-  } else if (provider === "opencode" && env.OPENCODE_API_KEY) {
+  } else if (provider === "opencode" && env.OPENCODE_API_KEY && opencodeAuth !== "api-key") {
     stderr("note: OPENCODE_API_KEY is set and is not used: the local review runs on your signed-in `opencode`.");
   }
 }
 
-function providerLine(provider: ProviderName, env: Record<string, string | undefined>, stderr: (line: string) => void): void {
+function providerLine(
+  provider: ProviderName,
+  env: Record<string, string | undefined>,
+  stderr: (line: string) => void,
+  opencodeAuth: OpencodeAuth | undefined,
+): void {
   if (provider === "codex") stderr(`provider: codex, signed in through ${codexSignInHome(env)}/auth.json`);
   else if (provider === "antigravity") stderr("provider: antigravity, on your signed-in `agy`");
-  else if (provider === "opencode") stderr("provider: opencode, on your signed-in `opencode`");
+  else if (provider === "opencode") {
+    stderr(
+      opencodeAuth === "api-key"
+        ? "provider: opencode, on OPENCODE_API_KEY (WACHIMAN_OPENCODE_AUTH=api-key)"
+        : "provider: opencode, on your signed-in `opencode`",
+    );
+  }
 }
 
 function assertVerifierModel(provider: ProviderName, config: EngineConfig): void {
@@ -787,19 +825,19 @@ function assertVerifierModel(provider: ProviderName, config: EngineConfig): void
       `--verify on OpenCode needs ${label} set to an OpenCode model, such as opencode-go/deepseek-v4.1-flash: the verifier model is ${model}.`,
     );
   }
-  if (crossProvider) assertModelUsable(label, provider, model);
+  if (crossProvider) assertModelUsable(label, provider, model, config.opencodeAuth);
 }
 
 /** Explicit role models fit their provider; the Claude Code exception is documented in docs/configuration.md (`verifier_model`). */
-function assertModelUsable(role: string, provider: ProviderName, model: string): void {
+function assertModelUsable(role: string, provider: ProviderName, model: string, opencodeAuth?: OpencodeAuth): void {
   if (provider === "claude-code") return;
-  const skipped = skippedFileModel(provider, model);
+  const skipped = skippedFileModel(provider, model, opencodeAuth);
   if (skipped !== undefined) throw new UsageError(`${role} "${model}" is not usable with ${provider}: ${skipped}.`);
 }
 
-function assertRoleModel(role: string, provider: ProviderName, model: string): void {
+function assertRoleModel(role: string, provider: ProviderName, model: string, opencodeAuth?: OpencodeAuth): void {
   checkRoleModel(role, provider, model);
-  assertModelUsable(role, provider, model);
+  assertModelUsable(role, provider, model, opencodeAuth);
 }
 
 function reportAuxiliaryUnavailable(
@@ -956,14 +994,14 @@ export function openLocalSession(p: {
       : storedConfig?.roles?.squadSpecialist
         ? "config.json roles.squadSpecialist.model"
         : "WACHIMAN_SQUAD_SPECIALIST_MODEL";
-    assertRoleModel(label, squadRole.provider, squadRole.model);
+    assertRoleModel(label, squadRole.provider, squadRole.model, config.opencodeAuth);
   }
   for (const [unit, setting] of Object.entries(k9Role ?? {})) {
     const label =
       !envOverrides.k9 && storedConfig?.roles?.k9 && Object.hasOwn(storedConfig.roles.k9, unit)
         ? `config.json roles.k9.${unit}.model`
         : `WACHIMAN_K9_PROVIDERS unit "${unit}"`;
-    assertRoleModel(label, setting.provider, setting.model);
+    assertRoleModel(label, setting.provider, setting.model, config.opencodeAuth);
   }
   const claudeNeeded =
     primaryProvider === "claude-code" ||
@@ -976,8 +1014,8 @@ export function openLocalSession(p: {
   if (verifierRoleProvider) usedProviders.add(verifierRoleProvider);
   if (squadRole) usedProviders.add(squadRole.provider);
   for (const setting of Object.values(k9Role ?? {})) usedProviders.add(setting.provider);
-  for (const providerName of usedProviders) providerKeyNote(providerName, env, p.stderr);
-  providerLine(primaryProvider, env, p.stderr);
+  for (const providerName of usedProviders) providerKeyNote(providerName, env, p.stderr, config.opencodeAuth);
+  providerLine(primaryProvider, env, p.stderr, config.opencodeAuth);
   const profile = claude?.profile ?? { kind: "default" as const };
   const profileNote =
     kind === "claude-code"
@@ -986,16 +1024,23 @@ export function openLocalSession(p: {
         ? "your signed-in `codex` (its sign-in only, lent to a fresh Codex home for each call)"
         : kind === "antigravity"
           ? "your signed-in `agy` (its sign-in only: no API key is read from the environment)"
-          : "your signed-in `opencode` (its sign-in only: no API key is read from the environment)";
+          : config.opencodeAuth === "api-key"
+            ? "your OPENCODE_API_KEY (api-key mode; isolated scratch data and state directories)"
+            : "your signed-in `opencode` (its sign-in only: no API key is read from the environment)";
 
-  const provider = buildLocalProviderAdapter(adapterSpec(primaryProvider, config.model, config.effort, env, claude), config, deps, state);
+  const provider = buildLocalProviderAdapter(
+    adapterSpec(primaryProvider, config.model, config.effort, env, claude, config.opencodeAuth),
+    config,
+    deps,
+    state,
+  );
   provider.preflight();
 
   // The verifier is its own adapter on its own model and effort (default medium; override with WACHIMAN_VERIFIER_EFFORT).
   let verifier: ProviderAdapter | undefined;
   let actualVerifierProvider = verifierRoleProvider;
   if (verifierRoleProvider) {
-    const spec = adapterSpec(verifierRoleProvider, config.verifierModel, config.verifierEffort, env, claude);
+    const spec = adapterSpec(verifierRoleProvider, config.verifierModel, config.verifierEffort, env, claude, config.opencodeAuth);
     if (verifierRoleProvider === primaryProvider) {
       const built = buildLocalProviderAdapter(spec, config, deps, state);
       built.preflight();
@@ -1009,7 +1054,7 @@ export function openLocalSession(p: {
         reportAuxiliaryUnavailable("verifier", verifierRoleProvider, error, config, `running the verifier on ${primaryProvider}`, p.stderr);
         const fallbackModel = DEFAULT_VERIFIER_MODELS[primaryProvider] ?? config.model;
         const rebuilt = buildLocalProviderAdapter(
-          adapterSpec(primaryProvider, fallbackModel, config.verifierEffort, env, claude),
+          adapterSpec(primaryProvider, fallbackModel, config.verifierEffort, env, claude, config.opencodeAuth),
           config,
           deps,
           state,
@@ -1026,7 +1071,7 @@ export function openLocalSession(p: {
   if (squadRole) {
     try {
       const built = buildLocalProviderAdapter(
-        adapterSpec(squadRole.provider, squadRole.model, squadRole.effort ?? config.effort, env, claude),
+        adapterSpec(squadRole.provider, squadRole.model, squadRole.effort ?? config.effort, env, claude, config.opencodeAuth),
         config,
         deps,
         state,
@@ -1045,7 +1090,7 @@ export function openLocalSession(p: {
     for (const [unit, setting] of Object.entries(k9Role)) {
       try {
         const built = buildLocalProviderAdapter(
-          adapterSpec(setting.provider, setting.model, setting.effort ?? config.effort, env, claude),
+          adapterSpec(setting.provider, setting.model, setting.effort ?? config.effort, env, claude, config.opencodeAuth),
           config,
           deps,
           state,
@@ -1122,8 +1167,12 @@ export function localProviderAllowed(
   if (p.profile !== undefined && !p.roleProviders?.includes("claude-code")) {
     const [signedIn, cli] =
       provider === "codex" ? ["Codex", "codex"] : provider === "antigravity" ? ["Antigravity", "agy"] : ["OpenCode", "opencode"];
+    const modeNote =
+      provider === "opencode"
+        ? "; WACHIMAN_OPENCODE_AUTH=api-key uses OPENCODE_API_KEY instead of a sign-in and also takes no profile"
+        : "";
     throw new UsageError(
-      `--profile names a Claude Code account; the local review on ${signedIn} runs on your signed-in \`${cli}\` and takes no profile.`,
+      `--profile names a Claude Code account; the local review on ${signedIn} runs on your signed-in \`${cli}\` and takes no profile${modeNote}.`,
     );
   }
   return provider;
@@ -1347,6 +1396,7 @@ async function runLocalAttempt(
       inputBase: fileInput?.change.base.sha,
     },
   });
+  const credential = runCredentialOf({ provider, verifier, squadSpecialist, k9Providers });
 
   const refusal = webFetchRefusal(args, provider.name, env);
   if (refusal !== undefined) throw new UsageError(refusal);
@@ -1602,6 +1652,7 @@ async function runLocalAttempt(
           engineVersion: io.engineVersion,
           days: history.days,
           ...(usage.runId() !== undefined ? { usageRunId: usage.runId() } : {}),
+          credential,
           warn: io.stderr,
         });
       } catch (error) {
@@ -1626,12 +1677,13 @@ async function runLocalAttempt(
             annotation ? result.findings.map((_, i) => annotation!.byIndex.get(i)?.id) : undefined,
           )
         : args.format === "markdown"
-          ? renderMarkdown(result, { profileNote, history: annotation, settingsFrom })
+          ? renderMarkdown(result, { profileNote, history: annotation, settingsFrom, auth: credential })
           : renderTerminal(result, {
               profileNote,
               settingsFrom,
               agentPrompt: args.agentPrompt,
               history: annotation,
+              auth: credential,
             });
     // JSON carries the grade as `fidelity`; the other formats show the block the pull request would get.
     const shown = args.format === "json" ? text : text + confidenceBlockOf(result, new Date().toISOString().slice(0, 10));

@@ -59,7 +59,8 @@ them. It is on by default and is not a mode: it runs inside [patrol](patrol.md).
    files named in `start`, `other_side` and `open_also` up to 24 KB, `SPECIALIST_DIFF_CHARS`, and instructed
    to use ranged reads), each with an equal share of the room left, and answer `breaks`, `safe` or
    `cannot_tell`. A `breaks` answer becomes a finding; findings on files the change touched but the review
-   left out are dropped, the rest merge through deduplication.
+   left out are dropped, the rest merge through deduplication. Specialists run on the primary provider
+   by default; see [Role routing](#role-routing) for another local provider and its one fallback.
 
 ## Modes & flags
 
@@ -68,18 +69,27 @@ them. It is on by default and is not a mode: it runs inside [patrol](patrol.md).
 | `WACHIMAN_ADAPTIVE_SQUAD` | on | Operator environment only (`WACHIMAN_EXP_LEAD` is the older name); no `.wachiman.yml` key. Skipped when `WACHIMAN_LENSES` selects K9 units unless `WACHIMAN_EXP_SQUAD_WITH_LENSES=1`; the `repro` unit of `--exec` does not count | The gate runs after the batches, and a risky change gets the lead and specialists. `0` or `false` turns it off | Not planned |
 | `WACHIMAN_LEAD_MAX_TASKS` | `3` | Operator environment. A positive integer, never above 3 | Lowers the most specialists one pull request may use; a tier's own cap is never raised | Not planned |
 | `WACHIMAN_EXP_SQUAD_WITH_LENSES` | off | Operator environment; `1`/`true` keeps Adaptive Squad alongside `WACHIMAN_LENSES` K9 units | Keeps the squad running when K9 lenses are selected; the default K9-lens skip stays unchanged | When the benchmark probe retires the switch |
-| `WACHIMAN_SQUAD_SPECIALIST_PROVIDER` / `_MODEL` / `_EFFORT` | primary provider, primary model and effort | Operator environment, `wachiman local` only | Routes specialists to another local provider; see [Role routing](#role-routing) | Not planned |
+| `WACHIMAN_SQUAD_SPECIALIST_PROVIDER` / `_MODEL` / `_EFFORT` | primary provider, primary model and effort | Operator environment, `wachiman local` only; below it `~/.wachiman/config.json` `roles.squadSpecialist`, never `.wachiman.yml` | Routes specialists to another local provider; see [Role routing](#role-routing) | Not planned |
 
 ## Role routing
 
 `WACHIMAN_SQUAD_SPECIALIST_PROVIDER`, `_MODEL` and `_EFFORT` route adaptive squad specialists to
-another local provider in `wachiman local`. A same-provider specialist follows the primary model and
-effort unless `_MODEL` or `_EFFORT` names its own; an inherited primary model carrying a `#variant`
-is reduced to its base model when `_EFFORT` is explicit, so the requested effort applies.
-Cross-provider specialists default to the other provider's default model. An unavailable provider
-degrades the specialist to the primary under `WACHIMAN_ON_PROVIDER_UNAVAILABLE=warn`; `fail` exits 2.
-The specialist is not opened when `WACHIMAN_LENSES` selects K9 units and
-`WACHIMAN_EXP_SQUAD_WITH_LENSES` is not set.
+another local provider in `wachiman local`. The same role can be stored under
+`~/.wachiman/config.json` `roles.squadSpecialist`; precedence is whole-role explicit env >
+`config.json roles` > primary. A same-provider specialist follows the primary model and effort
+unless `_MODEL` or `_EFFORT` names its own (or stored roles supply them, with stored model and
+effort explicit); an inherited primary model carrying a `#variant` is reduced to its base model
+when `_EFFORT` is explicit, so the requested effort applies. Cross-provider specialists default to
+the other provider's default model, and per-call cost rows record the specialist's model.
+
+An unavailable provider degrades the specialist to the primary under
+`WACHIMAN_ON_PROVIDER_UNAVAILABLE=warn`; `fail` exits 2. When a specialist call on another provider
+fails, errors, or returns no structured answer (never after a budget stop), it retries once on the
+primary with the remaining budget (`budgetUsd - failedCost`, skipped if below `MIN_BATCH_USD`),
+logs one warning, and folds the failed call's cost and usage into the totals. Findings from either
+call name the provider and model that answered in `sources`; the same rule applies to a verifier
+routed to another provider. The specialist is not opened when `WACHIMAN_LENSES` selects K9 units
+and `WACHIMAN_EXP_SQUAD_WITH_LENSES` is not set.
 
 ## Contracts
 
@@ -116,6 +126,18 @@ The specialist is not opened when `WACHIMAN_LENSES` selects K9 units and
 - **The cap is the pull request's, not the batch's.** The squad runs once per review, after every batch, and
   its cost comes out of the room the batches left. *Rejected:* a per-batch cap (specialists would multiply
   with the pull request's size). *Reopen when:* the same measurement as the exception above.
+- **An operator switch allows the squad beside K9 lenses.** `WACHIMAN_EXP_SQUAD_WITH_LENSES=1`
+  keeps Adaptive Squad enabled alongside `WACHIMAN_LENSES` when explicitly requested, so a Heavy
+  probe can combine Frontier Patrol, Adaptive Squad and one DeepSeek K9 unit; the default K9-lens
+  skip is unchanged and every other value stays off/invalid. *Rejected:* silently enabling both
+  for every `WACHIMAN_LENSES` caller. *Reopen when:* the benchmark probe finishes and either
+  promotes a Heavy second-opinion trigger or retires the switch.
+- **Specialists may route to another local provider with one fallback to primary.** Routing adds
+  cost or latency only on stages the consumer opted into, sends code only to providers they chose,
+  falls back once to the primary within remaining budget, and attributes findings and cost rows to
+  the answering provider/model. *Rejected:* silently failing the whole review or falling back to
+  an unapproved provider. *Reopen when:* benchmark measurements remove the cross-provider benefit
+  or a provider needs a different fallback policy.
 
 ## Gotchas
 

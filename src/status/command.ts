@@ -102,6 +102,8 @@ export interface StatusRun {
   effort: string;
   profile: string;
   engineVersion: string;
+  /** Provider credential recorded with the run; old runs default to subscription. */
+  credential: string;
   costUsdEstimate: number;
   tokens: { input: number; output: number; cacheRead: number; cacheWrite: number };
   findings: number;
@@ -120,6 +122,7 @@ export function flatten(run: HistoryRun): StatusRun {
     effort: result.provider?.effort ?? "",
     profile: (result.format === "wachiman.review-result/2" ? result.provider.account?.name : undefined) ?? result.provider?.profile ?? "",
     engineVersion: run.engine.version,
+    credential: run.credential ?? "subscription",
     costUsdEstimate: result.execution?.costUsdEstimate ?? 0,
     tokens: { input: usage?.input ?? 0, output: usage?.output ?? 0, cacheRead: usage?.cacheRead ?? 0, cacheWrite: usage?.cacheWrite ?? 0 },
     findings: result.findings?.length ?? 0,
@@ -132,7 +135,7 @@ export interface StatusGroup {
   costUsdEstimate: number;
 }
 
-/** A laptop run in the row shape of the spend report. A local run is an API-equivalent estimate (docs/features/local-review.md). */
+/** A laptop run in the row shape of the spend report, split by the credential recorded with the run (subscription estimate or API-key bill). */
 export function toRow(r: StatusRun): SpendRow {
   const day = r.at.slice(0, 10);
   return {
@@ -147,7 +150,7 @@ export function toRow(r: StatusRun): SpendRow {
     profile: r.profile,
     costUsd: r.costUsdEstimate,
     reservedUsd: 0,
-    calls: [{ model: r.effort ? `${r.model} (${r.effort})` : r.model, auth: "subscription", costUsd: r.costUsdEstimate, costKnown: true }],
+    calls: [{ model: r.effort ? `${r.model} (${r.effort})` : r.model, auth: r.credential, costUsd: r.costUsdEstimate, costKnown: true }],
   };
 }
 
@@ -360,8 +363,19 @@ export function runStatus(args: StatusArgs, repoDir: string, env: Record<string,
         `  ${pad(g.key, w)}  ${pad(String(g.split.total.runs), 4)}  ${pad(String(g.split.total.calls), 5)}  ${pad(usd(g.split.byCredential.billed.usd), 6)}  ${estimatedWithUnknown(g.split)}`,
       );
   } else {
+    const billed = report.totals.byCredential.billed.usd;
+    const estimatedUsd = report.totals.byCredential.estimated.usd;
+    const unknownUsd = report.totals.byCredential.unknown.usd;
+    const summaryCost =
+      billed > 0 || unknownUsd > 0
+        ? [
+            ...(billed > 0 ? [`${usd(billed)} billed (API key)`] : []),
+            ...(estimatedUsd > 0 ? [`${usd(estimatedUsd)} estimated (subscription, API-equivalent, not a bill)`] : []),
+            ...(unknownUsd > 0 ? [`${usd(unknownUsd)} unknown credential`] : []),
+          ].join(" + ")
+        : `${usd(total)} estimated (API-equivalent, not a bill)`;
     lines.push(
-      `${settled.length} run${settled.length === 1 ? "" : "s"}, ${usd(total)} estimated (API-equivalent, not a bill), ${laptopRuns[0].at.slice(0, 10)} → ${laptopRuns.at(-1)!.at.slice(0, 10)}`,
+      `${settled.length} run${settled.length === 1 ? "" : "s"}, ${summaryCost}, ${laptopRuns[0].at.slice(0, 10)} → ${laptopRuns.at(-1)!.at.slice(0, 10)}`,
       "",
     );
     lines.push(`  ${pad(args.by, w)}  runs  cost`);
