@@ -5,7 +5,8 @@
  * Pure: nothing here reads a file or the environment. Whole-role precedence holds (`env` >
  * `config.json roles` > `primary`), and a provider named in stored roles or fallback must be
  * registered in `providers` or be the primary provider. That membership check lives here rather
- * than in `accounts/config.ts` so a bad role never blocks `profile`/`project` repairs.
+ * than in `accounts/config.ts` so an unregistered role provider never blocks `profile`/`project`
+ * repairs.
  */
 import { UsageError, type EngineConfig, type K9ProviderSetting, type ProviderName } from "../config";
 import type { StoredFallback, WachimanConfigV1 } from "./config";

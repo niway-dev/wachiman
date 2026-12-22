@@ -3500,12 +3500,21 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
     expect(() =>
       openLocalSession({
         verify: false,
+        reviewRoles: true,
         repoDir: repo.dir,
         env: baseEnv(corruptHome),
         stderr: () => {},
         deps: { getProvider: (name) => adapter(name, () => OK) },
       }),
     ).toThrow("providers");
+    const session = openLocalSession({
+      verify: false,
+      repoDir: repo.dir,
+      env: baseEnv(corruptHome),
+      stderr: () => {},
+      deps: { getProvider: (name) => adapter(name, () => OK) },
+    });
+    expect(session.provider.name).toBe("opencode");
     const unregistered = configHome({ fallback: { provider: "codex" } });
     expect(() =>
       openLocalSession({
@@ -3607,7 +3616,7 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
     expect(stderr.filter((line) => line.startsWith("warning: ") && line.includes("fallback codex"))).toHaveLength(1);
   });
 
-  test("a fallback rerun keeps a stored role pinned to the original primary registered", async () => {
+  test("a fallback rerun accepts a stored role provider equal to the original primary", async () => {
     const repo = branchRepo();
     const home = configHome({
       providers: ["codex"],
@@ -3653,6 +3662,47 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
     const joined = stderr.join("\n");
     expect(joined).toMatch(/warning: the fallback codex could not run \(codex is not signed in\)/);
     expect(joined).toContain("returning the partial opencode review instead");
+  });
+
+  test("the primary's WACHIMAN_PRICE_PER_MTOK is not carried to the fallback model", async () => {
+    const repo = branchRepo();
+    const home = configHome({ providers: ["codex"], fallback: { provider: "codex" } });
+    const prices: (string | undefined)[] = [];
+    const code = await runLocal(
+      parseLocalArgs([]),
+      repo.dir,
+      baseEnv(home, { WACHIMAN_PRICE_PER_MTOK: "1,0.1,4" }),
+      { stdout: () => {}, stderr: () => {}, engineVersion: "0" },
+      {
+        getProvider: (name, options) => {
+          prices.push(options.pricePerMTok);
+          return adapter(name, () => (name === "opencode" ? QUOTA : OK));
+        },
+      },
+    );
+    expect(code).toBe(0);
+    expect(prices).toEqual(["1,0.1,4", undefined]);
+  });
+
+  test("a fallback rerun that exits non-zero without a report prints the buffered primary partial review", async () => {
+    const repo = branchRepo();
+    const home = configHome({ providers: ["codex"], fallback: { provider: "codex" } });
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    let spentCalls = 0;
+    const code = await runLocal(
+      parseLocalArgs([]),
+      repo.dir,
+      baseEnv(home, { WACHIMAN_LOCAL_DAILY_BUDGET_USD: "5" }),
+      { stdout: (text) => stdout.push(text), stderr: (line) => stderr.push(line), engineVersion: "0" },
+      {
+        spentToday: async () => (++spentCalls === 1 ? 0 : 5),
+        getProvider: (name) => adapter(name, () => (name === "opencode" ? QUOTA : OK)),
+      },
+    );
+    expect(code).toBe(3);
+    expect(stdout.join("")).toContain("stop: quota");
+    expect(stderr.join("\n")).toContain("warning: the fallback codex produced no report (exit 3); printing the partial opencode review.");
   });
 
   test("without a configured fallback, a quota stop returns the partial review unchanged", async () => {

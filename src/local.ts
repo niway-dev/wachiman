@@ -869,7 +869,8 @@ export function openLocalSession(p: {
   const reviewRoles = p.reviewRoles === true;
   const home = wachimanHome(env);
   const stored = readConfig(home);
-  if (stored.kind === "corrupt") throw new UsageError(`${stored.path} is corrupt (${stored.problem}); fix or remove it.`);
+  // Only `wachiman local` reads stored roles and fallback; `ask`/`seed` keep working on a corrupt file.
+  if (reviewRoles && stored.kind === "corrupt") throw new UsageError(`${stored.path} is corrupt (${stored.problem}); fix or remove it.`);
   const storedConfig = stored.kind === "ok" ? stored.config : undefined;
   const storedRolesPresent = storedConfig?.roles !== undefined && Object.keys(storedConfig.roles).length > 0;
   const roleEnvNames = [
@@ -886,10 +887,14 @@ export function openLocalSession(p: {
     ? env
     : Object.fromEntries(Object.entries(env).filter(([name]) => !(roleEnvNames as readonly string[]).includes(name)));
   const fallbackRun = p.fallbackRun;
-  const loadEnv =
+  const fallbackEnv =
     fallbackRun === undefined
       ? configEnv
-      : { ...configEnv, WACHIMAN_PROVIDER: fallbackRun.provider, WACHIMAN_MODEL: fallbackRun.model, WACHIMAN_EFFORT: fallbackRun.effort };
+      : Object.fromEntries(Object.entries(configEnv).filter(([name]) => name !== "WACHIMAN_PRICE_PER_MTOK"));
+  const loadEnv =
+    fallbackRun === undefined
+      ? fallbackEnv
+      : { ...fallbackEnv, WACHIMAN_PROVIDER: fallbackRun.provider, WACHIMAN_MODEL: fallbackRun.model, WACHIMAN_EFFORT: fallbackRun.effort };
   const warnings: string[] = [];
   const fromEnv = loadConfig(loadEnv, (line) => warnings.push(line), { local: true });
   const rolesStoredConfig =
@@ -1227,6 +1232,8 @@ interface LocalAttemptOutcome {
   fallback?: StoredFallback;
   primaryProvider?: ProviderName;
   effort?: Effort;
+  /** Set once the attempt wrote its report (stdout or --output). */
+  reportWritten?: true;
 }
 
 async function runLocalAttempt(
@@ -1597,6 +1604,7 @@ async function runLocalAttempt(
       writeFileSync(path, shown);
       io.stderr(`report: ${path}`);
     } else io.stdout(shown);
+    outcome.reportWritten = true;
     // Only with a stored yes (src/telemetry/), never for an interrupted run; sent in `finally`, after the report is
     // written, so it can neither change it nor the exit code.
     if (!state.interrupted) report = () => runOfReview(result, kept);
@@ -1651,8 +1659,9 @@ export async function runLocal(
     io.stderr(
       `warning: ${primary} stopped at its usage limit (quota); rerunning this review once on the configured fallback ${fallback.provider} (${model}, effort ${effort}) from ~/.wachiman/config.json.`,
     );
+    const rerunOutcome: LocalAttemptOutcome = {};
     try {
-      return await runLocalAttempt(
+      const rerunCode = await runLocalAttempt(
         args,
         repoDir,
         env,
@@ -1660,8 +1669,15 @@ export async function runLocal(
         deps,
         context,
         { provider: fallback.provider, model, effort, previousProvider: primary },
-        {},
+        rerunOutcome,
       );
+      if (!rerunOutcome.reportWritten) {
+        io.stderr(
+          `warning: the fallback ${fallback.provider} produced no report (exit ${rerunCode}); printing the partial ${primary} review.`,
+        );
+        for (const text of buffered) io.stdout(text);
+      }
+      return rerunCode;
     } catch (error) {
       io.stderr(
         `warning: the fallback ${fallback.provider} could not run (${error instanceof Error ? error.message : String(error)}); returning the partial ${primary} review instead.`,
