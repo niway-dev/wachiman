@@ -4,6 +4,9 @@
  */
 export const ENTRY_STATES = ["reserved", "settled", "unsettled", "unreserved"] as const;
 export type EntryState = (typeof ENTRY_STATES)[number];
+/** Where a ledger entry came from. Absent means `"actions"` (docs/ledger-api.md). */
+export const ENTRY_SOURCES = ["actions", "local"] as const;
+export type LedgerSource = (typeof ENTRY_SOURCES)[number];
 
 export interface LedgerCall {
   operation: string;
@@ -38,6 +41,8 @@ export interface LedgerEntry {
   settledUsd: number | null;
   created_at: string;
   settled_at: string | null;
+  /** `local` for a laptop run uploaded with `POST /v1/ingest`; absent means `actions`. */
+  source?: LedgerSource;
   calls: LedgerCall[];
 }
 
@@ -110,6 +115,7 @@ function parseEntry(raw: unknown): LedgerEntry {
     settledUsd: nullableNum(raw.settledUsd),
     created_at: str(raw.created_at),
     settled_at: typeof raw.settled_at === "string" ? raw.settled_at : null,
+    ...(ENTRY_SOURCES.includes(raw.source as LedgerSource) ? { source: raw.source as LedgerSource } : {}),
     calls: Array.isArray(raw.calls) ? raw.calls.map(parseCall) : [],
   };
 }

@@ -20,7 +20,7 @@ import { readSpendRows } from "../store/rows";
 import { runDashboard, type DashboardArgs } from "../store/command";
 import { parseLedgerArgs, runLedger } from "./command";
 import { credentialsPath, deleteCredentials, resolveCredentials, writeCredentials } from "./credentials";
-import { listLedgerAccounts } from "./files";
+import { listLedgerAccounts, readDayFile } from "./files";
 import { readLedgerFromFiles } from "./rows";
 import { parseEntriesResponse } from "./types";
 import { runStatus, parseStatusArgs } from "../status/command";
@@ -403,6 +403,35 @@ describe("end to end through the real command line", () => {
     } finally {
       server.stop(true);
     }
+  });
+});
+
+describe("local-source entries never count as Actions rows", () => {
+  test("parseEntriesResponse keeps an optional source and accepts its absence", () => {
+    const parsed = parseEntriesResponse({
+      account: "acct-1",
+      limits: { dailyUsd: 5, weeklyUsd: null },
+      entries: [
+        entry("a1", "2026-11-12", "2026-11-09", "settled"),
+        entry("l1", "2026-11-12", "2026-11-09", "settled", { source: "actions" }),
+        entry("l2", "2026-11-12", "2026-11-09", "settled", { source: "local" }),
+      ],
+    }).entries;
+    expect(parsed.map((e) => e.source)).toEqual([undefined, "actions", "local"]);
+  });
+
+  test("pull keeps both, while status rows and the dashboard index skip the local entry", async () => {
+    const home = tempHome();
+    writeCredentials(home, { url: URL_, token: TOKEN });
+    const local = entry("local-1", "2026-11-10", "2026-11-09", "settled", { source: "local", settledUsd: 8 });
+    await pullLedger(home, {}, undefined, deps(fakeFetch({ ...RESPONSE, entries: [...ENTRIES, local] })));
+    expect(readDayFile(join(home, "ledger", "acct-1", "2026-11-10.json"))!.map((e) => e.id).sort()).toEqual(["e2", "e4", "local-1"]);
+    expect(readLedgerFromFiles(home, () => {}).rows.map((r) => r.runId).sort()).toEqual(["e1", "e2", "e3", "e4", "e5"]);
+    const { wachiman: indexHome, index } = fixtureHome();
+    writeCredentials(indexHome, { url: URL_, token: TOKEN });
+    await pullLedger(indexHome, {}, undefined, deps(fakeFetch({ ...RESPONSE, entries: [...ENTRIES, local] })));
+    refreshIndex(indexHome, () => {});
+    expect(readSpendRows(index).rows.filter((r) => r.source === "actions")).toHaveLength(5);
   });
 });
 
