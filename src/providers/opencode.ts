@@ -137,6 +137,24 @@ export function opencodeModelArg(model: string, effort: Effort): string {
   return normalized;
 }
 
+/** Whether `opencode auth list --standalone --format json` reports a signed-in OpenCode connection. */
+export function signedInAuthList(stdout: string): boolean {
+  let entries: unknown;
+  try {
+    entries = JSON.parse(stdout);
+  } catch {
+    return false;
+  }
+  return (
+    Array.isArray(entries) &&
+    entries.some((entry) => {
+      if (!entry || typeof entry !== "object") return false;
+      const { id, connections } = entry as { id?: unknown; connections?: unknown };
+      return (id === "opencode" || id === "opencode-go") && Array.isArray(connections) && connections.length > 0;
+    })
+  );
+}
+
 /** "opencode-go/deepseek-v4.1-flash" becomes "Deepseek V4.1 Flash"; other names are capitalised the same way. */
 export function prettyModel(model: string): string {
   return baseModel(model)
@@ -687,20 +705,7 @@ export class OpencodeProvider implements ProviderAdapter {
         const why = `${auth.error?.message ?? ""}${auth.stdout ?? ""}${auth.stderr ?? ""}`.trim().slice(-500);
         throw new Error(`Cannot check opencode sign-in${why ? `: ${why}` : ""}. Run \`opencode auth login\` first.`);
       }
-      let entries: unknown = [];
-      try {
-        entries = JSON.parse(auth.stdout);
-      } catch {
-        entries = [];
-      }
-      const signedIn =
-        Array.isArray(entries) &&
-        entries.some((entry) => {
-          if (!entry || typeof entry !== "object") return false;
-          const { id, connections } = entry as { id?: unknown; connections?: unknown };
-          return (id === "opencode" || id === "opencode-go") && Array.isArray(connections) && connections.length > 0;
-        });
-      if (!signedIn) {
+      if (!signedInAuthList(auth.stdout)) {
         throw new Error("opencode is not signed in. Run `opencode auth login` first.");
       }
       const models = spawnSync(this.binary, ["models", "--standalone"], {

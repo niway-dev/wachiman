@@ -96,6 +96,9 @@ account rule for `local` are in [cli.md](../cli.md); this page keeps the rules b
 
 ## Gotchas
 
+- Only `wachiman local` reads stored role routing (`providers`, `roles`, `fallback`) from
+  `config.json`; `wachiman ask` and `memory seed` tolerate a corrupt config file or an unusable
+  `WACHIMAN_HOME`, just as they did before role routing read that home.
 - The header comment of `src/profiles.ts` describes a `default` and `isolated` pair. Its
   managed-directory helpers (`profileDir`, `inspectIsolatedProfile`, `setupProfile`) are what `local`,
   `doctor` and `setup` still call; the header is out of date, the code is not.

@@ -4,21 +4,27 @@
  * A check is impure only through the context it is handed: spawn, file system and environment are
  * injected, so a test runs every row on a fixture machine. No check installs anything, calls a
  * model or makes a Wachiman-owned network request, and none opens a credential file or anything
- * inside an external profile's directory. What `claude` itself does on the network is not observed,
- * and the `auth` row says so.
+ * inside an external profile's directory. Codex sign-in is checked by `auth.json` existence only;
+ * what each provider CLI itself does on the network is not observed, and the `auth` row says so.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ConfigRead } from "../accounts/config";
 import type { Confirmation, Env, SpawnFn } from "../accounts/confirm";
+import { envRoleOverrides, resolveLocalRoles, verifierRoleInEnv } from "../accounts/roles";
 import { failureText, RUNG_LABEL, type ProfileRef, type ResolveFailure, type ResolvedProfile } from "../accounts/resolve";
 import type { HistoryRepository } from "../history/types";
 import { detectInstall, type InstallKind } from "../install-kind";
 import { inspectIsolatedProfile } from "../profiles";
 import { buildChildEnv } from "../providers/claude-code";
+import { buildChildEnv as agyChildEnv, BINARY as AGY_BINARY } from "../providers/antigravity";
+import { buildChildEnv as codexChildEnv, BINARY as CODEX_BINARY, SIGN_IN_FILE } from "../providers/codex";
+import { codexSignInHome } from "../providers";
+import { BINARY as OPENCODE_BINARY, buildChildEnv as opencodeChildEnv, signedInAuthList } from "../providers/opencode";
 import { effectiveSettings, OLD_SETTINGS_PATH, parseRepoSettings, SETTINGS_PATH } from "../repo-settings";
 import { resolveLspBinary } from "../context-graph/lsp/install";
-import { UsageError } from "../config";
+import { loadConfig, parseK9Providers, UsageError, type EngineConfig, type ProviderName } from "../config";
 import { RIPGREP_MIN_MAJOR, RIPGREP_VERSION, rejectionReasons, resolveRipgrep } from "../ripgrep";
 import { classifyRef, compareVersions, isPrerelease, parseMajor, parseTag, scanWorkflows } from "../upgrade/pin";
 
@@ -32,6 +38,7 @@ export type CheckId =
   | "ripgrep"
   | "lsp"
   | "config"
+  | "providers"
   | "profile"
   | "auth"
   | "environment"
@@ -216,6 +223,159 @@ function toolRow(ctx: DoctorContext, id: "bun" | "git" | "tar", min?: number[]):
   return { id, level: "required", status: "ok", evidence: line, detail: { version: version?.join(".") ?? null } };
 }
 
+type NonClaudeProvider = Exclude<ProviderName, "claude-code">;
+
+const NON_CLAUDE_PROVIDERS: readonly NonClaudeProvider[] = ["codex", "antigravity", "opencode"];
+const isNonClaudeProvider = (value: unknown): value is NonClaudeProvider =>
+  typeof value === "string" && (NON_CLAUDE_PROVIDERS as readonly string[]).includes(value);
+
+interface ProviderTargets {
+  providers: NonClaudeProvider[];
+  /** An invalid `WACHIMAN_K9_PROVIDERS`, reported in the row instead of thrown; local refuses it itself. */
+  problem?: string;
+}
+
+/** Providers registered in config.json or named by active local role variables, in a stable order. */
+function providersToProbe(config: ConfigRead, env: Env): ProviderTargets {
+  const found: NonClaudeProvider[] = [];
+  const add = (value: unknown) => {
+    if (isNonClaudeProvider(value) && !found.includes(value)) found.push(value);
+  };
+  if (config.kind === "ok") for (const provider of config.config.providers ?? []) add(provider);
+  add(env.WACHIMAN_PROVIDER);
+  add(env.WACHIMAN_VERIFIER_PROVIDER);
+  add(env.WACHIMAN_SQUAD_SPECIALIST_PROVIDER);
+  const k9 = env.WACHIMAN_K9_PROVIDERS?.trim();
+  if (k9) {
+    try {
+      for (const setting of Object.values(parseK9Providers(k9))) add(setting.provider);
+    } catch (error) {
+      return { providers: found, problem: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  return { providers: found };
+}
+
+/** The active local role and fallback summary, resolved by the same code a local run uses. */
+function activeRoleSummary(config: ConfigRead, env: Env): { roles: string[]; problem?: string } {
+  let envConfig: EngineConfig;
+  const storedConfig = config.kind === "ok" ? config.config : undefined;
+  const verifierFromConfig = !verifierRoleInEnv(env) && storedConfig?.roles?.verifier !== undefined;
+  try {
+    envConfig = loadConfig(env, () => {}, { local: true, ...(verifierFromConfig ? { verifierFromConfig: true } : {}) });
+  } catch (error) {
+    return { roles: [], problem: error instanceof Error ? error.message : String(error) };
+  }
+  let resolved: ReturnType<typeof resolveLocalRoles>;
+  try {
+    resolved = resolveLocalRoles({ envConfig, storedConfig });
+  } catch (error) {
+    return { roles: [], problem: error instanceof Error ? error.message : String(error) };
+  }
+  const fromEnv = envRoleOverrides(envConfig);
+  const active = resolved.config;
+  const roles: string[] = [];
+  const verifierConfigured = fromEnv.verifier || storedConfig?.roles?.verifier !== undefined;
+  if (active.verify && verifierConfigured) {
+    const provider = active.verifierProvider ?? active.provider;
+    const source = active.verifierModelSource === "home" ? "config.json" : fromEnv.verifier ? "env" : "primary";
+    roles.push(`verifier=${provider}:${active.verifierModel} (${source})`);
+  }
+  if (active.squadSpecialist) {
+    const source = fromEnv.squadSpecialist ? "env" : "config.json";
+    roles.push(`squadSpecialist=${active.squadSpecialist.provider}:${active.squadSpecialist.model} (${source})`);
+  }
+  const k9Entries = Object.entries(active.k9Providers ?? {});
+  if (k9Entries.length > 0) {
+    const source = fromEnv.k9 ? "env" : "config.json";
+    const k9 = k9Entries.map(([unit, role]) => `${unit}=${role.provider}:${role.model}`);
+    roles.push(`k9=${k9.join(",")} (${source})`);
+  }
+  if (resolved.fallback) {
+    const { provider, model } = resolved.fallback;
+    roles.push(`fallback=${provider}${model ? `:${model}` : ""} (config.json)`);
+  }
+  return { roles };
+}
+
+interface ProviderProbeResult {
+  provider: NonClaudeProvider;
+  status: "ok" | "missing" | "not-signed-in";
+  evidence: string;
+  fix?: string;
+}
+
+const PROVIDER_BINARY: Record<NonClaudeProvider, string> = {
+  codex: CODEX_BINARY,
+  antigravity: AGY_BINARY,
+  opencode: OPENCODE_BINARY,
+};
+
+const LOGIN_FIX: Record<NonClaudeProvider, string> = {
+  codex: "codex login",
+  antigravity: "sign in with `agy`",
+  opencode: "opencode auth login",
+};
+
+const codexSignInDir = (ctx: DoctorContext) => codexSignInHome({ ...ctx.env, HOME: ctx.env.HOME ?? ctx.userHome });
+
+function providerProbeEnv(ctx: DoctorContext, provider: NonClaudeProvider, scratch: string): Record<string, string> {
+  if (provider === "codex") {
+    return codexChildEnv(ctx.env, { home: ctx.env.HOME ?? ctx.userHome, codexHome: codexSignInDir(ctx) }, { auth: "subscription" });
+  }
+  if (provider === "antigravity") return agyChildEnv(ctx.env);
+  const xdgConfigHome = join(scratch, "xdg-config");
+  mkdirSync(xdgConfigHome, { recursive: true });
+  return opencodeChildEnv(ctx.env, { xdgConfigHome });
+}
+
+function probeProviderCli(ctx: DoctorContext, provider: NonClaudeProvider, args: string[], scratch: string) {
+  return ctx.spawn(PROVIDER_BINARY[provider], args, {
+    cwd: scratch,
+    env: providerProbeEnv(ctx, provider, scratch),
+    timeout: TIMEOUT_MS,
+    maxBuffer: MAX_BUFFER,
+    shell: false,
+    encoding: "utf8",
+  });
+}
+
+/** Each provider probe gets its own private scratch directory for cwd and OpenCode's config home. */
+function probeProvider(ctx: DoctorContext, provider: NonClaudeProvider): ProviderProbeResult {
+  const scratch = mkdtempSync(join(tmpdir(), "wachiman-doctor-provider-"));
+  try {
+    const version = probeProviderCli(ctx, provider, ["--version"], scratch);
+    if (version.error || version.status !== 0) {
+      return {
+        provider,
+        status: "missing",
+        evidence: `${provider}: binary not found or did not answer --version`,
+        fix: `install the ${provider} CLI`,
+      };
+    }
+    const versionText = version.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? "version unknown";
+    if (provider === "codex") {
+      const signedIn = ctx.fs.exists(join(codexSignInDir(ctx), SIGN_IN_FILE));
+      return signedIn
+        ? { provider, status: "ok", evidence: `${provider} ${versionText}, signed in` }
+        : { provider, status: "not-signed-in", evidence: `${provider} ${versionText}, not signed in`, fix: LOGIN_FIX.codex };
+    }
+    if (provider === "antigravity") {
+      const auth = probeProviderCli(ctx, provider, ["models"], scratch);
+      return auth.error || auth.status !== 0
+        ? { provider, status: "not-signed-in", evidence: `${provider} ${versionText}, not signed in`, fix: LOGIN_FIX.antigravity }
+        : { provider, status: "ok", evidence: `${provider} ${versionText}, signed in` };
+    }
+    const auth = probeProviderCli(ctx, provider, ["auth", "list", "--standalone", "--format", "json"], scratch);
+    const signedIn = !auth.error && auth.status === 0 && signedInAuthList(auth.stdout);
+    return signedIn
+      ? { provider, status: "ok", evidence: `${provider} ${versionText}, signed in` }
+      : { provider, status: "not-signed-in", evidence: `${provider} ${versionText}, not signed in`, fix: LOGIN_FIX.opencode };
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 // Why not the `bun` on PATH: docs/cli.md, `doctor`.
 function runtimeBunRow(ctx: DoctorContext): DoctorRow {
   const { version: raw, path } = ctx.runtime;
@@ -372,6 +532,51 @@ export const CHECKS: DoctorCheck[] = [
         status: "ok",
         evidence: `${config.path}: ${profiles} profile(s), ${bindings} binding(s)`,
         detail: { profiles, bindings },
+      };
+    },
+  },
+  {
+    id: "providers",
+    level: "optional",
+    run: (ctx): DoctorRow => {
+      const { providers, problem } = providersToProbe(ctx.config, ctx.env);
+      const roleInfo = activeRoleSummary(ctx.config, ctx.env);
+      const roles = roleInfo.roles;
+      const summary = roles.length > 0 ? `active roles: ${roles.join(", ")}` : undefined;
+      const k9Problem = problem === undefined ? undefined : `WACHIMAN_K9_PROVIDERS could not be read: ${problem}`;
+      const roleProblem =
+        problem === undefined && roleInfo.problem !== undefined ? `active roles could not be read: ${roleInfo.problem}` : undefined;
+      const problems = [k9Problem, roleProblem].filter((part): part is string => part !== undefined);
+      if (providers.length === 0) {
+        if (summary === undefined && problems.length === 0) {
+          return { id: "providers", level: "optional", status: "skip", evidence: "no non-Claude local providers registered or active" };
+        }
+        const evidence = [summary, ...problems].filter((part): part is string => part !== undefined).join("; ");
+        return {
+          id: "providers",
+          level: "optional",
+          status: problems.length === 0 ? "ok" : "warn",
+          evidence,
+          detail: { providers: "", ok: 0, missing: 0, notSignedIn: 0, roles: roles.join(", ") },
+        };
+      }
+      const results = providers.map((provider) => probeProvider(ctx, provider));
+      const bad = results.filter((result) => result.status !== "ok");
+      const fixes = [...new Set(bad.flatMap((result) => (result.fix ? [result.fix] : [])))];
+      const parts = [...results.map((result) => result.evidence), ...(summary !== undefined ? [summary] : []), ...problems];
+      return {
+        id: "providers",
+        level: "optional",
+        status: bad.length === 0 && problems.length === 0 ? "ok" : "warn",
+        evidence: parts.join("; "),
+        ...(fixes.length > 0 ? { fix: fixes.join("; ") } : {}),
+        detail: {
+          providers: providers.join(","),
+          ok: results.filter((result) => result.status === "ok").length,
+          missing: results.filter((result) => result.status === "missing").length,
+          notSignedIn: results.filter((result) => result.status === "not-signed-in").length,
+          roles: roles.join(", "),
+        },
       };
     },
   },

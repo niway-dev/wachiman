@@ -29,6 +29,7 @@ const ROWS = [
   "ripgrep",
   "lsp",
   "config",
+  "providers",
   "profile",
   "auth",
   "environment",
@@ -491,6 +492,173 @@ describe("configuration, profile and project rows", () => {
     expect(row(report, "skills")).toMatchObject({
       status: "ok",
       detail: { "wachiman-review": true, "wachiman-loop": false, "wachiman-audit": false },
+    });
+  });
+});
+
+describe("providers row: local provider registry and role summary", () => {
+  test("skips when no non-Claude provider is registered or active", () => {
+    const report = machine().report();
+    expect(row(report, "providers")).toMatchObject({ id: "providers", level: "optional", status: "skip" });
+    expect(row(report, "providers").evidence).toContain("no non-Claude local providers");
+    expect(report.exitCode).toBe(0);
+  });
+
+  test("opencode ok, missing binary, and not signed in are reported without failing the run", () => {
+    const okM = machine({ opencodeVersion: "2.6.6", opencodeSignedIn: true });
+    seed(okM, { providers: ["opencode"] });
+    const ok = okM.report({}, { OPENCODE_API_KEY: "opencode-secret" });
+    expect(row(ok, "providers")).toMatchObject({
+      level: "optional",
+      status: "ok",
+      detail: { providers: "opencode", ok: 1, missing: 0, notSignedIn: 0 },
+    });
+    expect(row(ok, "providers").evidence).toContain("opencode 2.6.6, signed in");
+    expect(ok.exitCode).toBe(0);
+    const opencodeCalls = okM.calls.filter((c) => c.binary === "opencode");
+    expect(opencodeCalls.map((c) => c.args)).toEqual([["--version"], ["auth", "list", "--standalone", "--format", "json"]]);
+    for (const call of opencodeCalls) {
+      expect(call.env.OPENCODE_API_KEY).toBeUndefined();
+      expect(call.cwd).not.toBe(tmpdir());
+      expect(call.env.XDG_CONFIG_HOME).toBe(join(call.cwd, "xdg-config"));
+      expect(existsSync(call.cwd)).toBe(false);
+    }
+
+    const missingM = machine({ opencodeVersion: null });
+    seed(missingM, { providers: ["opencode"] });
+    const missing = missingM.report();
+    expect(row(missing, "providers")).toMatchObject({ status: "warn" });
+    expect(row(missing, "providers").evidence).toContain("opencode: binary not found");
+    expect(row(missing, "providers").fix).toContain("install the opencode CLI");
+    expect(missing.exitCode).toBe(0);
+
+    const outM = machine({ opencodeSignedIn: false });
+    seed(outM, { providers: ["opencode"] });
+    const out = outM.report();
+    expect(row(out, "providers")).toMatchObject({ status: "warn" });
+    expect(row(out, "providers").evidence).toContain("opencode 2.6.6, not signed in");
+    expect(row(out, "providers").fix).toContain("opencode auth login");
+    expect(out.exitCode).toBe(0);
+  });
+
+  test("Codex sign-in is auth.json existence only: no credential read, no auth probe spawn", () => {
+    const m = machine({ codexVersion: "0.153.4" });
+    seed(m, { providers: ["codex"] });
+    const base = m.deps.fs!;
+    const reads: string[] = [];
+    m.deps.fs = {
+      ...base,
+      read: (p) => {
+        reads.push(p);
+        return base.read(p);
+      },
+    };
+    const missing = m.report();
+    expect(row(missing, "providers")).toMatchObject({
+      status: "warn",
+      detail: { providers: "codex", ok: 0, missing: 0, notSignedIn: 1 },
+    });
+    expect(row(missing, "providers").evidence).toContain("codex 0.153.4, not signed in");
+    expect(row(missing, "providers").fix).toContain("codex login");
+    expect(m.calls.filter((c) => c.binary === "codex").map((c) => c.args)).toEqual([["--version"]]);
+    expect(reads.some((p) => p.endsWith("auth.json"))).toBe(false);
+
+    mkdirSync(join(m.userHome, ".codex"), { recursive: true });
+    writeFileSync(join(m.userHome, ".codex", "auth.json"), JSON.stringify({ token: "codex-secret-token" }));
+    const present = m.report();
+    expect(row(present, "providers")).toMatchObject({ status: "ok", detail: { providers: "codex", ok: 1 } });
+    expect(row(present, "providers").evidence).toContain("codex 0.153.4, signed in");
+    expect(m.calls.filter((c) => c.binary === "codex").every((c) => c.args[0] === "--version")).toBe(true);
+    expect(reads.some((p) => p.endsWith("auth.json"))).toBe(false);
+    expect(JSON.stringify(present)).not.toContain("codex-secret-token");
+  });
+
+  test("antigravity uses agy models as the sign-in probe and never passes API keys", () => {
+    const m = machine({ antigravityVersion: "1.5.32", antigravitySignedIn: false });
+    seed(m, { providers: ["antigravity"] });
+    const out = m.report({}, { GEMINI_API_KEY: "gemini-secret", GOOGLE_API_KEY: "google-secret" });
+    expect(row(out, "providers")).toMatchObject({ status: "warn", detail: { providers: "antigravity", notSignedIn: 1 } });
+    expect(row(out, "providers").fix).toContain("sign in with `agy`");
+    for (const call of m.calls.filter((c) => c.binary === "agy")) {
+      expect(call.env.GEMINI_API_KEY).toBeUndefined();
+      expect(call.env.GOOGLE_API_KEY).toBeUndefined();
+    }
+    const signed = machine({ antigravityVersion: "1.5.32", antigravitySignedIn: true });
+    seed(signed, { providers: ["antigravity"] });
+    expect(row(signed.report(), "providers")).toMatchObject({
+      status: "ok",
+      evidence: expect.stringContaining("antigravity 1.5.32, signed in"),
+    });
+  });
+
+  test("an env verifier model alone suppresses the stored verifier role in the summary", () => {
+    const m = machine({ opencodeVersion: "2.6.6", opencodeSignedIn: true });
+    seed(m, {
+      providers: ["opencode"],
+      roles: { verifier: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash" } },
+    });
+    const report = m.report({}, { WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFIER_MODEL: "opencode-go/glm-5.3" });
+    const r = row(report, "providers");
+    expect(r.evidence).toContain("verifier=opencode:opencode-go/glm-5.3 (env)");
+    expect(r.evidence).not.toContain("verifier=opencode:opencode-go/deepseek-v4.1-flash (config.json)");
+  });
+
+  test("a stored verifier resolves under WACHIMAN_VERIFY=1 on a codex primary", () => {
+    const m = machine({ codexVersion: "0.153.4", opencodeVersion: "2.6.6", opencodeSignedIn: true });
+    mkdirSync(join(m.userHome, ".codex"), { recursive: true });
+    writeFileSync(join(m.userHome, ".codex", "auth.json"), "{}");
+    seed(m, {
+      providers: ["opencode"],
+      roles: { verifier: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash" } },
+    });
+    const report = m.report({}, { WACHIMAN_PROVIDER: "codex", WACHIMAN_VERIFY: "1" });
+    expect(row(report, "providers")).toMatchObject({
+      status: "ok",
+      detail: { providers: "opencode,codex", ok: 2 },
+    });
+    expect(row(report, "providers").evidence).toContain("verifier=opencode:opencode-go/deepseek-v4.1-flash (config.json)");
+  });
+
+  test("an invalid WACHIMAN_K9_PROVIDERS is reported in the row instead of throwing", () => {
+    const report = machine().report({}, { WACHIMAN_K9_PROVIDERS: "outside=codex" });
+    expect(row(report, "providers")).toMatchObject({ level: "optional", status: "warn" });
+    expect(row(report, "providers").evidence).toContain("WACHIMAN_K9_PROVIDERS could not be read");
+    expect(report.exitCode).toBe(0);
+  });
+
+  test("active env role overrides are probed and summarized with config role/fallback summary in additive JSON", () => {
+    const m = machine({ opencodeVersion: "2.6.6", opencodeSignedIn: true });
+    seed(m, {
+      providers: ["opencode"],
+      roles: {
+        verifier: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash" },
+        squadSpecialist: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash" },
+      },
+      fallback: { provider: "opencode" },
+    });
+    const report = m.report({}, { WACHIMAN_VERIFIER_PROVIDER: "opencode" });
+    const r = row(report, "providers");
+    expect(r).toMatchObject({
+      id: "providers",
+      level: "optional",
+      status: "ok",
+      detail: {
+        providers: "opencode",
+        ok: 1,
+        missing: 0,
+        notSignedIn: 0,
+        roles: expect.stringContaining("fallback=opencode (config.json)"),
+      },
+    });
+    expect(r.evidence).toContain("verifier=opencode:opencode-go/deepseek-v4.1-flash (env)");
+    expect(r.evidence).toContain("squadSpecialist=opencode:opencode-go/deepseek-v4.1-flash (config.json)");
+    expect(r.evidence).toContain("fallback=opencode (config.json)");
+    const json = JSON.parse(renderJson(report));
+    expect(json.format).toBe("wachiman.doctor/1");
+    expect(json.checks.find((c: DoctorRow) => c.id === "providers")).toMatchObject({
+      id: "providers",
+      level: "optional",
+      status: "ok",
     });
   });
 });

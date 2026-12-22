@@ -38,7 +38,7 @@ import {
   type ProviderResult,
 } from "./types";
 
-const BINARY = "agy";
+export const BINARY = "agy";
 /** A Google API key (`AIza…`, 39 characters). */
 const KEY_SHAPE = /AIza[0-9A-Za-z_-]{35}/;
 /** The three neutral tools are all reads, and reading is all the settings file allows. */
