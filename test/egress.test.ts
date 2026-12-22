@@ -76,6 +76,11 @@ const NOT_A_CALL: { file: string; rules: string[]; reason: string }[] = [
     reason:
       'Dev-only benchmark (not shipped). Writes a fake "claude" shell script into a temp dir and puts it on PATH; no real provider CLI runs.',
   },
+  {
+    file: "src/call-message.ts",
+    rules: ["provider CLI"],
+    reason: 'Prints CLI sign-in hints ("codex login", "opencode auth login") in subscription error messages; it spawns nothing.',
+  },
 ];
 
 const SITE_RULES: { name: string; pattern: RegExp }[] = [

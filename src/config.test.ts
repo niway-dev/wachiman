@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { applyRepoSettings, parseRepoSettings } from "./repo-settings";
-import { isAutomatic, loadConfig, operatorProblem, parseK9Providers, removedSettingNotices, UsageError } from "./config";
+import {
+  callTimeoutForProvider,
+  isAutomatic,
+  loadConfig,
+  operatorProblem,
+  parseK9Providers,
+  removedSettingNotices,
+  UsageError,
+} from "./config";
 import { explicitConfig } from "./test-config";
 
 const load = (env: Record<string, string>) => {
@@ -906,6 +914,21 @@ describe("the opencode provider defaults", () => {
     const explicit = local({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_EFFORT: "high" });
     expect(explicit.config).toMatchObject({ effort: "high", effortSource: "env" });
     expect(explicit.config.effortAuto).toBeUndefined();
+  });
+
+  test("callTimeoutForProvider scopes the 1800s default to opencode roles unless WACHIMAN_CALL_TIMEOUT_S is explicit", () => {
+    const oc = local({ WACHIMAN_PROVIDER: "opencode" }).config;
+    expect(callTimeoutForProvider(oc, "opencode")).toBe(1800);
+    expect(callTimeoutForProvider(oc, "claude-code")).toBe(900);
+    expect(callTimeoutForProvider(oc, "codex")).toBe(900);
+
+    const claude = local({ WACHIMAN_PROVIDER: "claude-code" }).config;
+    expect(callTimeoutForProvider(claude, "claude-code")).toBe(900);
+    expect(callTimeoutForProvider(claude, "opencode")).toBe(1800);
+
+    const explicit = local({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_CALL_TIMEOUT_S: "600" }).config;
+    expect(callTimeoutForProvider(explicit, "opencode")).toBe(600);
+    expect(callTimeoutForProvider(explicit, "claude-code")).toBe(600);
   });
 
   test("verifierModel inherits WACHIMAN_MODEL when WACHIMAN_VERIFIER_MODEL is unset", () => {

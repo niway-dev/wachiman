@@ -1508,20 +1508,42 @@ describe("hardening fixes (DB isolation, JSON extraction, optional nulls, maxTur
     expect(result.errorText).toBeUndefined();
   });
 
-  test("retries once on transient SQLite lock error and succeeds", async () => {
+  test("retries once on transient error, accumulates prior attempt usage/cost, and succeeds", async () => {
     const counter = join(mkdtempSync(join(tmpdir(), "opencode-retry-")), "n");
     const binary = stubBinary(`
 cat >/dev/null
 if [ ! -f "${counter}" ]; then
   echo 1 > "${counter}"
-  ${emit(JSON.stringify({ type: "error", error: { type: "unknown", message: "Failed to execute statement" } }))}
+  ${emit(stepStartLine, stepFinishLine("error"), JSON.stringify({ type: "error", error: { type: "unknown", message: "Response remained empty after two continuations" } }))}
   exit 0
 fi
 ${emit(...SUCCESS_STREAM('{"findings":[]}'))}`);
     const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "low", binary, transientRetries: 1 }).run(request);
     expect(result.isError).toBe(false);
     expect(result.structuredOutput).toEqual({ findings: [] });
+    expect(result.turns).toBe(2);
+    expect(result.usage).toEqual({ input: 2000, output: 240, cacheRead: 1000, cacheWrite: 100 });
+    expect(result.costUsd).toBeCloseTo(2 * ((1000 * 0.12 + 500 * 0.0024 + 120 * 0.48 + 50 * 0.3) / 1_000_000), 12);
   }, 15_000);
+
+  test("warns once when an existing opencode.db cannot be seeded into scratch", async () => {
+    const root = mkdtempSync(join(tmpdir(), "opencode-corrupt-db-"));
+    mkdirSync(join(root, "opencode"), { recursive: true });
+    writeFileSync(join(root, "opencode", "opencode.db"), "not-a-sqlite-file");
+    const warnings: string[] = [];
+    const saved = process.env.XDG_DATA_HOME;
+    process.env.XDG_DATA_HOME = root;
+    try {
+      const binary = stubBinary(`cat >/dev/null\n${emit(...SUCCESS_STREAM('{"findings":[]}'))}`);
+      const provider = new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "low", binary, warn: (l) => warnings.push(l) });
+      await provider.run(request);
+      await provider.run(request);
+      expect(warnings.filter((w) => w.includes("could not seed isolated opencode.db"))).toHaveLength(1);
+    } finally {
+      if (saved === undefined) delete process.env.XDG_DATA_HOME;
+      else process.env.XDG_DATA_HOME = saved;
+    }
+  });
 
   test("throws InterruptedError on SIGTERM", async () => {
     const binary = stubBinary(`cat >/dev/null; kill -TERM $$`);

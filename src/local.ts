@@ -20,6 +20,7 @@ import {
   parseRanker,
   UsageError,
   VERIFY_MIN_SEVERITIES,
+  callTimeoutForProvider,
   type EngineConfig,
   type K9ProviderSetting,
   type ProviderName,
@@ -597,7 +598,7 @@ export interface LocalSession {
   verifier?: ProviderAdapter;
   /** Configured run-level quota fallback, absent on a fallback rerun or when not configured. */
   fallback?: StoredFallback;
-  squadSpecialist?: { provider: ProviderAdapter; model: string };
+  squadSpecialist?: { provider: ProviderAdapter; model: string; callTimeoutS?: number };
   k9Providers?: ReadonlyMap<string, { provider: ProviderAdapter; limits: CallLimits; effortExplicit?: true }>;
   /** Set by Ctrl-C: every later call then fails at once. */
   state: { interrupted: boolean };
@@ -869,9 +870,10 @@ function reportAuxiliaryUnavailable(
 }
 
 function k9Limits(config: EngineConfig, setting: K9ProviderSetting): CallLimits {
+  const base = callTimeoutForProvider(config, setting.provider);
   return {
     maxTurns: config.maxTurns,
-    callTimeoutS: setting.provider === "codex" ? Math.min(config.callTimeoutS, K9_CODEX_CALL_TIMEOUT_S) : config.callTimeoutS,
+    callTimeoutS: setting.provider === "codex" ? Math.min(base, K9_CODEX_CALL_TIMEOUT_S) : base,
     model: setting.model,
     trigger: config.trigger,
   };
@@ -1093,7 +1095,7 @@ export function openLocalSession(p: {
         opencodePreflightCache,
       );
       built.preflight();
-      squadSpecialist = { provider: built, model: squadRole.model };
+      squadSpecialist = { provider: built, model: squadRole.model, callTimeoutS: callTimeoutForProvider(config, squadRole.provider) };
     } catch (error) {
       reportAuxiliaryUnavailable("squad specialist", squadRole.provider, error, config, `specialists run on ${primaryProvider}`, p.stderr);
       config = { ...config, squadSpecialist: undefined, squadSpecialistEffortExplicit: undefined };
