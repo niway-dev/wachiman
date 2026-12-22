@@ -78,7 +78,6 @@ function describeSubscriptionRefusal(
   }
 }
 
-
 /** The messages for a call refused by OpenCode in CI (subscription export or API key). */
 function describeOpencodeRefusal(
   head: string,

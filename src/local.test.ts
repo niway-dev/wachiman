@@ -34,7 +34,7 @@ import {
   webFetchRefusal,
   withContextGraphFlag,
 } from "./local";
-import { getProvider, UnknownProviderError } from "./providers";
+import { getProvider } from "./providers";
 import type { Effort, ProviderAdapter, ProviderResult } from "./providers/types";
 import { parseAskArgs } from "./local-ask";
 import { parseLoopArgs } from "./loop/command";

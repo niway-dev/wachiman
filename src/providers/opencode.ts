@@ -976,9 +976,7 @@ function parseOpencodeAuthJson(raw: string | undefined): string {
   try {
     JSON.parse(raw);
   } catch {
-    throw new Error(
-      `${OPENCODE_AUTH_JSON_VAR} is not valid JSON: export it again with \`opencode auth export --standalone opencode\`.`,
-    );
+    throw new Error(`${OPENCODE_AUTH_JSON_VAR} is not valid JSON: export it again with \`opencode auth export --standalone opencode\`.`);
   }
   return raw;
 }
@@ -1124,10 +1122,7 @@ export class OpencodeProvider implements ProviderAdapter {
       );
     }
     const authJson = this.auth === "oauth-token" ? parseOpencodeAuthJson(process.env[OPENCODE_AUTH_JSON_VAR]) : undefined;
-    if (
-      this.auth === "api-key" &&
-      !(process.env[OPENCODE_API_KEY_VAR] ?? "").trim()
-    ) {
+    if (this.auth === "api-key" && !(process.env[OPENCODE_API_KEY_VAR] ?? "").trim()) {
       throw new Error(
         this.opts.ci
           ? `Neither ${OPENCODE_AUTH_JSON_VAR} nor ${OPENCODE_API_KEY_VAR} is set: export a subscription with \`opencode auth export --standalone opencode\` into ${OPENCODE_AUTH_JSON_VAR}, or set ${OPENCODE_API_KEY_VAR} for Console billing.`
@@ -1227,10 +1222,7 @@ export class OpencodeProvider implements ProviderAdapter {
   }
 
   leaksSecret(texts: string[]) {
-    return leaksKey(texts, [
-      process.env[OPENCODE_API_KEY_VAR] ?? "",
-      ...opencodeAuthJsonSecrets(process.env[OPENCODE_AUTH_JSON_VAR]),
-    ]);
+    return leaksKey(texts, [process.env[OPENCODE_API_KEY_VAR] ?? "", ...opencodeAuthJsonSecrets(process.env[OPENCODE_AUTH_JSON_VAR])]);
   }
 
   async run(request: ProviderRequest): Promise<ProviderResult> {

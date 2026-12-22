@@ -98,7 +98,7 @@ function runInstaller(opts: {
     `#!/bin/sh\nif [ "$1" = "-s" ]; then echo "${opts.os ?? "Linux"}"; else echo "${opts.arch ?? "x86_64"}"; fi\n`,
   );
   if (opts.os === "Darwin") {
-    writes(join(bin, "sysctl"), `#!/bin/sh\necho "${opts.avx2 ?? true ? "1" : "0"}"\n`);
+    writes(join(bin, "sysctl"), `#!/bin/sh\necho "${(opts.avx2 ?? true) ? "1" : "0"}"\n`);
   }
   if (opts.musl) writes(join(bin, "ldd"), '#!/bin/sh\necho "musl libc (x86_64)" >&2\nexit 0\n');
   for (const [name, body] of Object.entries(opts.extraScripts ?? {})) writes(join(bin, name), body);

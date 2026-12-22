@@ -44,7 +44,7 @@ import {
   seedIsolatedOpencodeDb,
   stripOptionalNulls,
 } from "./opencode";
-import { DEFAULT_MODELS, getProvider, PROVIDER_NAMES, UnknownProviderError } from "./index";
+import { DEFAULT_MODELS, getProvider, PROVIDER_NAMES } from "./index";
 import { EFFORTS } from "./types";
 
 const temps: string[] = [];
@@ -171,7 +171,13 @@ describe("CI OpenCode credentials", () => {
     };
     const child = buildChildEnv(
       env,
-      { xdgConfigHome: "/scratch/xdg", auth: "oauth-token", includeApiKey: true, xdgDataHome: "/scratch/data", xdgStateHome: "/scratch/state" },
+      {
+        xdgConfigHome: "/scratch/xdg",
+        auth: "oauth-token",
+        includeApiKey: true,
+        xdgDataHome: "/scratch/data",
+        xdgStateHome: "/scratch/state",
+      },
       "linux",
     );
     expect(child).not.toHaveProperty("OPENCODE_AUTH_JSON");
@@ -189,7 +195,7 @@ describe("CI OpenCode credentials", () => {
       expect(provider.leaksSecret(["text access-token-1234567890abcdef here"])).toBe(true);
       expect(provider.leaksSecret(["text refresh-token-1234567890abcdef here"])).toBe(true);
       expect(provider.leaksSecret(["opencode-secret-key-1234567890"])).toBe(true);
-      expect(provider.leaksSecret([[...("access-token-1234567890abcdef")].reverse().join("")])).toBe(true);
+      expect(provider.leaksSecret([[..."access-token-1234567890abcdef"].reverse().join("")])).toBe(true);
       expect(provider.leaksSecret(["clean output"])).toBe(false);
     } finally {
       if (saved.auth === undefined) delete process.env.OPENCODE_AUTH_JSON;
@@ -1385,10 +1391,22 @@ exit 9`);
         new OpencodeProvider({ model: "opencode-go/deepseek-v4.1-flash", effort: "high", auth: "api-key", binary: never }).preflight(),
       ).toThrow("OPENCODE_API_KEY is not set");
       expect(() =>
-        new OpencodeProvider({ model: "opencode-go/deepseek-v4.1-flash", effort: "high", auth: "api-key", ci: true, binary: never }).preflight(),
+        new OpencodeProvider({
+          model: "opencode-go/deepseek-v4.1-flash",
+          effort: "high",
+          auth: "api-key",
+          ci: true,
+          binary: never,
+        }).preflight(),
       ).toThrow("OPENCODE_AUTH_JSON");
       expect(() =>
-        new OpencodeProvider({ model: "opencode-go/deepseek-v4.1-flash", effort: "high", auth: "api-key", ci: true, binary: never }).preflight(),
+        new OpencodeProvider({
+          model: "opencode-go/deepseek-v4.1-flash",
+          effort: "high",
+          auth: "api-key",
+          ci: true,
+          binary: never,
+        }).preflight(),
       ).toThrow("OPENCODE_API_KEY");
       expect(existsSync(join(marker, "spawned"))).toBe(false);
       expect(() =>
@@ -1616,9 +1634,7 @@ describe("registry and getProvider", () => {
       expect(() =>
         getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high" }).preflight(),
       ).toThrow(/OPENCODE_AUTH_JSON.*OPENCODE_API_KEY/);
-      expect(getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: true, effort: "high" }).auth).toBe(
-        "subscription",
-      );
+      expect(getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: true, effort: "high" }).auth).toBe("subscription");
 
       process.env.OPENCODE_API_KEY = "opencode-ci-key-1234567890";
       expect(getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high" }).auth).toBe("api-key");

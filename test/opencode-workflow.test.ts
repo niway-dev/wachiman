@@ -13,7 +13,12 @@ interface WorkflowStep {
   run?: string;
 }
 interface Workflow {
-  on?: { workflow_call: { inputs: Record<string, { type?: string; default?: unknown; description?: string }>; secrets: Record<string, { required?: boolean }> } };
+  on?: {
+    workflow_call: {
+      inputs: Record<string, { type?: string; default?: unknown; description?: string }>;
+      secrets: Record<string, { required?: boolean }>;
+    };
+  };
   true?: Workflow["on"];
   jobs: Record<string, { steps: WorkflowStep[] }>;
 }
