@@ -79,9 +79,11 @@ match, report both and **Ask** which to use. Call the result `<tag>` and `<versi
 
 **Exception: the person explicitly asks for the v2 beta.** Then use
 `npm view wachiman dist-tags.next` instead to resolve the beta version, install it with
-`npm i -g wachiman@next` (or `bun add -g wachiman@next`), and read the docs at its tag. Never choose
-a prerelease unless the person asks for it; [Try the v2 beta](local-review.md#try-the-v2-beta)
-covers the beta install.
+`npm i -g wachiman@next` (or `bun add -g wachiman@next`), and read the docs at its tag: `<version>`
+is what the command prints and `<tag>` is `v<version>`, for example `v2.0.0-beta.5`. For an Actions
+install, the caller must pin that exact tag, never `@v1` or `@v2`: add `--version <tag>` to the
+`init` commands in step 5b. Never choose a prerelease unless the person asks for it;
+[Try the v2 beta](local-review.md#try-the-v2-beta) covers the beta install.
 
 ## 3. Look at what exists first
 
