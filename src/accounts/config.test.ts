@@ -207,6 +207,77 @@ describe("readConfig", () => {
     expect(read.kind).toBe("ok");
     if (read.kind === "ok") expect(read.config).toEqual(config as WachimanConfigV1);
   });
+
+  test("providers, roles and fallback are additive optional fields", () => {
+    const config = valid(home);
+    config.providers = ["opencode", "codex"];
+    config.roles = {
+      verifier: { provider: "codex", model: "gpt-6.1-sol", effort: "low" },
+      squadSpecialist: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash#high" },
+      k9: { outside: { provider: "codex", model: "gpt-6.1-sol" } },
+    };
+    config.fallback = { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash", effort: "high" };
+    const read = readOf(home, config);
+    expect(read.kind).toBe("ok");
+    if (read.kind === "ok") {
+      expect(read.config.providers).toEqual(["opencode", "codex"]);
+      expect(read.config.roles).toEqual(config.roles);
+      expect(read.config.fallback).toEqual(config.fallback);
+    }
+  });
+
+  test("provider membership of stored roles is checked at resolution, not at read time", () => {
+    const config = valid(home);
+    config.roles = { verifier: { provider: "codex", model: "gpt-6.1-sol" } };
+    config.fallback = { provider: "antigravity", model: "gemini-4-neon" };
+    expect(readOf(home, config).kind).toBe("ok");
+  });
+
+  const routingCorruptions: [string, (c: Record<string, any>) => unknown, string][] = [
+    ["providers not an array", (c) => ({ ...c, providers: "opencode" }), "providers"],
+    ["an invalid provider in providers", (c) => ({ ...c, providers: ["opencode", "nope"] }), "providers[1]"],
+    ["a non-string provider in providers", (c) => ({ ...c, providers: [3] }), "providers[0]"],
+    ["roles not an object", (c) => ({ ...c, roles: [] }), "roles"],
+    ["an unknown role key", (c) => ({ ...c, roles: { reviewer: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash" } } }), "roles.reviewer"],
+    ["a role whose provider is not a provider", (c) => ({ ...c, roles: { verifier: { provider: "nope", model: "x" } } }), "roles.verifier.provider"],
+    ["a role without a model", (c) => ({ ...c, roles: { verifier: { provider: "opencode" } } }), "roles.verifier.model"],
+    ["a role model with an invalid slug", (c) => ({ ...c, roles: { verifier: { provider: "opencode", model: "bad slug" } } }), "roles.verifier.model"],
+    [
+      "a #variant on a non-opencode role",
+      (c) => ({ ...c, roles: { squadSpecialist: { provider: "codex", model: "gpt-6.1-sol#high" } } }),
+      "roles.squadSpecialist.model",
+    ],
+    [
+      "an unknown nested key in a role",
+      (c) => ({ ...c, roles: { verifier: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash", temperature: 1 } } }),
+      "roles.verifier.temperature",
+    ],
+    [
+      "an invalid role effort",
+      (c) => ({ ...c, roles: { verifier: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash", effort: "turbo" } } }),
+      "roles.verifier.effort",
+    ],
+    ["k9 not an object", (c) => ({ ...c, roles: { k9: [] } }), "roles.k9"],
+    [
+      "a k9 entry with an unknown key",
+      (c) => ({ ...c, roles: { k9: { outside: { provider: "codex", model: "gpt-6.1-sol", extra: true } } } }),
+      "roles.k9.outside.extra",
+    ],
+    ["fallback not an object", (c) => ({ ...c, fallback: "codex" }), "fallback"],
+    ["fallback without a provider", (c) => ({ ...c, fallback: { model: "gpt-6.1-sol" } }), "fallback.provider"],
+    ["fallback with an invalid model", (c) => ({ ...c, fallback: { provider: "opencode", model: "bad slug" } }), "fallback.model"],
+    ["fallback with a #variant outside opencode", (c) => ({ ...c, fallback: { provider: "codex", model: "gpt-6.1-sol#high" } }), "fallback.model"],
+    ["fallback with an unknown nested key", (c) => ({ ...c, fallback: { provider: "codex", model: "gpt-6.1-sol", foo: 1 } }), "fallback.foo"],
+  ];
+
+  test.each(routingCorruptions)("%s is corrupt and names the field", (_name, corrupt, field) => {
+    const read = readOf(home, corrupt(valid(home)));
+    expect(read.kind).toBe("corrupt");
+    if (read.kind === "corrupt") {
+      expect(read.path).toBe(join(home, "config.json"));
+      expect(read.problem).toContain(field);
+    }
+  });
 });
 
 describe("updateConfig", () => {

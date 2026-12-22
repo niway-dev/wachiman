@@ -165,6 +165,8 @@ export interface EngineConfig {
    * A provider with no verifier model (`WACHIMAN_VERIFIER_MODEL`) runs without it unless it was asked for.
    */
   verify: boolean;
+  /** Set when `WACHIMAN_VERIFY` named the switch; a configured verifier role may turn the default back on. */
+  verifyExplicit?: true;
   /** `WACHIMAN_VERIFY_BUDGET_USD`: the verifier's reserve, taken out of `budgetUsd` (at most half of it). */
   verifyBudgetUsd: number;
   /**
@@ -172,8 +174,8 @@ export interface EngineConfig {
    * `DEFAULT_VERIFIER_MODEL`: the verifier's model; it runs at `verifierEffort`.
    */
   verifierModel: string;
-  /** Where `verifierModel` came from, as for `modelSource`. */
-  verifierModelSource?: SettingSource;
+  /** Where `verifierModel` came from, as for `modelSource`; `home` is `~/.wachiman/config.json` (`roles.verifier`), which `.wachiman.yml` never overrides. */
+  verifierModelSource?: SettingSource | "home";
   /**
    * `WACHIMAN_VERIFY_MIN_SEVERITY`: the lowest severity the verifier is asked about. `consider` (the default) verifies every
    * finding above `info`; `fix` leaves the nits unverified, and `blocker` verifies only blockers. A finding below it is
@@ -340,6 +342,11 @@ export interface RoleProviderSetting {
 }
 
 export const MODEL_SLUG_PATTERN = /^[A-Za-z0-9._/#-]+$/;
+
+/** Whether `model` is a shape-valid role slug for `provider`: `#variant` only for `opencode`. */
+export function roleModelAllowed(provider: ProviderName, model: string): boolean {
+  return MODEL_SLUG_PATTERN.test(model) && (provider === "opencode" || !model.includes("#"));
+}
 
 export interface K9ProviderSetting {
   provider: ProviderName;
@@ -770,6 +777,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     askCeilingUsd: number("ASK_CEILING_USD", 3),
     exclude: (get("EXCLUDE") ?? "").split(",").filter(Boolean),
     verify,
+    ...(verifyRaw !== undefined ? { verifyExplicit: true as const } : {}),
     verifyBudgetUsd: number("VERIFY_BUDGET_USD", 1),
     verifierModel: verifierModel ?? DEFAULT_VERIFIER_MODEL,
     verifierModelSource: verifierModelFromEnv === undefined ? "default" : "env",
