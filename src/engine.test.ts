@@ -39,6 +39,7 @@ import {
   isBinaryAtHead,
   readAutoCost,
   splitUnreviewable,
+  squadMaxTurns,
   MAX_BODY_CHARS,
   assignThreads,
   batchGaps,
@@ -2807,5 +2808,28 @@ describe("the K9 schema and the units a batch runs", () => {
   test("a removed line does not trigger settle: only what the batch adds counts", () => {
     const removedOnly = [file("src/a.ts", "@@ -1,2 +1,1 @@\n-releaseLock(key);\n const b = 2;")];
     expect(k9UnitsForBatch(removedOnly, [settle])).toEqual([]);
+  });
+});
+
+describe("squadMaxTurns", () => {
+  test("Codex squad calls follow the configured turn cap instead of the squad's fixed limits", () => {
+    expect(squadMaxTurns("codex", 10, 40)).toBe(40);
+    expect(squadMaxTurns("codex", 18, 80)).toBe(80);
+  });
+
+  test("Codex falls back to the squad limit when no configured turn cap is passed", () => {
+    expect(squadMaxTurns("codex", 10, undefined)).toBe(10);
+    expect(squadMaxTurns("codex", 18, undefined)).toBe(18);
+  });
+
+  test("non-Codex providers keep the squad's 10/18 turn limits even when configured higher", () => {
+    expect(squadMaxTurns("claude-code", 10, 40)).toBe(10);
+    expect(squadMaxTurns("opencode", 18, 80)).toBe(18);
+    expect(squadMaxTurns("antigravity", 10, 80)).toBe(10);
+    expect(squadMaxTurns("fake", 18, 40)).toBe(18);
+  });
+
+  test("non-Codex providers still use the configured turn cap when the squad gives none", () => {
+    expect(squadMaxTurns("claude-code", undefined, 40)).toBe(40);
   });
 });

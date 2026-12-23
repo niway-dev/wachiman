@@ -122,7 +122,7 @@ sandbox test (Layer 2). No default provider changes; `claude-code` remains the d
 ### Layer 2 — Streaming command cap, auth refresh coordination, Linux sandbox verification
 
 - **Exemplars:**
-  - `src/providers/opencode.ts:1240-1315` (`spawnCapture` streaming path, timeout and kill reporting)
+  - `src/providers/spawn.ts` (`spawnCapture` streaming/cancel path, timeout and kill reporting)
   - `src/providers/antigravity.ts:280-310` (`readEvents` JSONL folding)
 - **Module map:**
   - `src/providers/spawn.ts` — stream stdout/stderr through `spawnCapture`, calling `onStdoutChunk(chunk, cancel)` as data arrives and reporting the time limit as `ETIMEDOUT`, the output cap as `ENOBUFS`, and a caller cancel with its own `error.code` (default `ECANCELLED`).

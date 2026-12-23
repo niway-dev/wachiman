@@ -181,7 +181,9 @@ family reads the change ([record](../research/2026-12-11-providers-record.md#why
   result, so its cause shows only in the log text.
 - One Codex turn can run several `command_execution` items; the cap counts commands, so a read-heavy
   batch can hit `WACHIMAN_MAX_TURNS` earlier than a Claude turn count would suggest. Raise
-  `WACHIMAN_MAX_TURNS` if a legitimate Codex batch is cut off at the command cap.
+  `WACHIMAN_MAX_TURNS` if a legitimate Codex batch is cut off at the command cap. Codex adaptive-squad
+  calls use `WACHIMAN_MAX_TURNS` (default 40) rather than Claude's fixed 10/18-turn squad limits,
+  because Codex counts individual shell commands.
 - Codex refuses some models on a ChatGPT sign-in; see the [Codex page](../providers/codex.md).
 - The Codex Linux sandbox was verified on a Linux host with `codex-cli 0.174.0` by the opt-in test
   (`WACHI_CODEX_LINUX_SANDBOX=1 bun test test/codex-sandbox-linux.test.ts`); GitHub runners are not

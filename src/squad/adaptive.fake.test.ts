@@ -632,3 +632,63 @@ describe("cross-provider squad specialists", () => {
     expect(result.escalation?.specialists).toBe(0);
   });
 });
+
+describe("squad call turn caps", () => {
+  test("Codex lead and specialist calls use WACHIMAN_MAX_TURNS instead of the 10/18 Claude caps", async () => {
+    const provider = new SquadProvider(
+      {
+        patrol: patrolAnswer({ hunk_ledger: unprovenLedger() }),
+        lead: leadAnswer([task()]),
+        specialist: specialistAnswer(),
+      },
+      false,
+      "codex",
+    );
+    await reviewChange(input(), options({ WACHIMAN_MAX_TURNS: "80" }), coreDeps(provider).deps);
+    expect(provider.of("lead")[0]!.maxTurns).toBe(80);
+    expect(provider.of("specialist")[0]!.maxTurns).toBe(80);
+  });
+
+  test("Codex specialist calls on a secondary provider use its WACHIMAN_MAX_TURNS, and fall back to a Codex primary with it", async () => {
+    const primary = new SquadProvider(
+      {
+        patrol: patrolAnswer({ hunk_ledger: unprovenLedger() }),
+        lead: leadAnswer([task()]),
+        specialist: specialistAnswer(),
+      },
+      false,
+      "codex",
+    );
+    const secondary = new SquadProvider(
+      {
+        patrol: () => {
+          throw new Error("the specialist provider must only receive specialist calls");
+        },
+        specialist: () => ({ isError: true, terminalReason: "error", errorText: "down", costUsd: 0.02 }),
+      },
+      false,
+      "antigravity",
+    );
+    const { deps } = coreDeps(primary);
+    deps.squadSpecialist = { provider: secondary, model: "gemini-4-neon" };
+    await reviewChange(input(), options({ WACHIMAN_MAX_TURNS: "80" }), deps);
+    expect(primary.of("lead")[0]!.maxTurns).toBe(80);
+    expect(secondary.of("specialist")[0]!.maxTurns).toBe(18);
+    expect(primary.of("specialist")[0]!.maxTurns).toBe(80);
+  });
+
+  test("non-Codex lead and specialist calls keep the squad's 10 and 18 turn limits", async () => {
+    const provider = new SquadProvider(
+      {
+        patrol: patrolAnswer({ hunk_ledger: unprovenLedger() }),
+        lead: leadAnswer([task()]),
+        specialist: specialistAnswer(),
+      },
+      false,
+      "claude-code",
+    );
+    await reviewChange(input(), options({ WACHIMAN_MAX_TURNS: "80" }), coreDeps(provider).deps);
+    expect(provider.of("lead")[0]!.maxTurns).toBe(10);
+    expect(provider.of("specialist")[0]!.maxTurns).toBe(18);
+  });
+});

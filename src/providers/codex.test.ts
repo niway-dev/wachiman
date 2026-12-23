@@ -806,18 +806,17 @@ echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`)
     const binary = stubBinary(`
 if [ "$1" = "--version" ]; then echo "codex-cli 0.174.0"; exit 0; fi
 out=$(${flagValue("--output-last-message")})
-cat >/dev/null
 role=A
 if ! mkdir "${log}/first" 2>/dev/null; then role=B; fi
 cp "$CODEX_HOME/auth.json" "${log}/lent-$role"
 touch "${log}/started-$role"
 i=0
-while [ "$(ls "${log}"/started-* 2>/dev/null | wc -l)" -lt 2 ]; do
-  if [ "$i" -ge 300 ]; then
+while [ ! -f "${log}/started-A" ] || [ ! -f "${log}/started-B" ]; do
+  if [ "$i" -ge 120 ]; then
     echo "barrier timeout waiting for both calls to start" >&2
     exit 1
   fi
-  sleep 0.02
+  sleep 0.05
   i=$((i+1))
 done
 if [ "$role" = "A" ]; then token="${tokenA}"; else token="${tokenB}"; fi
@@ -826,11 +825,11 @@ printf '%s\\n' "$token" >> "${log}/tokens"
 if [ "$role" = "B" ]; then
   i=0
   while ! grep -q '${tokenA}' "${signIn}/auth.json" 2>/dev/null; do
-    if [ "$i" -ge 300 ]; then
+    if [ "$i" -ge 120 ]; then
       echo "barrier timeout waiting for A to commit its token to auth.json" >&2
       exit 1
     fi
-    sleep 0.02
+    sleep 0.05
     i=$((i+1))
   done
   cp "${signIn}/auth.json" "${log}/b-observed-auth"
@@ -866,7 +865,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`)
     expect(provider.leaksSecret([oldToken])).toBe(true);
     expect(provider.leaksSecret([tokenA])).toBe(true);
     expect(provider.leaksSecret([tokenB])).toBe(true);
-  });
+  }, 15_000);
 
   test("the GitHub mode is unchanged: the key is passed and no local switch is added", () => {
     expect(buildChildEnv({ OPENAI_API_KEY: "k" }, { home: "/h", codexHome: "/c" }).CODEX_API_KEY).toBe("k");

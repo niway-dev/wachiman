@@ -137,7 +137,7 @@ Your code goes to OpenAI through your Codex account; stderr says
 is not a Codex model (Claude, Gemini, OpenCode-prefixed) is skipped with a warning; the Codex
 default (`gpt-6.1-sol`) stays. Explicit verifier and role models accept custom proxy ids but reject
 Claude/Gemini/OpenCode-prefixed models and `#variant` slugs. `wachiman doctor` probes sign-in with
-`codex login status` in a scratch directory using your `CODEX_HOME`; Wachiman does not read
+`codex login status` in a scratch directory using your `CODEX_HOME`; Doctor does not read
 `auth.json` itself, and what the CLI contacts is not verified. Doctor also requires the lendable
 `auth.json` to exist so it matches local preflight. Codex's own traffic with these switches off has
 not been checked with a packet capture.
