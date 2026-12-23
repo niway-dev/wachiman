@@ -28,6 +28,7 @@ import {
   buildChildEnv as opencodeChildEnv,
   signedInAuthList,
 } from "../providers/opencode";
+import { buildFreeChildEnv, isFreeModelSlug } from "../providers/opencode-free";
 import { effectiveSettings, OLD_SETTINGS_PATH, parseRepoSettings, SETTINGS_PATH } from "../repo-settings";
 import { resolveLspBinary } from "../context-graph/lsp/install";
 import { loadConfig, parseK9Providers, UsageError, type EngineConfig, type ProviderName } from "../config";
@@ -231,7 +232,7 @@ function toolRow(ctx: DoctorContext, id: "bun" | "git" | "tar", min?: number[]):
 
 type NonClaudeProvider = Exclude<ProviderName, "claude-code">;
 
-const NON_CLAUDE_PROVIDERS: readonly NonClaudeProvider[] = ["codex", "antigravity", "opencode"];
+const NON_CLAUDE_PROVIDERS: readonly NonClaudeProvider[] = ["codex", "antigravity", "opencode", "opencode-free"];
 const isNonClaudeProvider = (value: unknown): value is NonClaudeProvider =>
   typeof value === "string" && (NON_CLAUDE_PROVIDERS as readonly string[]).includes(value);
 
@@ -315,12 +316,14 @@ const PROVIDER_BINARY: Record<NonClaudeProvider, string> = {
   codex: CODEX_BINARY,
   antigravity: AGY_BINARY,
   opencode: OPENCODE_BINARY,
+  "opencode-free": OPENCODE_BINARY,
 };
 
 const LOGIN_FIX: Record<NonClaudeProvider, string> = {
   codex: "codex login",
   antigravity: "sign in with `agy`",
   opencode: "opencode auth login",
+  "opencode-free": "install the opencode CLI (opencode-free needs no login)",
 };
 
 const codexSignInDir = (ctx: DoctorContext) => codexSignInHome({ ...ctx.env, HOME: ctx.env.HOME ?? ctx.userHome });
@@ -330,6 +333,15 @@ function providerProbeEnv(ctx: DoctorContext, provider: NonClaudeProvider, scrat
     return codexChildEnv(ctx.env, { home: ctx.env.HOME ?? ctx.userHome, codexHome: codexSignInDir(ctx) }, { auth: "subscription" });
   }
   if (provider === "antigravity") return agyChildEnv(ctx.env);
+  if (provider === "opencode-free") {
+    const home = join(scratch, "home");
+    const xdgConfigHome = join(scratch, "xdg-config");
+    const xdgDataHome = join(scratch, "xdg-data");
+    const xdgStateHome = join(scratch, "xdg-state");
+    const xdgCacheHome = join(scratch, "xdg-cache");
+    for (const dir of [home, xdgConfigHome, xdgDataHome, xdgStateHome, xdgCacheHome]) mkdirSync(dir, { recursive: true });
+    return buildFreeChildEnv(ctx.env, { home, xdgConfigHome, xdgDataHome, xdgStateHome, xdgCacheHome });
+  }
   const xdgConfigHome = join(scratch, "xdg-config");
   mkdirSync(xdgConfigHome, { recursive: true });
   if (ctx.env.WACHIMAN_OPENCODE_AUTH?.trim() !== "api-key") return opencodeChildEnv(ctx.env, { xdgConfigHome });
@@ -344,7 +356,7 @@ function probeProviderCli(ctx: DoctorContext, provider: NonClaudeProvider, args:
   return ctx.spawn(PROVIDER_BINARY[provider], args, {
     cwd: scratch,
     env: providerProbeEnv(ctx, provider, scratch),
-    timeout: provider === "opencode" ? AUTH_PROBE_TIMEOUT_MS : TIMEOUT_MS,
+    timeout: provider === "opencode" || provider === "opencode-free" ? AUTH_PROBE_TIMEOUT_MS : TIMEOUT_MS,
     maxBuffer: MAX_BUFFER,
     shell: false,
     encoding: "utf8",
@@ -389,7 +401,7 @@ function probeProvider(ctx: DoctorContext, provider: NonClaudeProvider): Provide
         provider,
         status: "missing",
         evidence: `${provider}: binary not found or did not answer --version`,
-        fix: `install the ${provider} CLI`,
+        fix: `install the ${PROVIDER_BINARY[provider]} CLI`,
       };
     }
     const versionText = version.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? "version unknown";
@@ -413,6 +425,24 @@ function probeProvider(ctx: DoctorContext, provider: NonClaudeProvider): Provide
       return auth.error || auth.status !== 0
         ? { provider, status: "not-signed-in", evidence: `${provider} ${versionText}, not signed in`, fix: LOGIN_FIX.antigravity }
         : { provider, status: "ok", evidence: `${provider} ${versionText}, signed in` };
+    }
+    if (provider === "opencode-free") {
+      const models = probeProviderCli(ctx, "opencode-free", ["models", "--standalone"], scratch);
+      const hasFree =
+        !models.error &&
+        models.status === 0 &&
+        models.stdout
+          .split("\n")
+          .map((line) => line.trim())
+          .some((line) => isFreeModelSlug(line));
+      return hasFree
+        ? { provider: "opencode-free", status: "ok", evidence: `opencode ${versionText}, free catalog available (zero-login)` }
+        : {
+            provider: "opencode-free",
+            status: "not-signed-in",
+            evidence: `opencode ${versionText}, could not list free models`,
+            fix: LOGIN_FIX["opencode-free"],
+          };
     }
     return probeOpencode(ctx, scratch, versionText);
   } finally {

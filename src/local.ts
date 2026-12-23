@@ -36,6 +36,7 @@ import {
   type OwnPromptRole,
   type OwnPromptSetting,
 } from "./own-prompt";
+import { isFreeModelSlug } from "./providers/opencode-free";
 import {
   buildLocalInput,
   DEFAULT_MAX_DEPTH,
@@ -808,6 +809,8 @@ function providerKeyNote(
     stderr("note: GEMINI_API_KEY or GOOGLE_API_KEY is set and is not used: the local review runs on your signed-in `agy`.");
   } else if (provider === "opencode" && env.OPENCODE_API_KEY && opencodeAuth !== "api-key") {
     stderr("note: OPENCODE_API_KEY is set and is not used: the local review runs on your signed-in `opencode`.");
+  } else if (provider === "opencode-free" && env.OPENCODE_API_KEY) {
+    stderr("note: OPENCODE_API_KEY is set and is not used: opencode-free runs zero-login on OpenCode's free tier.");
   }
 }
 
@@ -825,6 +828,8 @@ function providerLine(
         ? "provider: opencode, on OPENCODE_API_KEY (WACHIMAN_OPENCODE_AUTH=api-key)"
         : "provider: opencode, on your signed-in `opencode`",
     );
+  } else if (provider === "opencode-free") {
+    stderr("provider: opencode-free, on OpenCode's free tier (no login required, isolated per call)");
   }
 }
 
@@ -846,6 +851,11 @@ function assertVerifierModel(provider: ProviderName, config: EngineConfig): void
   if (provider === "opencode" && !model.includes("/") && (isKnownClaudeModel(model) || /^(gpt|o[1-9])(-|$)/i.test(model))) {
     throw new UsageError(
       `--verify on OpenCode needs ${label} set to an OpenCode model, such as opencode-go/deepseek-v4.1-flash: the verifier model is ${model}.`,
+    );
+  }
+  if (provider === "opencode-free" && !isFreeModelSlug(model)) {
+    throw new UsageError(
+      `--verify on OpenCode Free needs ${label} set to an OpenCode free model, such as opencode/deepseek-v4.1-flash-free: the verifier model is ${model}.`,
     );
   }
   if (crossProvider) assertModelUsable(label, provider, model, config.opencodeAuth);
@@ -1055,9 +1065,11 @@ export function openLocalSession(p: {
         ? "your signed-in `codex` (its sign-in only, lent to a fresh Codex home for each call)"
         : kind === "antigravity"
           ? "your signed-in `agy` (its sign-in only: no API key is read from the environment)"
-          : config.opencodeAuth === "api-key"
-            ? "your OPENCODE_API_KEY (api-key mode; isolated scratch data and state directories)"
-            : "your signed-in `opencode` (its sign-in only: no API key is read from the environment)";
+          : kind === "opencode-free"
+            ? "OpenCode free tier via `opencode` (zero-login, isolated scratch home per call, no API key or subscription read)"
+            : config.opencodeAuth === "api-key"
+              ? "your OPENCODE_API_KEY (api-key mode; isolated scratch data and state directories)"
+              : "your signed-in `opencode` (its sign-in only: no API key is read from the environment)";
 
   const opencodePreflightCache: { value?: OpencodePreflightCache } = {};
   const provider = buildLocalProviderAdapter(
@@ -1193,14 +1205,19 @@ export function localProviderAllowed(
   provider: string,
   _env: Record<string, string | undefined>,
   p: { profile?: string; roleProviders?: readonly string[] },
-): "claude-code" | "codex" | "antigravity" | "opencode" {
+): "claude-code" | "codex" | "antigravity" | "opencode" | "opencode-free" {
   if (provider === "claude-code") return "claude-code";
-  if (provider !== "codex" && provider !== "antigravity" && provider !== "opencode") {
+  if (provider !== "codex" && provider !== "antigravity" && provider !== "opencode" && provider !== "opencode-free") {
     throw new UsageError(
-      `WACHIMAN_PROVIDER=${provider}: the local review runs on Claude Code, your signed-in \`claude\`, or on Codex, your signed-in \`codex\`, or on Antigravity, your signed-in \`agy\`, or on OpenCode, your signed-in \`opencode\`.`,
+      `WACHIMAN_PROVIDER=${provider}: the local review runs on Claude Code, your signed-in \`claude\`, or on Codex, your signed-in \`codex\`, or on Antigravity, your signed-in \`agy\`, or on OpenCode, your signed-in \`opencode\`, or on OpenCode Free (\`opencode-free\`).`,
     );
   }
   if (p.profile !== undefined && !p.roleProviders?.includes("claude-code")) {
+    if (provider === "opencode-free") {
+      throw new UsageError(
+        "--profile names a Claude Code account; the local review on OpenCode Free runs zero-login on `opencode` and takes no profile.",
+      );
+    }
     const [signedIn, cli] =
       provider === "codex" ? ["Codex", "codex"] : provider === "antigravity" ? ["Antigravity", "agy"] : ["OpenCode", "opencode"];
     const modeNote =

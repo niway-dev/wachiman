@@ -610,6 +610,33 @@ describe("providers row: local provider registry and role summary", () => {
     }
   });
 
+  test("opencode-free probes free models zero-login with isolated HOME/XDG homes and names the opencode CLI when missing", () => {
+    const okM = machine({ opencodeVersion: "2.6.6", opencodeModels: "opencode/deepseek-v4.1-flash-free\n" });
+    const ok = okM.report({}, { WACHIMAN_PROVIDER: "opencode-free", OPENCODE_API_KEY: "should-not-leak" });
+    expect(row(ok, "providers")).toMatchObject({
+      level: "optional",
+      status: "ok",
+      detail: { providers: "opencode-free", ok: 1, missing: 0, notSignedIn: 0 },
+    });
+    expect(row(ok, "providers").evidence).toContain("opencode 2.6.6, free catalog available (zero-login)");
+    const calls = okM.calls.filter((c) => c.binary === "opencode");
+    expect(calls.map((c) => c.args)).toEqual([["--version"], ["models", "--standalone"]]);
+    for (const call of calls) {
+      expect(call.timeout).toBe(30_000);
+      expect(call.env.OPENCODE_API_KEY).toBeUndefined();
+      expect(call.env.HOME).toBe(join(call.cwd, "home"));
+      expect(call.env.XDG_DATA_HOME).toBe(join(call.cwd, "xdg-data"));
+      expect(existsSync(call.cwd)).toBe(false);
+    }
+
+    const missingM = machine({ opencodeVersion: null });
+    const missing = missingM.report({}, { WACHIMAN_PROVIDER: "opencode-free" });
+    expect(row(missing, "providers")).toMatchObject({ status: "warn" });
+    expect(row(missing, "providers").evidence).toContain("opencode-free: binary not found");
+    expect(row(missing, "providers").fix).toContain("install the opencode CLI");
+    expect(row(missing, "providers").fix).not.toContain("install the opencode-free CLI");
+  });
+
   test("opencode api-key mode reports not signed in when models --standalone fails or lists nothing", () => {
     const m = machine({ opencodeVersion: "2.6.6", opencodeModels: "" });
     seed(m, { providers: ["opencode"] });

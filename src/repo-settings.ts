@@ -31,6 +31,7 @@ import { DEFAULT_MODELS } from "./providers";
 import { baseModel as antigravityBaseModel, PRICES as ANTIGRAVITY_PRICES } from "./providers/antigravity";
 import { PRICES as CODEX_PRICES } from "./providers/codex";
 import { baseModel as opencodeBaseModel, PRICES as OPENCODE_PRICES, type OpencodeAuth } from "./providers/opencode";
+import { isFreeModelSlug } from "./providers/opencode-free";
 import { DEFAULT_MODE, REVIEW_MODES, parseMode, retiredModeNotice, type ReviewMode } from "./lenses";
 import { DEFAULT_EFFORT, EFFORTS, type Effort } from "./providers/types";
 import { DEFAULT_OWN_PROMPT_ROLE, OWN_PROMPT_ROLES, type OwnPromptSetting } from "./own-prompt";
@@ -519,6 +520,9 @@ export const isKnownOpencodeModel = (model: string, auth: OpencodeAuth = "subscr
   return Object.hasOwn(OPENCODE_PRICES, opencodeBaseModel(lower, auth));
 };
 
+/** Whether `model` is an OpenCode free-tier model accepted by the `opencode-free` adapter. */
+export const isKnownOpencodeFreeModel = (model: string) => isFreeModelSlug(model);
+
 /** Why a file model is skipped on this provider, or undefined when it applies. Shared by runs and `wachiman doctor`. */
 export function skippedFileModel(provider: string, model: string, auth?: OpencodeAuth): string | undefined {
   if (provider === "claude-code") {
@@ -538,6 +542,11 @@ export function skippedFileModel(provider: string, model: string, auth?: Opencod
     return isKnownOpencodeModel(model, mode)
       ? undefined
       : "not an OpenCode model Wachiman knows (use opencode-go/<model> or a known OpenCode Go model)";
+  }
+  if (provider === "opencode-free") {
+    return isKnownOpencodeFreeModel(model)
+      ? undefined
+      : "not an OpenCode free model (use opencode/<model>-free, such as opencode/deepseek-v4.1-flash-free)";
   }
   return undefined;
 }
