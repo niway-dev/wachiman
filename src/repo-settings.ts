@@ -585,14 +585,11 @@ export function applyRepoSettings(
     }
   }
   let verifierFromFile = false;
+  let ignoredVerifier: { value: string; reason: string } | undefined;
   if (config.verifierModelSource === "default" && settings.verifierModel !== undefined) {
     const skipped = skippedFileModel(config.verifierProvider ?? config.provider, settings.verifierModel, config.opencodeAuth);
     if (skipped !== undefined) {
-      opts.warn(
-        `ignored verifier_model "${settings.verifierModel}" from ${SETTINGS_PATH} at ${opts.where}: ${skipped}; using ${
-          alignsDefaultVerifier ? next.model : config.verifierModel
-        }`,
-      );
+      ignoredVerifier = { value: settings.verifierModel, reason: skipped };
     } else {
       next.verifierModel = settings.verifierModel;
       next.verifierModelSource = "file";
@@ -602,7 +599,14 @@ export function applyRepoSettings(
   if (!verifierFromFile && config.verifierModelSource === "default" && alignsDefaultVerifier) {
     // On same-provider OpenCode or Codex runs, keep the default verifier aligned with the effective
     // primary model unless `verifier_model` or `WACHIMAN_VERIFIER_MODEL` named one.
-    next.verifierModel = next.model;
+    const inherited = next.model;
+    next.verifierModel =
+      config.provider === "opencode" && config.verifierEffortExplicit && inherited.includes("#") ? inherited.split("#", 1)[0]! : inherited;
+  }
+  if (ignoredVerifier !== undefined) {
+    opts.warn(
+      `ignored verifier_model "${ignoredVerifier.value}" from ${SETTINGS_PATH} at ${opts.where}: ${ignoredVerifier.reason}; using ${next.verifierModel}`,
+    );
   }
   if (config.effortSource === "default" && settings.effort === EFFORT_AUTO) {
     // Only a local run reads the diff before it calls a model; anywhere else the setting changes nothing.

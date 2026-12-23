@@ -44,9 +44,10 @@ remain non-goals.
 5. The adapter returns a `ProviderResult`: the parsed answer or text, cost, token usage, and a
    `terminalReason` of `success`, `budget`, `turns`, `timeout` or `error`.
 6. Before posting, the engine runs a two-layer credential guard (`src/secrets.ts`): `leaksSecret` plus
-   configured environment secrets (`GH_TOKEN`, `GITHUB_TOKEN`, `TYPESAFE_API_KEY`, `WACHIMAN_LEDGER_TOKEN`,
-   `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, `OPENCODE_API_KEY`) and the secrets extracted from
-   `OPENCODE_AUTH_JSON` in literal or obfuscated forms throw and post nothing; after that
+   configured environment secrets (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`,
+   `OPENCODE_API_KEY`, `GH_TOKEN`, `GITHUB_TOKEN`, `TYPESAFE_API_KEY`, `WACHIMAN_LEDGER_TOKEN`,
+   `ACTIONS_ID_TOKEN_REQUEST_TOKEN`) and the secrets extracted from `OPENCODE_AUTH_JSON` in literal
+   or obfuscated forms throw and post nothing; after that
    passes, generic credential shapes (`ghp_`/`ghs_`/`github_pat_`, `AKIA`/`ASIA`, `xox*-`, `AIza`, PEM
    private keys) are redacted to `[REDACTED]` outside HTML comments.
 7. In CI, Claude Code picks its credential by presence: `CLAUDE_CODE_OAUTH_TOKEN` when set, else
@@ -112,7 +113,7 @@ The default stays one provider on every stage.
 | `OPENCODE_AUTH_JSON` | unset | OpenCode CI (`provider: opencode`). Wins over `OPENCODE_API_KEY` when non-empty | Imports an `opencode auth export --standalone opencode` export per call into scratch storage for the subscription (`auth: "oauth-token"`) | Not retired |
 | `OPENCODE_API_KEY` | unset | OpenCode CI when `OPENCODE_AUTH_JSON` is empty, or local `WACHIMAN_OPENCODE_AUTH=api-key` | Bills OpenCode calls to a Console API key with scratch data/state homes (`auth: "api-key"`) | Not retired |
 | `WACHIMAN_VERIFIER_PROVIDER` / `WACHIMAN_SQUAD_SPECIALIST_PROVIDER` / `WACHIMAN_K9_PROVIDERS` | primary provider | Operator environment, `wachiman local` only; `config.json` `roles` below it | Route the verifier, squad specialists or named K9 units to another local provider; model slugs accept `/` and OpenCode-only `#variant`. Refused in CI; ignored with a note by `ask` and `memory seed` | Not planned |
-| `WACHIMAN_OPENCODE_AUTH` | `subscription` | Operator environment, local commands (`local`, `ask`, `memory seed`'s local form); `subscription` or `api-key` | `api-key` uses `OPENCODE_API_KEY` with isolated scratch data/state homes; unset stays on the signed-in subscription and ignores an ambient key with a note. Refused in CI, which uses `OPENCODE_AUTH_JSON`/`OPENCODE_API_KEY` | When local and CI OpenCode credential modes unify |
+| `WACHIMAN_OPENCODE_AUTH` | `subscription` | Operator environment, local commands (`local`, `ask`, `memory seed`'s local form); `subscription` or `api-key` | `api-key` uses `OPENCODE_API_KEY` with isolated scratch data/state/cache homes; unset stays on the signed-in subscription and ignores an ambient key with a note. Refused in CI, which uses `OPENCODE_AUTH_JSON`/`OPENCODE_API_KEY` | When local and CI OpenCode credential modes unify |
 
 Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
 [Codex provider](codex-provider.md#modes--flags); local Codex is in [local review on Codex](local-codex.md#modes--flags).
@@ -195,6 +196,14 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
   `.wachiman.yml`; introducing named presets (`deep-pair`, `quota-saver`) before the 15-PR
   benchmark measures defaults. *Reopen when:* benchmark results establish preset defaults or the
   owner asks for CLI setup writers.
+- **OpenCode local `api-key` mode is an explicit opt-in and never activated by an ambient key.**
+  By default local runs use the signed-in `opencode` on an OpenCode Go subscription
+  (`auth: "subscription"`). `WACHIMAN_OPENCODE_AUTH=api-key` opts a local run into
+  `OPENCODE_API_KEY` with per-call scratch `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` so
+  it can never silently bill the local OAuth `opencode.db`; an ambient key without the variable is
+  ignored with a note. *Rejected:* an `opencode-go` provider name coupling the selector to one plan;
+  auto-falling back from a subscription to an ambient key. *Reopen when:* a live smoke check with a
+  real Console key changes the api-key model-prefix or pricing assumptions.
 - **OpenCode CI credentials prefer `OPENCODE_AUTH_JSON` and never fall back, importing per call
   into scratch storage.** A non-empty `OPENCODE_AUTH_JSON` (from
   `opencode auth export --standalone opencode`) selects `auth: "oauth-token"` and wins over
@@ -243,19 +252,30 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
   changes, DeepSeek V4.1 Flash gains a `medium` variant, or a live Console smoke check confirms the
   API-key model prefixes.
 - **OpenCode hardening relies on `--standalone`, a scratch config home and strict
-  `OPENCODE_CONFIG_CONTENT`.** Each call starts in an empty scratch `cwd` with an empty scratch
-  `XDG_CONFIG_HOME`. Subscription mode keeps `HOME`/`XDG_DATA_HOME` for the OAuth `opencode.db`;
-  `oauth-token` mode imports `OPENCODE_AUTH_JSON` into a fresh `0o700` scratch `XDG_DATA_HOME` per
-  call and never forwards the export or key; `api-key` mode forwards `OPENCODE_API_KEY` and points
-  `XDG_DATA_HOME`/`XDG_STATE_HOME` at fresh per-call scratch directories, so the session can only
-  see the key and never both the key and the OAuth database. All modes keep the same read-only
-  rules: project, Claude Code and auto-update loaders disabled; the deny-all session config allows
-  only `read`/`glob`/`grep`, denies `/proc/*`, scopes `external_directory` to `${dir}/*` for the
-  head and extra readable directories plus each directory's real path for symlinks; `webfetch` is
-  refused; the environment is allowlisted (`OPENCODE_API_KEY` excluded unless `api-key` mode,
-  `OPENCODE_AUTH_JSON` always excluded, `GH_TOKEN`, `SSH_AUTH_SOCK`, proxies and `NODE_OPTIONS`
-  always excluded); `leaksSecret` checks `OPENCODE_API_KEY` and the secrets extracted from
-  `OPENCODE_AUTH_JSON` (verbatim and obfuscated) in every OpenCode mode; a timeout kills the child with
+  `OPENCODE_CONFIG_CONTENT`.** Each call starts in an empty scratch `cwd` with scratch
+  `XDG_CONFIG_HOME`/`XDG_STATE_HOME`/`XDG_CACHE_HOME`. Subscription mode seeds a per-call
+  `XDG_DATA_HOME/opencode/opencode.db` (`0o600`) with a transactional copy of schema migrations and
+  only the sign-in credential tables (never session history or `env_secret`); if seeding fails it
+  logs a one-time warning and falls back to the shared user `XDG_DATA_HOME` while config, state and
+  cache remain isolated scratch directories. `oauth-token` mode imports `OPENCODE_AUTH_JSON` into a
+  fresh `0o700` scratch `XDG_DATA_HOME` per preflight and per call and never forwards the export or
+  key; `api-key` mode forwards `OPENCODE_API_KEY` and keeps an empty scratch `XDG_DATA_HOME` too, so
+  the session can only see the key and never both the key and the OAuth database. Structured output
+  is admitted only from a completed final step whose `step_finish` reason is neither `tool-calls`
+  nor `error` (step-local text resets on `step_start`); model-generated schema diagnostics get
+  `providerError: "other"` and never feed provider error classification or transient retries, while
+  native OpenCode `provider.rate-limit`/`provider.quota`/`provider.auth` errors map directly to
+  `rate_limit`/`billing`/`auth`. `wachiman doctor`'s OpenCode check shares the adapter's
+  `needs_auth`-rejecting sign-in predicate and 30-second timeout, and supports
+  `WACHIMAN_OPENCODE_AUTH=api-key` by requiring `OPENCODE_API_KEY` and probing `models --standalone`
+  in isolated scratch XDG homes. All modes keep the same read-only rules: project, Claude Code and
+  auto-update loaders disabled; the deny-all session config allows only `read`/`glob`/`grep`, denies
+  `/proc/*`, scopes `external_directory` to `${dir}/*` for the head and extra readable directories
+  plus each directory's real path for symlinks; `webfetch` is refused; the environment is
+  allowlisted (`OPENCODE_API_KEY` excluded unless `api-key` mode, `OPENCODE_AUTH_JSON` always
+  excluded, `GH_TOKEN`, `SSH_AUTH_SOCK`, proxies and `NODE_OPTIONS` always excluded);
+  `leaksSecret` checks the exact `OPENCODE_API_KEY` value and the secrets extracted from
+  `OPENCODE_AUTH_JSON` (verbatim and obfuscated) in every mode; a timeout kills the child with
   `SIGKILL`. *Rejected:* running in the pull request's head `cwd`, forwarding both the key and the
   user's OAuth data home, or using `--agent plan` (which allows shell and web fetch). *Reopen when:*
   OpenCode adds a native read-only sandbox flag or a no-session-persistence mode.

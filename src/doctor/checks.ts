@@ -22,7 +22,12 @@ import { buildChildEnv } from "../providers/claude-code";
 import { buildChildEnv as agyChildEnv, BINARY as AGY_BINARY } from "../providers/antigravity";
 import { buildChildEnv as codexChildEnv, BINARY as CODEX_BINARY, SIGN_IN_FILE } from "../providers/codex";
 import { codexSignInHome } from "../providers";
-import { BINARY as OPENCODE_BINARY, buildChildEnv as opencodeChildEnv, signedInAuthList } from "../providers/opencode";
+import {
+  BINARY as OPENCODE_BINARY,
+  AUTH_PROBE_TIMEOUT_MS,
+  buildChildEnv as opencodeChildEnv,
+  signedInAuthList,
+} from "../providers/opencode";
 import { effectiveSettings, OLD_SETTINGS_PATH, parseRepoSettings, SETTINGS_PATH } from "../repo-settings";
 import { resolveLspBinary } from "../context-graph/lsp/install";
 import { loadConfig, parseK9Providers, UsageError, type EngineConfig, type ProviderName } from "../config";
@@ -327,18 +332,51 @@ function providerProbeEnv(ctx: DoctorContext, provider: NonClaudeProvider, scrat
   if (provider === "antigravity") return agyChildEnv(ctx.env);
   const xdgConfigHome = join(scratch, "xdg-config");
   mkdirSync(xdgConfigHome, { recursive: true });
-  return opencodeChildEnv(ctx.env, { xdgConfigHome });
+  if (ctx.env.WACHIMAN_OPENCODE_AUTH?.trim() !== "api-key") return opencodeChildEnv(ctx.env, { xdgConfigHome });
+  const xdgDataHome = join(scratch, "xdg-data");
+  const xdgStateHome = join(scratch, "xdg-state");
+  const xdgCacheHome = join(scratch, "xdg-cache");
+  for (const dir of [xdgDataHome, xdgStateHome, xdgCacheHome]) mkdirSync(dir, { recursive: true });
+  return opencodeChildEnv(ctx.env, { xdgConfigHome, includeApiKey: true, xdgDataHome, xdgStateHome, xdgCacheHome });
 }
 
 function probeProviderCli(ctx: DoctorContext, provider: NonClaudeProvider, args: string[], scratch: string) {
   return ctx.spawn(PROVIDER_BINARY[provider], args, {
     cwd: scratch,
     env: providerProbeEnv(ctx, provider, scratch),
-    timeout: TIMEOUT_MS,
+    timeout: provider === "opencode" ? AUTH_PROBE_TIMEOUT_MS : TIMEOUT_MS,
     maxBuffer: MAX_BUFFER,
     shell: false,
     encoding: "utf8",
   });
+}
+
+function probeOpencode(ctx: DoctorContext, scratch: string, versionText: string): ProviderProbeResult {
+  if (ctx.env.WACHIMAN_OPENCODE_AUTH?.trim() === "api-key") {
+    if (!(ctx.env.OPENCODE_API_KEY ?? "").trim()) {
+      return {
+        provider: "opencode",
+        status: "not-signed-in",
+        evidence: `opencode ${versionText}, OPENCODE_API_KEY is not set`,
+        fix: "set OPENCODE_API_KEY or unset WACHIMAN_OPENCODE_AUTH",
+      };
+    }
+    const models = probeProviderCli(ctx, "opencode", ["models", "--standalone"], scratch);
+    const listed = !models.error && models.status === 0 && models.stdout.trim().length > 0;
+    return listed
+      ? { provider: "opencode", status: "ok", evidence: `opencode ${versionText}, api-key` }
+      : {
+          provider: "opencode",
+          status: "not-signed-in",
+          evidence: `opencode ${versionText}, api-key could not list models`,
+          fix: "check OPENCODE_API_KEY or unset WACHIMAN_OPENCODE_AUTH",
+        };
+  }
+  const auth = probeProviderCli(ctx, "opencode", ["auth", "list", "--standalone", "--format", "json"], scratch);
+  const signedIn = !auth.error && auth.status === 0 && signedInAuthList(auth.stdout);
+  return signedIn
+    ? { provider: "opencode", status: "ok", evidence: `opencode ${versionText}, signed in` }
+    : { provider: "opencode", status: "not-signed-in", evidence: `opencode ${versionText}, not signed in`, fix: LOGIN_FIX.opencode };
 }
 
 /** Each provider probe gets its own private scratch directory for cwd and OpenCode's config home. */
@@ -376,11 +414,7 @@ function probeProvider(ctx: DoctorContext, provider: NonClaudeProvider): Provide
         ? { provider, status: "not-signed-in", evidence: `${provider} ${versionText}, not signed in`, fix: LOGIN_FIX.antigravity }
         : { provider, status: "ok", evidence: `${provider} ${versionText}, signed in` };
     }
-    const auth = probeProviderCli(ctx, provider, ["auth", "list", "--standalone", "--format", "json"], scratch);
-    const signedIn = !auth.error && auth.status === 0 && signedInAuthList(auth.stdout);
-    return signedIn
-      ? { provider, status: "ok", evidence: `${provider} ${versionText}, signed in` }
-      : { provider, status: "not-signed-in", evidence: `${provider} ${versionText}, not signed in`, fix: LOGIN_FIX.opencode };
+    return probeOpencode(ctx, scratch, versionText);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

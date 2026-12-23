@@ -5790,7 +5790,9 @@ async function verifyFindings(
       const failureStop = call.ok ? stopOf(call.value) : undefined;
       const verdicts = call.ok ? verdictsOf(call.value.structuredOutput, schema) : undefined;
       const failed =
-        !call.ok || ((failureStop?.kind === "quota" || failureStop?.kind === "error") && (verdicts === undefined || verdicts.length === 0));
+        !call.ok ||
+        ((failureStop?.kind === "quota" || failureStop?.kind === "error" || failureStop?.kind === "turns") &&
+          (verdicts === undefined || verdicts.length === 0));
       if (failed) {
         const reason = !call.ok ? call.error : (failureStop?.detail ?? call.value.terminalReason ?? "no usable verdicts");
         const remaining = budgetUsd - totalCost;

@@ -678,6 +678,18 @@ describe("the verifier through the review core", () => {
       expect(warnings.some((w) => w.includes("falling back to fake"))).toBe(true);
     });
 
+    test("a cross-provider verifier stopping on turns without verdicts falls back to the primary", async () => {
+      const provider = new FakeProvider([batch([finding({})]), () => supported()]);
+      const verifier = new FakeProvider([() => ({ isError: true, terminalReason: "turns", costUsd: 0.2 })], "Other Verifier 1", "other");
+      const { deps: d, warnings } = deps(provider, verifier);
+      const result = await reviewChange(branchInput(), options(), d);
+      expect(verifier.requests).toHaveLength(1);
+      expect(provider.requests).toHaveLength(2);
+      expect(verifyRequests(provider)).toHaveLength(1);
+      expect(warnings.some((w) => w.includes("falling back to fake"))).toBe(true);
+      expect(result.verification).toMatchObject({ status: "verified" });
+    });
+
     test("a throwing verifier is charged its budget cap and fails open without a second call", async () => {
       const provider = new FakeProvider([batch([finding({})])]);
       const verifier = new FakeProvider(

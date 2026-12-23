@@ -76,6 +76,22 @@ describe("describeCall", () => {
     expect(ocAuth).not.toContain("ANTHROPIC_API_KEY");
   });
 
+  test("api-key refusals name the provider's API and its secret", () => {
+    const refused = (provider: string | undefined, providerError: "billing" | "auth" | "rate_limit") =>
+      describeCall({ ...base, isError: true, terminalReason: "error", providerError, provider, errorText: "denied" });
+    expect(refused("opencode", "billing")).toContain("the OpenCode API refused the call: the account has no credit.");
+    expect(refused("opencode", "auth")).toContain("Check the OPENCODE_API_KEY secret.");
+    expect(refused("opencode", "rate_limit")).toStartWith("⏳ batch 1/2: the OpenCode API rate-limited the call.");
+    expect(refused("codex", "billing")).toContain("the OpenAI API refused the call: the account has no credit.");
+    expect(refused("codex", "auth")).toContain("Check the OPENAI_API_KEY secret.");
+    expect(refused("codex", "rate_limit")).toStartWith("⏳ batch 1/2: the OpenAI API rate-limited the call.");
+    for (const provider of ["claude-code", undefined]) {
+      expect(refused(provider, "billing")).toContain("the Anthropic API refused the call: the account has no credit.");
+      expect(refused(provider, "auth")).toContain("Check the ANTHROPIC_API_KEY secret.");
+      expect(refused(provider, "rate_limit")).toStartWith("⏳ batch 1/2: the Anthropic API rate-limited the call.");
+    }
+  });
+
   test("OpenCode CI refusals name the matching credential and never Claude's secrets", () => {
     const oauth = describeCall({
       ...base,
@@ -114,7 +130,7 @@ describe("describeCall", () => {
       provider: "opencode",
       errorText: "401",
     });
-    expect(apiKey).toContain("OpenCode refused");
+    expect(apiKey).toContain("the OpenCode API refused the call");
     expect(apiKey).toContain("OPENCODE_API_KEY");
     expect(apiKey).not.toContain("ANTHROPIC_API_KEY");
 

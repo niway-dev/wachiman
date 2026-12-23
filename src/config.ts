@@ -666,10 +666,12 @@ export function loadConfig(
     throw new UsageError(`WACHIMAN_VERIFY_RISK_GATE must be 1, true, 0 or false, got "${verifyRiskGateRaw}".`);
   }
   const verifyRiskGate = verifyRiskGateRaw === undefined ? true : verifyRiskGateRaw === "1" || verifyRiskGateRaw === "true";
-  const verifierEffortRaw = get("VERIFIER_EFFORT") ?? DEFAULT_VERIFIER_EFFORT;
+  const verifierEffortEnv = get("VERIFIER_EFFORT");
+  const verifierEffortRaw = verifierEffortEnv ?? DEFAULT_VERIFIER_EFFORT;
   if (!(EFFORTS as readonly string[]).includes(verifierEffortRaw)) {
     throw new UsageError(`WACHIMAN_VERIFIER_EFFORT must be one of ${EFFORTS.join(", ")}, got "${verifierEffortRaw}".`);
   }
+  const verifierEffortExplicit = verifierEffortEnv !== undefined;
   const verifierModelFromEnv = get("VERIFIER_MODEL")?.trim() || undefined;
   // The slug check is for the new cross-provider role routing; an existing same-provider verifier model keeps its old shape rules.
   if (options.local && verifierProvider !== undefined && verifierModelFromEnv !== undefined) {
@@ -677,11 +679,14 @@ export function loadConfig(
   }
   const verifierInheritsModel =
     verifierProvider === undefined && (effectiveVerifierProvider === "opencode" || effectiveVerifierProvider === "codex");
+  const inheritedVerifierModel = verifierInheritsModel
+    ? (modelFromEnv ?? DEFAULT_VERIFIER_MODELS[effectiveVerifierProvider])
+    : (DEFAULT_VERIFIER_MODELS as Partial<Record<string, string>>)[effectiveVerifierProvider];
   const verifierModel =
     verifierModelFromEnv ??
-    (verifierInheritsModel
-      ? (modelFromEnv ?? DEFAULT_VERIFIER_MODELS[effectiveVerifierProvider])
-      : (DEFAULT_VERIFIER_MODELS as Partial<Record<string, string>>)[effectiveVerifierProvider]);
+    (verifierInheritsModel && verifierEffortExplicit && inheritedVerifierModel?.includes("#")
+      ? inheritedVerifierModel.split("#", 1)[0]!
+      : inheritedVerifierModel);
   const verifyAsked = verifyRaw === "1" || verifyRaw === "true";
   const verify = verifyRaw === undefined ? verifierModel !== undefined : verifyAsked;
   if (verifyRaw === undefined && verifierModel === undefined) {
@@ -827,7 +832,7 @@ export function loadConfig(
     verifyMinSeverity: verifyMinSeverity as VerifyMinSeverity,
     verifyRiskGate,
     verifierEffort: verifierEffortRaw as Effort,
-    ...(get("VERIFIER_EFFORT") !== undefined ? { verifierEffortExplicit: true as const } : {}),
+    ...(verifierEffortExplicit ? { verifierEffortExplicit: true as const } : {}),
     confidence: confidenceRaw === "1" || confidenceRaw === "true",
     priorityTrial: get("PRIORITY_TRIAL") === "1",
     memoryProposals: memoryProposalsRaw === undefined || memoryProposalsRaw === "1" || memoryProposalsRaw === "true",

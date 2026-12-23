@@ -1087,6 +1087,31 @@ describe("effort: auto in .wachiman.yml", () => {
       verifierModel: "opencode-go/deepseek-v4.1-flash-fast",
       verifierModelSource: "default",
     });
+    warnings.length = 0;
+    const skippedVerifier = applyRepoSettings(
+      base,
+      { model: "opencode-go/deepseek-v4.1-flash-fast", verifierModel: "claude-sonnet-5-5" },
+      { ...opts(), local: true },
+    );
+    expect(skippedVerifier).toMatchObject({
+      model: "opencode-go/deepseek-v4.1-flash-fast",
+      modelSource: "file",
+      verifierModel: "opencode-go/deepseek-v4.1-flash-fast",
+      verifierModelSource: "default",
+    });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('ignored verifier_model "claude-sonnet-5-5"');
+    expect(warnings[0]).toContain("using opencode-go/deepseek-v4.1-flash-fast");
+    warnings.length = 0;
+    const fastVariant = applyRepoSettings(
+      { ...base, verifierEffortExplicit: true },
+      { model: "opencode-go/deepseek-v4.1-flash-fast#high" },
+      { ...opts(), local: true },
+    );
+    expect(fastVariant).toMatchObject({
+      model: "opencode-go/deepseek-v4.1-flash-fast#high",
+      verifierModel: "opencode-go/deepseek-v4.1-flash-fast",
+    });
     const crossVerifier = loadConfig({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFIER_PROVIDER: "claude-code" }, () => {}, {
       local: true,
     });
