@@ -235,6 +235,57 @@ describe("OpencodeFreeProvider preflight and run", () => {
     expect(res.isError).toBe(true);
     expect(res.terminalReason).toBe("turns");
     expect(res.errorText).toContain("2-turn limit");
+    expect(res.errorText).toContain("requested schema");
+  });
+
+  test("omits schema wording from turn-limit error text when no outputSchema was requested", async () => {
+    const head = tmp("wachiman-of-turns-noschema-");
+    const bin = fakeBinary(`
+      cat >/dev/null
+      echo '{"type":"step_start"}'
+      echo '{"type":"step_finish","part":{"reason":"tool-calls","tokens":{"input":100,"output":20}}}'
+      echo '{"type":"step_start"}'
+      echo '{"type":"step_finish","part":{"reason":"tool-calls","tokens":{"input":100,"output":20}}}'
+    `);
+    const provider = new OpencodeFreeProvider({ model: DEFAULT_OPENCODE_FREE_MODEL, effort: "low", binary: bin });
+    const res = await provider.run({
+      cwd: head,
+      addDirs: [],
+      allowedTools: ["read", "glob", "grep"],
+      maxBudgetUsd: 1,
+      maxTurns: 2,
+      promptViaStdin: true,
+      prompt: "explain this change",
+    });
+    expect(res.isError).toBe(true);
+    expect(res.terminalReason).toBe("turns");
+    expect(res.errorText).toContain("before finishing its answer");
+    expect(res.errorText).not.toContain("schema");
+    expect(res.providerError).toBeUndefined();
+  });
+
+  test("keeps schema-only failures as providerError other even when model prose mentions rate limits", async () => {
+    const head = tmp("wachiman-of-schema-prose-");
+    const bin = fakeBinary(`
+      cat >/dev/null
+      echo '{"type":"step_start"}'
+      echo '{"type":"text","part":{"text":"I could not finish: rate limit handling in this diff is unclear."}}'
+      echo '{"type":"step_finish","part":{"reason":"stop","tokens":{"input":100,"output":20}}}'
+    `);
+    const provider = new OpencodeFreeProvider({ model: DEFAULT_OPENCODE_FREE_MODEL, effort: "low", binary: bin });
+    const res = await provider.run({
+      cwd: head,
+      addDirs: [],
+      allowedTools: ["read", "glob", "grep"],
+      maxBudgetUsd: 1,
+      outputSchema: { type: "object", required: ["ok"], properties: { ok: { type: "boolean" } } },
+      promptViaStdin: true,
+      prompt: "review",
+    });
+    expect(res.isError).toBe(true);
+    expect(res.terminalReason).toBe("error");
+    expect(res.providerError).toBe("other");
+    expect(res.errorText).toContain("rate limit handling");
   });
 
   test("classifies live provider.free-limit error as rate_limit and surfaces retryAfterMs", async () => {

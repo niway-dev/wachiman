@@ -325,6 +325,7 @@ export class OpencodeFreeProvider implements ProviderAdapter {
           : undefined;
       const structuredOutput = resolved?.value;
       const schemaDiagnostic = resolved?.diagnostic;
+      const schemaFailure = Boolean(succeeded && request.outputSchema && structuredOutput === undefined);
       const hitMaxTurns =
         !timedOut &&
         run.status === 0 &&
@@ -333,27 +334,41 @@ export class OpencodeFreeProvider implements ProviderAdapter {
         events.stepFinishes >= request.maxTurns &&
         (request.outputSchema ? structuredOutput === undefined : events.lastStepFinishReason === "tool-calls");
       const isError = !succeeded || hitMaxTurns || (request.outputSchema !== undefined && structuredOutput === undefined);
-      const errorText =
-        isError && !timedOut
-          ? [
-              ...events.errors,
-              events.stepFinishes === 0 && events.errors.length === 0 && (run.status === 0 || !run.stderr?.trim())
-                ? "opencode ended without a step_finish event"
-                : undefined,
-              hitMaxTurns
-                ? `opencode-free reached the ${request.maxTurns}-turn limit before returning valid JSON matching the requested schema`
-                : succeeded && request.outputSchema && structuredOutput === undefined
-                  ? schemaDiagnostic
-                    ? `opencode did not return valid JSON matching the requested schema (${schemaDiagnostic})`
-                    : "opencode did not return valid JSON matching the requested schema"
-                  : undefined,
-              run.stderr?.trim(),
-            ]
-              .filter((s): s is string => Boolean(s))
-              .join("\n")
-              .slice(-2000) || undefined
+      const terminalReason = timedOut ? "timeout" : hitMaxTurns ? "turns" : isError ? "error" : "success";
+      const errorSource = isError && !timedOut && !hitMaxTurns;
+      const cliErrorText = errorSource
+        ? [
+            ...events.errors,
+            events.stepFinishes === 0 && events.errors.length === 0 && (run.status === 0 || !run.stderr?.trim())
+              ? "opencode ended without a step_finish event"
+              : undefined,
+            run.stderr?.trim(),
+            !succeeded && events.errors.length === 0 && !run.stderr?.trim()
+              ? run.signal
+                ? `opencode killed by ${run.signal}`
+                : `opencode exited with status ${run.status}`
+              : undefined,
+          ]
+            .filter((s): s is string => Boolean(s))
+            .join("\n")
+            .slice(-2000) || undefined
+        : undefined;
+      const turnLimitText = hitMaxTurns
+        ? request.outputSchema
+          ? `opencode-free reached the ${request.maxTurns}-turn limit before returning valid JSON matching the requested schema`
+          : `opencode-free reached the ${request.maxTurns}-turn limit before finishing its answer`
+        : undefined;
+      const schemaErrorText =
+        errorSource && schemaFailure
+          ? `opencode did not return valid JSON matching the requested schema${schemaDiagnostic ? ` (${schemaDiagnostic})` : ""}`
           : undefined;
-      const providerError = errorText ? classifyProviderError(errorText) : undefined;
+      const errorText =
+        [cliErrorText, turnLimitText, schemaErrorText]
+          .filter((s): s is string => Boolean(s))
+          .join("\n")
+          .slice(-2000) || undefined;
+      // Classify only CLI-side errors; never run classifyProviderError over model output quoted in schemaDiagnostic.
+      const providerError = !hitMaxTurns && errorText ? (schemaFailure ? "other" : classifyProviderError(cliErrorText ?? "")) : undefined;
       return {
         structuredOutput,
         text: events.text,
@@ -363,11 +378,11 @@ export class OpencodeFreeProvider implements ProviderAdapter {
         usage: events.usage,
         turns: events.stepFinishes > 0 ? events.stepFinishes : Math.max(1, events.toolUses),
         durationMs,
-        terminalReason: timedOut ? "timeout" : hitMaxTurns ? "turns" : isError ? "error" : "success",
+        terminalReason,
         isError,
         ...(errorText ? { errorText } : {}),
         ...(providerError ? { providerError } : {}),
-        raw: { status: run.status, timedOut, events, stderr: run.stderr?.slice(-2000) },
+        raw: { status: run.status, timedOut, events, stderr: run.stderr?.slice(-2000), schemaFailure },
       };
     } finally {
       rmSync(paths.root, { recursive: true, force: true });
