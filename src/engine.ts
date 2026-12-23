@@ -68,6 +68,8 @@ import {
 import { EXEC_ALLOWED_BASH_PATTERNS } from "./exec/sandbox";
 import { buildDirectTaskPlan } from "./squad/direct";
 import { assessEscalation, unprovenClaimsOf, type Escalation } from "./squad/gate";
+import { preloadBlock } from "./preload";
+import { joinRecords, keepCurrent, unverifiedBy } from "./verify-overlap";
 import { runLeadSquad, type LeadSquadResult } from "./squad/run";
 import {
   ESTIMATE_NOTE,
@@ -4403,6 +4405,12 @@ export interface ReviewOptions {
    * no call, prompt or result field differs from before it.
    */
   lead?: { maxTasks: number };
+  /** `WACHIMAN_PRELOAD_CHARS`: the Patrol v2 batch prompt carries its changed files up to this many characters. Absent: only the diff. */
+  preloadChars?: number;
+  /** `WACHIMAN_RACE`: how many copies of each call run at once. Absent: one. */
+  race?: number;
+  /** `WACHIMAN_ANSWER_AFTER_TURNS`: the turns a call may read before it is asked for its answer. Absent: no such stop. */
+  answerAfterTurns?: number;
 }
 
 /** Today's settings as the core's options. */
@@ -4412,6 +4420,9 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     batchBudgetUsd: config.batchBudgetUsd,
     batchLines: config.batchLines,
     batchChars: config.batchChars,
+    ...(config.preloadChars > 0 ? { preloadChars: config.preloadChars } : {}),
+    ...(config.race > 1 ? { race: config.race } : {}),
+    ...(config.answerAfterTurns > 0 ? { answerAfterTurns: config.answerAfterTurns } : {}),
     exclude: config.exclude,
     maxTurns: config.maxTurns,
     callTimeoutS: config.callTimeoutS,
@@ -4663,6 +4674,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       ? { staticSystemPrompt: true as const }
       : {}),
     ...(options.expPrompt ? { expPrompt: options.expPrompt } : {}),
+    ...(options.preloadChars ? { preloadChars: options.preloadChars } : {}),
     ...(options.allowWebFetch ? { allowWebFetch: true as const } : {}),
   };
 
@@ -5025,6 +5037,32 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   let squadTurns = 0;
   let escalation: ResultEscalation | undefined;
   let squadTasks: SquadTaskTrace[] = [];
+  // Patrol's findings as the verifier reads them: the confidence rule first, so a rewritten question and another question
+  // on its line collapse. On a tie of severity, the engine's notice keeps its wording over the patrol call's: it ranks as
+  // high confidence, which no model's confidence displaces.
+  const ruledAndDeduped = (findings: Finding[]) => {
+    const ruled = enforceConfidenceRule(findings);
+    return { ...ruled, findings: dedupeFindings([...adrNotices(kept, input.adrDirs), ...ruled.findings]) };
+  };
+  // Started when the squad starts, never before: a review without a squad makes one verifier call, as always.
+  let early: { findings: Finding[]; result: ReturnType<typeof verifyFindings> } | undefined;
+  const verifyBesideSquad = () => {
+    const { verify } = options;
+    if (!verify) return;
+    const { findings } = ruledAndDeduped(merged.findings);
+    // The squad may spend all of the batch room, so this call has the verifier's own reserve.
+    const result = verifyFindings(
+      core,
+      { ...options, verify },
+      context,
+      findings,
+      kept,
+      Math.max(totalBudget - matchReserve - batchTotal, 0),
+    );
+    // Awaited after the squad; until then a rejection is not an unhandled one.
+    result.catch(() => {});
+    early = { findings, result };
+  };
   if (options.lead && parts.length > 0 && !refused) {
     const beforeSquad = costs.length;
     let step: Awaited<ReturnType<typeof adaptiveSquadStep>> | undefined;
@@ -5040,11 +5078,14 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
         ledgerBatches,
         input.pathRules,
         batchTotal - spent,
+        verifyBesideSquad,
       );
     } catch (e) {
       // Account for any model call `adaptiveSquadStep` already recorded before throwing, so `spentUsd`
       // matches the `calls` array sent to the spend ledger.
       for (const c of costs.slice(beforeSquad)) {
+        // The early verifier's cost is counted with its result.
+        if (c.operation === "verify") continue;
         spent += c.costUsd;
         usage = addUsage(usage, c.usage);
       }
@@ -5064,31 +5105,47 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     }
   }
   if (parts.length > 0) {
-    const ruled = enforceConfidenceRule(merged.findings);
+    const ruled = ruledAndDeduped(merged.findings);
     if (ruled.rewritten > 0)
       core.log(`Confidence rule: ${ruled.rewritten} finding(s) with low confidence at severity fix or above posted as questions.`);
-    // On a tie of severity, the engine's notice keeps its wording over the patrol call's: it ranks as high confidence, which no model's confidence displaces.
-    // The rule runs before this pass so that a rewritten question and another question on its line collapse.
-    merged.findings = dedupeFindings([...adrNotices(kept, input.adrDirs), ...ruled.findings]);
+    merged.findings = ruled.findings;
   }
   // After dedupe, so a finding two batches repeated is verified once; before the anchors. With the
   // verifier off, every finding is still annotated: unverified, origin unknown.
   let verification: ResultVerificationV2 | undefined;
   let checked: VerifiedFinding[];
   if (options.verify && parts.length > 0) {
-    const verified = await verifyFindings(
-      core,
-      options,
-      context,
-      merged.findings,
-      kept,
-      Math.max(totalBudget - spent - matchReserve, 0),
-      refused?.text,
-    );
-    spent += verified.record.costUsd;
-    usage = addUsage(usage, verified.usage);
-    checked = verified.findings;
-    verification = verified.record;
+    const verifying = { ...options, verify: options.verify };
+    const verify = (findings: Finding[], checkedBefore = 0) =>
+      verifyFindings(
+        core,
+        verifying,
+        context,
+        findings,
+        kept,
+        Math.max(totalBudget - spent - matchReserve, 0),
+        refused?.text,
+        checkedBefore,
+      );
+    const started = early as { findings: Finding[]; result: ReturnType<typeof verifyFindings> } | undefined;
+    const first = started ? await started.result : await verify(merged.findings);
+    spent += first.record.costUsd;
+    usage = addUsage(usage, first.usage);
+    checked = first.findings;
+    verification = first.record;
+    if (started) {
+      const current = keepCurrent(started.findings, first, merged.findings);
+      checked = current.findings;
+      verification = current.record;
+      const added = unverifiedBy(started.findings, merged.findings);
+      if (added.length > 0) {
+        const late = await verify(added, first.record.entries.length);
+        spent += late.record.costUsd;
+        usage = addUsage(usage, late.usage);
+        checked = dedupeFindings([...checked, ...late.findings]);
+        verification = joinRecords(verification, late.record);
+      }
+    }
   } else checked = annotateUnverified(merged.findings);
   // The lockfile check's findings are the engine's own, worded the same every time: the verifier never
   // sees them, so it cannot refute a comparison that needs no judgement. Memory cannot mute one: they are
@@ -5485,6 +5542,8 @@ async function adaptiveSquadStep(
   ledger: readonly LedgerBatch[],
   pathRules: PathRule[] | undefined,
   room: number,
+  /** Called once, when the tier asks for a squad and before its first call. */
+  onStart?: () => void,
 ): Promise<{ escalation: ResultEscalation; squad?: LeadSquadResult }> {
   const unproven = unprovenClaimsOf(ledger);
   const gate = assessEscalation({
@@ -5502,6 +5561,7 @@ async function adaptiveSquadStep(
   }
   const maxTasks = Math.max(1, Math.min(gate.maxTasks, lead.maxTasks));
   core.log(`adaptive squad: tier=${gate.tier} (${gate.reason}), up to ${maxTasks} specialist(s), signals=[${gate.signals.join("; ")}]`);
+  onStart?.();
   const dir = mkdtempSync(join(tmpdir(), "wachiman-squad-"));
   try {
     writeFileSync(join(dir, "pr.json"), JSON.stringify({ title: ctx.meta.title, body: ctx.meta.body, author: ctx.meta.author }, null, 2));
@@ -5688,6 +5748,8 @@ async function verifyFindings(
   files: ReviewFile[],
   budgetUsd: number,
   refused?: string,
+  /** Candidates an earlier call of this review already numbered. */
+  checkedBefore = 0,
 ): Promise<{ findings: VerifiedFinding[]; record: ResultVerificationV2; usage: TokenUsage }> {
   const verifier = deps.verifier ?? deps.provider;
   const crossProvider = verifier.name !== deps.provider.name;
@@ -5699,7 +5761,7 @@ async function verifyFindings(
   const candidates = selectCandidates(findings, options.verify.minSeverity, {
     riskGate: options.verify.riskGate,
     changedPaths: new Set(files.map((f) => f.filename)),
-  });
+  }).map((c, i) => ({ ...c, id: `c${checkedBefore + i + 1}` }));
   if (candidates.length === 0) {
     return {
       findings: annotateUnverified(findings),
@@ -7221,6 +7283,8 @@ export interface ReviewContext {
   expPrompt?: ExpPromptVersion;
   /** `--allow-web-fetch`: the patrol and K9 calls get WebFetch and the prompt's fetch cap. Absent: read-only, the prompts are unchanged. */
   allowWebFetch?: true;
+  /** `WACHIMAN_PRELOAD_CHARS`: the batch prompt carries the head text of its changed files up to this many characters. Absent: none. */
+  preloadChars?: number;
 }
 
 /**
@@ -7616,12 +7680,14 @@ export function buildBatchPrompt(
       ledger,
       manifestHints,
     });
+    const preload = ctx.preloadChars ? preloadBlock(ctx.headDir, files, ctx.preloadChars) : "";
     return [
       `You are reviewing ${ctx.describe}, checked out at its head commit ${ctx.headSha}.\nThe repository's rules are in the "Repository instructions" section below; the ADRs in ${adrDirsText(ctx.adrDirs)} hold its decisions.`,
       `Every file the review covers, for orientation (${ctx.dropped} more, lockfiles, build output and generated, were left out on purpose):\n${ctx.everyFile}`,
       `${withAdrDirs(RULES_V2, ctx.adrDirs)}${instructions}`,
       ...(graph ? [CONTEXT_GRAPH_PARAGRAPH_V2, graph.trimEnd()] : []),
       body,
+      ...(preload ? [preload] : []),
       `${UNTRUSTED_DIFF_NOTICE_V2}\n\n<diff>\n${defuseDiffTags(annotateDiff(files))}\n</diff>`,
     ].join("\n\n");
   }
@@ -7931,7 +7997,18 @@ function callGaps(files: ReviewFile[], result: { output: ReviewOutput | undefine
 }
 
 /** The settings a provider call reads. `EngineConfig` and the core's options both carry them. */
-export type CallLimits = Pick<EngineConfig, "maxTurns" | "callTimeoutS" | "model" | "trigger"> & { distributed?: DistributedContext };
+export type CallLimits = Pick<EngineConfig, "maxTurns" | "callTimeoutS" | "model" | "trigger"> &
+  Partial<Pick<EngineConfig, "race" | "answerAfterTurns">> & {
+    distributed?: DistributedContext;
+    /** Whether a structured answer is complete, for an adapter that stops or races calls. */
+    accept?: ProviderRequest["accept"];
+  };
+
+/** Whether a patrol answer has a ledger entry for as many hunks as the batch has; `checkHunkLedger` judges them later. */
+function coversHunks(answer: unknown, hunks: number): boolean {
+  const ledger = (answer as { hunk_ledger?: unknown } | undefined)?.hunk_ledger;
+  return Array.isArray(ledger) && ledger.length >= hunks;
+}
 
 /** One provider call over one batch, with the batch's diff inside the prompt. */
 async function reviewBatch(
@@ -8150,7 +8227,8 @@ async function reviewBatch(
       () =>
         runProvider(
           deps,
-          limits,
+          // An answer with an empty ledger leaves every file unaccounted for, and the batch would run again.
+          ledgerOn ? { ...limits, accept: (answer) => coversHunks(answer, expectedHunks.length) } : limits,
           ctx.headDir,
           { operation: ctx.since ? "re-review" : "review", label, ...ctx.costTags },
           patrolPrompt,
@@ -8527,6 +8605,11 @@ export async function runProvider(
           });
     if (problem) deps.warn(problem);
   }
+  const early = {
+    ...(limits.race && limits.race > 1 ? { copies: limits.race } : {}),
+    ...(limits.answerAfterTurns ? { answerAfterTurns: limits.answerAfterTurns } : {}),
+    ...(limits.accept ? { accept: limits.accept } : {}),
+  };
   const request: ProviderRequest =
     typeof prompt === "string"
       ? {
@@ -8537,6 +8620,7 @@ export async function runProvider(
           maxBudgetUsd: budgetUsd,
           maxTurns: limits.maxTurns,
           timeoutMs: limits.callTimeoutS * 1000,
+          ...early,
           outputSchema: schema,
           promptViaStdin: true,
           ...(execTools ? { execTools } : {}),
@@ -8551,6 +8635,7 @@ export async function runProvider(
           maxBudgetUsd: budgetUsd,
           maxTurns: limits.maxTurns,
           timeoutMs: limits.callTimeoutS * 1000,
+          ...early,
           outputSchema: schema,
           promptViaStdin: true,
           ...(execTools ? { execTools } : {}),

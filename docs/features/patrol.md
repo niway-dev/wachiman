@@ -34,6 +34,8 @@ lead and specialists on a risky change. The user reference is in
    inputs, cleanup and rollback, concurrency and races, identity and totals, redaction and encoding;
    `src/hunk-ledger-prompt.ts`).
    Two defects may not be merged into one finding.
+   With `WACHIMAN_PRELOAD_CHARS` above 0 (the default on OpenCode), the batch prompt also carries the
+   numbered head text of the changed files that fit (`preloadBlock`, `src/preload.ts`).
 4. A hunk left uncovered, with the files that own it, joins the batch's single retry: one retry budget for
    missing files and missing hunks.
 5. A `safe` claim needs a `path:line` head citation the engine checks and a one-sentence reason naming the
@@ -79,6 +81,11 @@ lead and specialists on a risky change. The user reference is in
   `detective` documented; deleting the K9 code (small, the base of the measurements: the next experiment
   would start from nothing). *Reopen when:* a second measurement needs the K9 hook as a supported setting;
   document it then, with its own decision. History: [record](../research/2026-12-12-k9-units-record.md#history-of-the-mode-setting).
+- **The prompt carries the changed files, on OpenCode only.** The first thing patrol reads is always the
+  files the diff changes, and each read is a turn the review waits for. Files the change adds are left
+  out (their diff is their text), and so is a file above 40,000 characters. *Rejected:* turning it on for
+  every provider before it is measured there, since it makes each prompt larger; carrying the neighbours too,
+  which the context graph already names. *Reopen when:* it is measured on another provider.
 - **Fix the primary call with a checked hunk ledger, and only three mechanisms.** The omissions happen in
   the single batch call, so the ledger, several claims per hunk, and checked `safe` citations change that
   call instead of adding calls beside it. *Rejected:* mutation proof (no attributed gain, certified two real

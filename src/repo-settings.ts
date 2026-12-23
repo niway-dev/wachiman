@@ -19,6 +19,7 @@ import {
   AUTO_EFFORT_PROVIDERS,
   AUTO_PROVISIONAL_EFFORT,
   EFFORT_AUTO,
+  defaultEffortOf,
   parseRanker,
   RANKER_SETTINGS,
   UsageError,
@@ -32,7 +33,7 @@ import { baseModel as antigravityBaseModel, PRICES as ANTIGRAVITY_PRICES } from 
 import { PRICES as CODEX_PRICES } from "./providers/codex";
 import { baseModel as opencodeBaseModel, PRICES as OPENCODE_PRICES, type OpencodeAuth } from "./providers/opencode";
 import { DEFAULT_MODE, REVIEW_MODES, parseMode, retiredModeNotice, type ReviewMode } from "./lenses";
-import { DEFAULT_EFFORT, EFFORTS, type Effort } from "./providers/types";
+import { EFFORTS, type Effort } from "./providers/types";
 import { DEFAULT_OWN_PROMPT_ROLE, OWN_PROMPT_ROLES, type OwnPromptSetting } from "./own-prompt";
 
 /** The file's place: the repository root, in every mode. */
@@ -739,6 +740,6 @@ export function effectiveSettings(
           ? { value: settings.effort, source: "file" }
           : AUTO_EFFORT_PROVIDERS.includes(provider)
             ? { value: EFFORT_AUTO, source: "default" }
-            : { value: DEFAULT_EFFORT, source: "default" },
+            : { value: defaultEffortOf(provider), source: "default" },
   };
 }

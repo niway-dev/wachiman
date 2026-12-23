@@ -125,7 +125,7 @@
     "TS2345": {
       "src/ask.ts": 1,
       "src/engine.fake.test.ts": 1,
-      "src/engine.ts": 5,
+      "src/engine.ts": 4,
       "src/pr-state-wait.test.ts": 27,
       "src/review-format/view.test.ts": 2
     },

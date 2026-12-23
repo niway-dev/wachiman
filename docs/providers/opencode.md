@@ -2,8 +2,8 @@
 
 `WACHIMAN_PROVIDER=opencode`. Implemented in `src/providers/opencode.ts`. It runs the OpenCode CLI
 (`opencode`) once per batch, so a model on your OpenCode Go subscription (or an OpenCode Console API
-key) reads the change. Default model: `opencode-go/deepseek-v4.1-flash`; default verifier:
-`opencode-go/deepseek-v4.1-flash`. Decision record: [providers](../features/providers.md).
+key) reads the change. Default model: `opencode-go/deepseek-v4.1-flash-fast`; default verifier:
+`opencode-go/deepseek-v4.1-flash-fast`. Decision record: [providers](../features/providers.md).
 
 > **`wachiman local`, `wachiman ask` and the reusable workflow.** By default the adapter runs on
 > your signed-in `opencode` (an OpenCode Go subscription, `auth: "subscription"`). An explicit local
@@ -134,6 +134,25 @@ opencode run --standalone --archived --format json --agent wachiman-reviewer -m 
   (`agents.wachiman-reviewer.steps`). Turns are the finished `step_finish` events, else the tool
   uses (at least 1).
 
+### What makes a call fast
+
+Most of the time of a review on this model was one long call that kept reading and thinking. Four
+things shorten it, and each has a switch:
+
+| What | Default | Switch | What happens |
+| --- | --- | --- | --- |
+| Race | 2 copies | `WACHIMAN_RACE=1` turns it off | Each model call runs twice at the same time. The first good answer wins and the other process is killed. How long the model thinks about one prompt varies by about three times, so the first of two is usually a short one |
+| Answer deadline | 10 turns | `WACHIMAN_ANSWER_AFTER_TURNS=0` turns it off | A call that is still reading after 10 turns is continued in its own session (`opencode run --session <id>`, 2 turns, no new reading) and asked for its answer. What it read is kept. An answer given on the last turn that leaves hunks uncovered is asked for again the same way |
+| Preload | 60,000 characters | `WACHIMAN_PRELOAD_CHARS=0` turns it off | The batch prompt carries the text of the changed files, so the model does not spend turns reading them |
+| Correction | always on | none | An answer that is JSON of the wrong shape gets one short call that corrects it, instead of a second full call. A number written as a string (`"42"`, `"42-50"`) is read as a number with no call |
+
+- A race needs both copies to fail before the call counts as failed.
+- **A race costs about twice as much, and the reported cost is a lower bound:** a stopped copy
+  reports the turns it finished, not the one it was stopped in. The provider may still bill that turn.
+- On a subscription, a race uses the usage limit about twice as fast.
+- The session config disables OpenCode's `title` agent. OpenCode otherwise names every new session
+  with one extra call to the provider's small model (GPT-6 Luna on OpenCode Go), once per copy.
+
 ## Why it is hardened differently
 
 Like Antigravity, `opencode` reads through its own file tools; the session config denies everything
@@ -190,10 +209,10 @@ passed without a suffix.
 `medium` clamps to `low` on `deepseek-v4.1-flash` (and `deepseek-v4.1-flash-fast`), because that
 model accepts no `medium` variant. `low` clamps to `high` on `deepseek-v4-pro`.
 
-The effort defaults to `auto` in `wachiman local` (just like Antigravity): small and medium diffs
-run at `low` (since `medium` clamps to `low` on `deepseek-v4.1-flash`), while large (>250
-production lines) or sensitive-boundary diffs escalate to `high`, and the verifier stays one step
-lower (`medium` -> `low`). When `WACHIMAN_VERIFIER_MODEL` is unset, it defaults to the selected
+The effort defaults to `low`, locally and in CI, for every change; `WACHIMAN_EFFORT` or `effort` in
+`.wachiman.yml` changes it. `auto` is still accepted in `wachiman local`: small and medium diffs then
+run at `low`, and large (>250 production lines) or sensitive-boundary diffs at `high`, which takes
+about twice as long. When `WACHIMAN_VERIFIER_MODEL` is unset, it defaults to the selected
 `WACHIMAN_MODEL` (for example `deepseek-v4.1-flash-fast` uses a `flash-fast` verifier). On a
 same-provider OpenCode run the default verifier follows the accepted `.wachiman.yml` `model` (for
 example a `*-fast` model); a skipped incompatible `verifier_model` still lets the verifier inherit

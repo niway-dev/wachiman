@@ -1423,7 +1423,7 @@ JSON
         `#!/bin/sh
 if [ "$1" = "--version" ]; then echo "2.6.6"; exit 0; fi
 if [ "$1" = "auth" ]; then printf '%s\\n' '[{"id":"opencode-go","connections":[{"type":"oauth"}]}]'; exit 0; fi
-if [ "$1" = "models" ]; then printf '%s\\n' 'opencode-go/deepseek-v4.1-flash' 'opencode-go/deepseek-v4-pro' 'opencode-go/claude-haiku-5-5'; exit 0; fi
+if [ "$1" = "models" ]; then printf '%s\\n' 'opencode-go/deepseek-v4.1-flash-fast' 'opencode-go/deepseek-v4-pro' 'opencode-go/claude-haiku-5-5'; exit 0; fi
 echo "$*" >> "${log}.calls"
 env | sort > "${log}.env"
 cat > "${log}.stdin"
@@ -1473,7 +1473,7 @@ esac
         expect(call).toContain("--archived");
         expect(call).toContain("--format json");
         expect(call).toContain("--agent wachiman-reviewer");
-        expect(call).toContain("-m opencode-go/deepseek-v4.1-flash#low");
+        expect(call).toContain("-m opencode-go/deepseek-v4.1-flash-fast#low");
       }
       const env = read("env") ?? "";
       expect(env).not.toContain("OPENCODE_API_KEY");
@@ -1504,8 +1504,8 @@ esac
       expect(out.code).toBe(0);
       expect(out.stderr).toContain("verify: on (opencode-go/claude-haiku-5-5");
       const calls = (read("calls") ?? "").split("\n").filter(Boolean);
-      expect(calls.some((c) => c.includes("-m opencode-go/deepseek-v4.1-flash#low"))).toBe(true);
-      expect(calls.some((c) => c.includes("-m opencode-go/claude-haiku-5-5#low"))).toBe(true);
+      expect(calls.some((c) => c.includes("-m opencode-go/deepseek-v4.1-flash-fast#low"))).toBe(true);
+      expect(calls.some((c) => c.includes("-m opencode-go/claude-haiku-5-5#medium"))).toBe(true);
     }, 60_000);
 
     test("an opencode that is not signed in stops the run before any review call", () => {
@@ -2921,7 +2921,7 @@ describe("opencode local wiring", () => {
         },
       },
     });
-    expect(seen).toEqual([{ name: "opencode", auth: "api-key", model: "opencode-go/deepseek-v4.1-flash", effort: "medium" }]);
+    expect(seen).toEqual([{ name: "opencode", auth: "api-key", model: "opencode-go/deepseek-v4.1-flash-fast", effort: "low" }]);
     expect(session.provider.name).toBe("opencode");
     expect(session.profileNote).toContain("OPENCODE_API_KEY");
     expect(stderr).toContain("provider: opencode, on OPENCODE_API_KEY (WACHIMAN_OPENCODE_AUTH=api-key)");
@@ -2971,7 +2971,7 @@ describe("opencode local wiring", () => {
         },
       },
     });
-    expect(seen).toEqual([{ name: "opencode", auth: "subscription", model: "opencode-go/deepseek-v4.1-flash", effort: "medium" }]);
+    expect(seen).toEqual([{ name: "opencode", auth: "subscription", model: "opencode-go/deepseek-v4.1-flash-fast", effort: "low" }]);
     expect(fake.state.preflights).toBe(1);
     expect(session.provider.name).toBe("opencode");
     expect(session.verifier).toBeUndefined();
@@ -3002,8 +3002,8 @@ describe("opencode local wiring", () => {
       },
     });
     expect(seen).toEqual([
-      { model: "opencode-go/deepseek-v4.1-flash", effort: "medium" },
-      { model: "opencode-go/deepseek-v4.1-flash", effort: "medium" },
+      { model: "opencode-go/deepseek-v4.1-flash-fast", effort: "low" },
+      { model: "opencode-go/deepseek-v4.1-flash-fast", effort: "medium" },
     ]);
     expect(main.state.preflights).toBe(1);
     expect(verifier.state.preflights).toBe(1);
@@ -3049,7 +3049,7 @@ describe("opencode local wiring", () => {
         },
       },
     });
-    expect(seen).toEqual(["opencode-go/deepseek-v4.1-flash", "opencode-go/claude-haiku-5-5"]);
+    expect(seen).toEqual(["opencode-go/deepseek-v4.1-flash-fast", "opencode-go/claude-haiku-5-5"]);
     expect(session.verifier?.name).toBe("opencode");
   });
 
@@ -3155,7 +3155,7 @@ describe("cross-provider local roles (AC1-AC5)", () => {
       },
     });
     expect(seen).toEqual([
-      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash", effort: "medium", auth: "subscription" },
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash-fast", effort: "low", auth: "subscription" },
       { name: "claude-code", model: "claude-sonnet-5-5", effort: "medium", auth: "subscription" },
     ]);
     expect(spawns).toBe(2);
@@ -3212,7 +3212,7 @@ describe("cross-provider local roles (AC1-AC5)", () => {
     });
     expect(session.verifier?.name).toBe("opencode");
     expect(session.config.verifierProvider).toBeUndefined();
-    expect(session.config.verifierModel).toBe("opencode-go/deepseek-v4.1-flash");
+    expect(session.config.verifierModel).toBe("opencode-go/deepseek-v4.1-flash-fast");
     expect(session.squadSpecialist).toBeUndefined();
     expect(session.k9Providers?.size).toBe(0);
     expect(stderr).toContain("warning: verifier on codex is unavailable (codex is not signed in); running the verifier on opencode.");
@@ -3287,8 +3287,8 @@ describe("cross-provider local roles (AC1-AC5)", () => {
       },
     });
     expect(seen).toEqual([
-      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash" },
-      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash" },
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash-fast" },
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash-fast" },
     ]);
     expect(session.verifier?.name).toBe("opencode");
   });
@@ -3444,7 +3444,7 @@ describe("cross-provider local roles (AC1-AC5)", () => {
       },
     });
     expect(seen).toEqual([
-      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash" },
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash-fast" },
       { name: "claude-code", model: "claude-fable-5-1" },
       { name: "claude-code", model: "claude-fable-5-2" },
       { name: "claude-code", model: "claude-fable-5-3" },
@@ -3471,7 +3471,7 @@ describe("cross-provider local roles (AC1-AC5)", () => {
       },
     });
     expect(session.verifier?.name).toBe("opencode");
-    expect(seen).toEqual(["opencode-go/deepseek-v4.1-flash", "openrouter/foo"]);
+    expect(seen).toEqual(["opencode-go/deepseek-v4.1-flash-fast", "openrouter/foo"]);
   });
 
   test("a squad specialist is not opened when K9 lenses skip the squad without the experiment flag", () => {
@@ -3598,7 +3598,7 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
       },
     });
     expect(seen).toEqual([
-      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash", effort: "medium" },
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash-fast", effort: "low" },
       { name: "codex", model: "gpt-6.1-sol", effort: "low" },
     ]);
     expect(session.verifier?.name).toBe("codex");
@@ -3801,7 +3801,7 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
       },
     });
     expect(built).toEqual([
-      { name: "opencode", effort: "medium" },
+      { name: "opencode", effort: "low" },
       { name: "codex", effort: "low" },
     ]);
     expect(session.k9Providers?.get("outside")?.effortExplicit).toBe(true);
@@ -3851,7 +3851,7 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
     );
     expect(code).toBe(0);
     expect(built).toEqual([
-      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash", effort: "medium" },
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash-fast", effort: "medium" },
       { name: "codex", model: "gpt-6.1-sol", effort: "medium" },
     ]);
     expect(stderr.join("\n")).toMatch(/warning: opencode stopped at its usage limit .*fallback codex/);
@@ -3881,7 +3881,7 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
     );
     expect(code).toBe(0);
     expect(built).toEqual([
-      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash", effort: "high" },
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash-fast", effort: "high" },
       { name: "codex", model: "gpt-6.1-sol", effort: "low" },
     ]);
     expect(stderr.filter((line) => line.startsWith("warning: ") && line.includes("fallback codex"))).toHaveLength(1);
@@ -4091,7 +4091,7 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
     expect(code).toBe(0);
     const fallback = built.filter((entry) => entry.name === "opencode");
     expect(fallback.length).toBeGreaterThan(0);
-    expect(fallback.every((entry) => entry.model === "opencode-go/deepseek-v4.1-flash")).toBe(true);
+    expect(fallback.every((entry) => entry.model === "opencode-go/deepseek-v4.1-flash-fast")).toBe(true);
   });
 
   test("a fallback rerun that exits non-zero without a report prints the buffered primary partial review", async () => {
@@ -4272,7 +4272,7 @@ JSON
     expect(readFileSync(`${log}.data`, "utf8")).not.toBe(userData);
     expect(readFileSync(`${log}.state`, "utf8")).not.toBe(userState);
     expect(readFileSync(`${log}.data`, "utf8")).not.toBe(readFileSync(`${log}.state`, "utf8"));
-    expect(readFileSync(`${log}.args`, "utf8")).toContain("-m opencode-go/deepseek-v4.1-flash#low");
+    expect(readFileSync(`${log}.args`, "utf8")).toContain("-m opencode-go/deepseek-v4.1-flash-fast#low");
     expect(readFileSync(`${log}.stdin`, "utf8")).toContain("src/a.ts");
     expect(s.calls()).toEqual([]);
     expect(existsSync(s.canary)).toBe(false);

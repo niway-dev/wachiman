@@ -20,6 +20,15 @@ describe("spawnCapture", () => {
     expect(Date.now() - started).toBeLessThan(2_500);
   });
 
+  test("kills a call when its signal aborts, before or during it, and reports ABORTED", async () => {
+    const stop = new AbortController();
+    const running = spawnCapture("sh", ["-c", "exec sleep 30"], { ...opts, timeoutMs: 20_000, signal: stop.signal });
+    stop.abort();
+    expect((await running).error?.code).toBe("ABORTED");
+    const late = await spawnCapture("sh", ["-c", "exec sleep 30"], { ...opts, timeoutMs: 20_000, signal: stop.signal });
+    expect(late.error?.code).toBe("ABORTED");
+  });
+
   test("stops a call whose output passes the cap and reports ENOBUFS", async () => {
     const r = await spawnCapture("sh", ["-c", "yes | head -c 100000; sleep 5"], { ...opts, maxBuffer: 1_000 });
     expect(r.error?.code).toBe("ENOBUFS");

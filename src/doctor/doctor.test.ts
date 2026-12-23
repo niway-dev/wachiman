@@ -746,7 +746,7 @@ describe("providers row: local provider registry and role summary", () => {
         roles: expect.stringContaining("fallback=opencode (config.json)"),
       },
     });
-    expect(r.evidence).toContain("verifier=opencode:opencode-go/deepseek-v4.1-flash (env)");
+    expect(r.evidence).toContain("verifier=opencode:opencode-go/deepseek-v4.1-flash-fast (env)");
     expect(r.evidence).toContain("squadSpecialist=opencode:opencode-go/deepseek-v4.1-flash (config.json)");
     expect(r.evidence).toContain("fallback=opencode (config.json)");
     const json = JSON.parse(renderJson(report));
