@@ -42,6 +42,8 @@ interface Plan {
   /** What it costs; by default the cap it was given, which is the worst case for a budget. */
   costUsd?: (request: ProviderRequest) => number;
   rejected?: boolean;
+  /** The call fails at once with an error no rule classifies, before the model does anything. */
+  dead?: boolean;
   /** The call stops on its budget with no review. */
   budget?: boolean;
   /** The call is killed at the time limit with no review. */
@@ -93,6 +95,8 @@ class TimedProvider implements ProviderAdapter {
         errorText: plan.errorText ?? "API Error: 400 Your credit balance is too low to access the Anthropic API.",
         providerError: "billing",
       };
+    if (plan.dead)
+      return { ...base, costUsd: 0, turns: 0, isError: true, terminalReason: "error", errorText: "spawn failed", providerError: "other" };
     if (plan.budget) return { ...base, isError: true, terminalReason: "budget" };
     if (plan.timeout) return { ...base, isError: true, terminalReason: "timeout" };
     const secondPass = prompt.includes("second pass");
@@ -194,6 +198,22 @@ describe("batches run side by side", () => {
     expect(body).toContain("| Batch 5 of 6 |");
     expect(body.match(/not run: provider rejected the call/g)?.length).toBe(2);
     expect(r.logs.filter((l) => /^batch [56]\/6: started/.test(l))).toHaveLength(0);
+  });
+
+  test("four dead calls in a row stop the run instead of failing and retrying every batch", async () => {
+    const provider = new TimedProvider(() => ({ delayMs: 5, dead: true }));
+    const r = run(20, provider, { WACHIMAN_BUDGET_USD: "100" });
+    await expect(r.done).rejects.toThrow("Provider error (other): spawn failed");
+    // The four in flight fail; at most the retries already granted follow. Without the limit: 40 calls.
+    expect(provider.requests.length).toBeLessThanOrEqual(8);
+  });
+
+  test("scattered dead calls between good ones do not stop the run", async () => {
+    const provider = new TimedProvider((file) => ({ delayMs: 5, dead: file === fileName(2) || file === fileName(5) }));
+    const r = run(8, provider);
+    await r.done;
+    // Every batch ran, and the two that failed were retried once.
+    expect(provider.requests).toHaveLength(10);
   });
 
   test("when two batches are refused, the report names the first batch's refusal, not the first to finish", async () => {

@@ -8,6 +8,7 @@ import {
   collectEvidence,
   defaultEvidenceIo,
   emptyEvidence,
+  definedSymbols,
   extractCalledSymbols,
   fitEvidence,
   planEvidence,
@@ -407,5 +408,24 @@ describe("collectEvidence against a real repository", () => {
     expect(warnings).toHaveLength(1);
     expect(doc.symbols).toEqual([]);
     expect(doc.status).toBe("truncated");
+  });
+});
+
+describe("lines built to stall the patterns", () => {
+  for (const [name, line] of [
+    ["a run of spaces", `${" ".repeat(200_000)}!`],
+    ["a modifier and a run of spaces", `static${" ".repeat(200_000)}!`],
+    ["one 200,000-character word", "a".repeat(200_000)],
+  ] as const) {
+    test(`${name} is read in linear time`, () => {
+      const started = performance.now();
+      extractCalledSymbols([line]);
+      // Linear work takes a few milliseconds; the quadratic patterns took over 20 s.
+      expect(performance.now() - started).toBeLessThan(1000);
+    });
+  }
+
+  test("an indented method is still a definition", () => {
+    expect([...definedSymbols(["      async loadAll(path) {"])]).toContain("loadAll");
   });
 });
