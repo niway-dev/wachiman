@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync as mkdtempRaw,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -43,6 +44,7 @@ import {
   readEvents,
   reportSeedDiagnostics,
   resolveOpencodeAuth,
+  coerceNumericStrings,
   schemaPrompt,
   seedIsolatedOpencodeDb,
   signedInAuthList,
@@ -413,6 +415,10 @@ describe("the session config", () => {
       steps: 12,
       permissions,
     });
+  });
+
+  test("disables the title agent, so a session costs no extra call to the provider's small model", () => {
+    expect(config.agents.title).toEqual({ disabled: true });
   });
 
   test("expandReadDirs keeps each path, adds its real path when symlinked, and ignores missing paths", () => {
@@ -944,6 +950,166 @@ describe("OpencodeProvider with a stub binary", () => {
     expect(result.terminalReason).toBe("error");
     expect(result.errorText).toContain("did not return valid JSON matching the requested schema");
     expect(result.costKnown).toBe(true);
+  });
+
+  describe("an answer with the wrong shape is corrected in one short call", () => {
+    const schema = {
+      type: "object",
+      required: ["tasks"],
+      additionalProperties: false,
+      properties: { tasks: { type: "array", items: { type: "object", properties: { line: { type: "integer" } } } } },
+    };
+    /** Answers `first` to the first call and `second` to the next; keeps every prompt and argument list. */
+    const twice = (first: string, second: string) => {
+      const log = mkdtempSync(join(tmpdir(), "opencode-repair-"));
+      const binary = stubBinary(
+        [
+          `n=$(ls "${log}" | grep -c stdin)`,
+          `cat >"${log}/stdin$n"`,
+          `if [ "$n" = 0 ]; then`,
+          emit(...SUCCESS_STREAM(first)),
+          "else",
+          emit(...SUCCESS_STREAM(second)),
+          "fi",
+        ].join("\n"),
+      );
+      const calls = () => readdirSync(log).length;
+      const prompt = (n: number) => readFileSync(join(log, `stdin${n}`), "utf8");
+      return { calls, prompt, provider: new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary }) };
+    };
+
+    test("the correction gets the answer and the reason, and the result carries both calls' cost", async () => {
+      const one = await twice('{"tasks":[]}', "").provider.run({ ...request, outputSchema: schema });
+      const run = twice('{"escalate":false}', '{"tasks":[]}');
+      const result = await run.provider.run({ ...request, outputSchema: schema });
+      expect(result.isError).toBe(false);
+      expect(result.structuredOutput).toEqual({ tasks: [] });
+      expect(run.calls()).toBe(2);
+      expect(run.prompt(1)).toContain('missing required key "tasks"');
+      expect(run.prompt(1)).toContain('{"escalate":false}');
+      expect(result.turns).toBe(2);
+      expect(result.costUsd).toBeCloseTo(2 * one.costUsd, 12);
+      expect(result.usage?.output).toBe(2 * one.usage!.output);
+    });
+
+    test("a correction that fails too returns the first failure, and is not tried again", async () => {
+      const run = twice('{"escalate":false}', '{"tasks":"none"}');
+      const result = await run.provider.run({ ...request, outputSchema: schema });
+      expect(result.isError).toBe(true);
+      expect(result.errorText).toContain('missing required key "tasks"');
+      expect(result.turns).toBe(2);
+      expect(run.calls()).toBe(2);
+    });
+
+    test("prose holds nothing to correct, so no second call is made", async () => {
+      const run = twice("just prose", '{"tasks":[]}');
+      expect((await run.provider.run({ ...request, outputSchema: schema })).isError).toBe(true);
+      expect(run.calls()).toBe(1);
+    });
+
+    test("a line written as a string, or as a range, is read as a number without a second call", async () => {
+      const run = twice('{"tasks":[{"line":"42"},{"line":"42-50"},{"line":7}]}', "");
+      const result = await run.provider.run({ ...request, outputSchema: schema });
+      expect(result.structuredOutput).toEqual({ tasks: [{ line: 42 }, { line: 42 }, { line: 7 }] });
+      expect(run.calls()).toBe(1);
+    });
+  });
+
+  describe("the race and the answer deadline", () => {
+    const schema = { type: "object", required: ["findings"], properties: { findings: { type: "array" } } };
+    const toolStep = [stepStartLine, stepFinishLine("tool-calls")];
+    const sessionLine = JSON.stringify({ type: "step_start", sessionID: "ses_abc123", part: { type: "step" } });
+    /** A stub whose n-th process (from 0) runs `bodies[n]`; keeps the arguments, the prompt and the config of each. */
+    const processes = (...bodies: string[]) => {
+      const log = mkdtempSync(join(tmpdir(), "opencode-race-"));
+      const binary = stubBinary(
+        [
+          "n=0",
+          // `mkdir` is atomic, so two copies started together never take the same number.
+          `until mkdir "${log}/$n" 2>/dev/null; do n=$((n+1)); done`,
+          `cat >"${log}/$n/stdin"`,
+          `printf '%s' "$*" >"${log}/$n/args"`,
+          `printf '%s' "$OPENCODE_CONFIG_CONTENT" >"${log}/$n/config"`,
+          ...bodies.flatMap((body, i) => [`if [ "$n" = ${i} ]; then`, body, "fi"]),
+        ].join("\n"),
+      );
+      return {
+        provider: new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "low", binary, transientRetries: 0 }),
+        count: () => readdirSync(log).length,
+        read: (n: number, file: "stdin" | "args" | "config") => readFileSync(join(log, String(n), file), "utf8"),
+      };
+    };
+    const answer = (value: unknown) => emit(...SUCCESS_STREAM(JSON.stringify(value)));
+
+    test("the first good answer wins, and the slow copy is stopped", async () => {
+      const stub = processes("exec sleep 30", answer({ findings: ["fast"] }));
+      const started = Date.now();
+      const result = await stub.provider.run({ ...request, outputSchema: schema, copies: 2 });
+      expect(result.structuredOutput).toEqual({ findings: ["fast"] });
+      expect(stub.count()).toBe(2);
+      expect(Date.now() - started).toBeLessThan(10_000);
+    });
+
+    test("a copy that fails, or that the caller does not accept, does not end the race", async () => {
+      const slow = `sleep 1\n${answer({ findings: ["whole"] })}`;
+      const failed = processes(emit(...SUCCESS_STREAM("just prose")), slow);
+      expect((await failed.provider.run({ ...request, outputSchema: schema, copies: 2 })).structuredOutput).toEqual({
+        findings: ["whole"],
+      });
+      const accept = (value: unknown) => (value as { findings: unknown[] }).findings.length > 0;
+      const empty = processes(answer({ findings: [] }), slow);
+      const result = await empty.provider.run({ ...request, outputSchema: schema, copies: 2, accept });
+      expect(result.structuredOutput).toEqual({ findings: ["whole"] });
+      // Both copies finished, so both are paid.
+      expect(result.usage?.input).toBe(2 * 1000);
+    });
+
+    test("an answer no copy improved on is still returned, and a copy that throws loses to one that answers", async () => {
+      const rejected = processes(answer({ findings: [] }), answer({ findings: [] }));
+      const result = await rejected.provider.run({ ...request, outputSchema: schema, copies: 2, accept: () => false });
+      expect(result).toMatchObject({ isError: false, structuredOutput: { findings: [] } });
+      const silent = "exit 0";
+      const one = processes(silent, `sleep 1\n${answer({ findings: ["kept"] })}`);
+      expect((await one.provider.run({ ...request, outputSchema: schema, copies: 2 })).structuredOutput).toEqual({ findings: ["kept"] });
+      await expect(processes(silent, silent).provider.run({ ...request, outputSchema: schema, copies: 2 })).rejects.toThrow("no output");
+    });
+
+    test("a call that reaches the deadline is continued in its own session and asked for the answer", async () => {
+      const stub = processes(emit(sessionLine, ...toolStep, ...toolStep), answer({ findings: ["read so far"] }));
+      const result = await stub.provider.run({ ...request, outputSchema: schema, maxTurns: 40, answerAfterTurns: 2 });
+      expect(result).toMatchObject({ isError: false, turns: 3, structuredOutput: { findings: ["read so far"] } });
+      expect(stub.count()).toBe(2);
+      expect(stub.read(0, "args")).not.toContain("--session");
+      expect(stub.read(0, "config")).toContain("You have 2 turns in total");
+      expect(stub.read(1, "args")).toContain("--session ses_abc123");
+      expect(stub.read(1, "stdin")).toContain("The reading time is over");
+      expect(stub.read(1, "stdin")).not.toContain("the prompt");
+    });
+
+    test("an answer on the last turn is asked again only when the caller does not accept it", async () => {
+      const last = emit(sessionLine, ...toolStep, ...SUCCESS_STREAM('{"findings":[]}'));
+      const accept = (value: unknown) => (value as { findings: unknown[] }).findings.length > 0;
+      const shell = processes(last, answer({ findings: ["whole"] }));
+      const call = { ...request, outputSchema: schema, answerAfterTurns: 2 };
+      expect((await shell.provider.run({ ...call, accept })).structuredOutput).toEqual({ findings: ["whole"] });
+      const fine = processes(last);
+      expect((await fine.provider.run(call)).structuredOutput).toEqual({ findings: [] });
+      expect(fine.count()).toBe(1);
+    });
+
+    test("without a session to continue, a call cut by the deadline stays a turn-limited call", async () => {
+      const stub = processes(emit(...toolStep, ...toolStep));
+      const result = await stub.provider.run({ ...request, outputSchema: schema, answerAfterTurns: 2 });
+      expect(result).toMatchObject({ isError: true, terminalReason: "turns" });
+      expect(stub.count()).toBe(1);
+    });
+  });
+
+  test("only a number written as a string is coerced, and only where the schema wants a number", () => {
+    const schema = { type: "object", properties: { n: { type: "integer" }, r: { type: "number" }, s: { type: "string" } } };
+    expect(coerceNumericStrings({ n: "3", r: "1.5", s: "3", other: "3" }, schema)).toEqual({ n: 3, r: 1.5, s: "3", other: "3" });
+    expect(coerceNumericStrings({ n: "about 3", r: "", s: "x" }, schema)).toEqual({ n: "about 3", r: "", s: "x" });
+    expect(coerceNumericStrings(["1"], undefined)).toEqual(["1"]);
   });
 
   test("structured output is validated against outputSchema, not just parsed", async () => {
@@ -1991,7 +2157,7 @@ ${emit(...SUCCESS_STREAM('{"findings":[]}'))}`);
 describe("registry and getProvider", () => {
   test("the provider is registered with its OpenCode Go default model", () => {
     expect(PROVIDER_NAMES).toContain("opencode");
-    expect(DEFAULT_MODELS.opencode).toBe("opencode-go/deepseek-v4.1-flash");
+    expect(DEFAULT_MODELS.opencode).toBe("opencode-go/deepseek-v4.1-flash-fast");
   });
 
   test("builds the adapter for a local (subscription) run, which is always the signed-in opencode", () => {

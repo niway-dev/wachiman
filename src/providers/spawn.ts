@@ -16,7 +16,7 @@ export interface SpawnOutcome {
   status: number | null;
   signal: NodeJS.Signals | null;
   /**
-   * `ETIMEDOUT` after the time limit killed it; `ENOBUFS` past `maxBuffer`; the code an
+   * `ETIMEDOUT` after the time limit killed it; `ENOBUFS` past `maxBuffer`; `ABORTED` after `signal`; the code an
    * `onStdoutChunk` caller cancelled with (`ECANCELLED` by default); otherwise whatever `spawn` reported.
    */
   error?: NodeJS.ErrnoException;
@@ -37,6 +37,8 @@ export function spawnCapture(
      * path as the time limit and makes the outcome carry `error.code` (default `ECANCELLED`).
      */
     onStdoutChunk?: (chunk: string, cancel: (code?: string) => void) => void;
+    /** Kills the process when it aborts; the outcome then carries the error code `ABORTED`. */
+    signal?: AbortSignal;
   },
 ): Promise<SpawnOutcome> {
   return new Promise((resolve) => {
@@ -61,10 +63,14 @@ export function spawnCapture(
     };
     const cancel = (code?: string) => fail(code ?? "ECANCELLED");
     const timer = setTimeout(() => fail("ETIMEDOUT"), opts.timeoutMs);
+    const onAbort = () => fail("ABORTED");
+    if (opts.signal?.aborted) onAbort();
+    else opts.signal?.addEventListener("abort", onAbort, { once: true });
     const finish = (status: number | null, signal: NodeJS.Signals | null) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      opts.signal?.removeEventListener("abort", onAbort);
       // A grandchild that inherited the pipes may still hold them open: stop reading.
       child.stdout.destroy();
       child.stderr.destroy();

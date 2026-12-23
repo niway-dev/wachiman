@@ -30,6 +30,9 @@ describe("loadConfig", () => {
       answerBudgetUsd: 1,
       batchLines: 1000,
       batchChars: 140000,
+      preloadChars: 0,
+      race: 1,
+      answerAfterTurns: 0,
       dryRun: false,
       fullReview: false,
       model: "claude-sonnet-5-5",
@@ -814,7 +817,7 @@ describe("cross-provider role settings (local only)", () => {
       WACHIMAN_MODEL: "gpt-6.1-sol-custom",
       WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "opencode",
     });
-    expect(cross.config.squadSpecialist?.model).toBe("opencode-go/deepseek-v4.1-flash");
+    expect(cross.config.squadSpecialist?.model).toBe("opencode-go/deepseek-v4.1-flash-fast");
     const inheritedVariant = local({
       WACHIMAN_PROVIDER: "opencode",
       WACHIMAN_MODEL: "opencode-go/deepseek-v4.1-flash#high",
@@ -878,7 +881,7 @@ describe("effort: auto", () => {
     expect(warnings).toEqual([]);
   });
 
-  test("the Antigravity, OpenCode and Codex providers default to auto in a local run, and Claude Code keeps high", () => {
+  test("the Antigravity and Codex providers default to auto in a local run, and Claude Code keeps high", () => {
     expect(local({ WACHIMAN_PROVIDER: "antigravity" }).config).toMatchObject({
       effortAuto: true,
       model: "gemini-4-neon",
@@ -915,7 +918,7 @@ describe("effort: auto", () => {
 
   test("the verifier model default follows the provider", () => {
     expect(local({ WACHIMAN_PROVIDER: "antigravity" }).config.verifierModel).toBe("gemini-4-neon");
-    expect(local({ WACHIMAN_PROVIDER: "opencode" }).config.verifierModel).toBe("opencode-go/deepseek-v4.1-flash");
+    expect(local({ WACHIMAN_PROVIDER: "opencode" }).config.verifierModel).toBe("opencode-go/deepseek-v4.1-flash-fast");
     expect(local({ WACHIMAN_PROVIDER: "codex" }).config.verifierModel).toBe("gpt-6.1-sol");
     expect(local({}).config.verifierModel).toBe("claude-sonnet-5-5");
   });
@@ -930,24 +933,45 @@ describe("the opencode provider defaults", () => {
   test("WACHIMAN_PROVIDER=opencode selects the OpenCode Go default model and verifier model", () => {
     expect(local({ WACHIMAN_PROVIDER: "opencode" }).config).toMatchObject({
       provider: "opencode",
-      model: "opencode-go/deepseek-v4.1-flash",
+      model: "opencode-go/deepseek-v4.1-flash-fast",
       modelSource: "default",
-      verifierModel: "opencode-go/deepseek-v4.1-flash",
+      verifierModel: "opencode-go/deepseek-v4.1-flash-fast",
       verifierModelSource: "default",
       verify: true,
     });
   });
 
-  test("the effort defaults to auto locally, high in CI, and default call timeout is 1800s", () => {
+  test("the effort defaults to low locally and in CI, and default call timeout is 1800s", () => {
     const { config, warnings } = local({ WACHIMAN_PROVIDER: "opencode" });
-    expect(config).toMatchObject({ effort: "medium", effortSource: "default", effortAuto: true, callTimeoutS: 1800 });
+    expect(config).toMatchObject({ effort: "low", effortSource: "default", callTimeoutS: 1800 });
+    expect(config.effortAuto).toBeUndefined();
     expect(warnings).toEqual([]);
     const ci = load({ WACHIMAN_PROVIDER: "opencode" });
-    expect(ci.config).toMatchObject({ effort: "high", effortSource: "default", callTimeoutS: 1800 });
+    expect(ci.config).toMatchObject({ effort: "low", effortSource: "default", callTimeoutS: 1800 });
     expect(ci.config.effortAuto).toBeUndefined();
     const explicit = local({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_EFFORT: "high" });
     expect(explicit.config).toMatchObject({ effort: "high", effortSource: "env" });
     expect(explicit.config.effortAuto).toBeUndefined();
+  });
+
+  test("the race, the answer deadline and the preload are on for opencode only, and each can be turned off", () => {
+    expect(local({ WACHIMAN_PROVIDER: "opencode" }).config).toMatchObject({ race: 2, answerAfterTurns: 10, preloadChars: 60_000 });
+    expect(local({ WACHIMAN_PROVIDER: "claude-code" }).config).toMatchObject({ race: 1, answerAfterTurns: 0, preloadChars: 0 });
+    expect(
+      local({
+        WACHIMAN_PROVIDER: "opencode",
+        WACHIMAN_RACE: "1",
+        WACHIMAN_ANSWER_AFTER_TURNS: "0",
+        WACHIMAN_PRELOAD_CHARS: "0",
+      }).config,
+    ).toMatchObject({ race: 1, answerAfterTurns: 0, preloadChars: 0 });
+    for (const [key, bad] of [
+      ["WACHIMAN_RACE", "0"],
+      ["WACHIMAN_ANSWER_AFTER_TURNS", "-1"],
+      ["WACHIMAN_PRELOAD_CHARS", "many"],
+    ] as const) {
+      expect(() => local({ WACHIMAN_PROVIDER: "opencode", [key]: bad })).toThrow(UsageError);
+    }
   });
 
   test("callTimeoutForProvider scopes the 1800s default to opencode roles unless WACHIMAN_CALL_TIMEOUT_S is explicit", () => {
@@ -975,7 +999,7 @@ describe("the opencode provider defaults", () => {
 
   test("explicit WACHIMAN_MODEL and WACHIMAN_VERIFIER_MODEL win, and CI loads the same defaults", () => {
     const { config } = load({ WACHIMAN_PROVIDER: "opencode" });
-    expect(config).toMatchObject({ model: "opencode-go/deepseek-v4.1-flash", verifierModel: "opencode-go/deepseek-v4.1-flash" });
+    expect(config).toMatchObject({ model: "opencode-go/deepseek-v4.1-flash-fast", verifierModel: "opencode-go/deepseek-v4.1-flash-fast" });
     expect(
       local({
         WACHIMAN_PROVIDER: "opencode",

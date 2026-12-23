@@ -1039,9 +1039,9 @@ describe("effort: auto in .wachiman.yml", () => {
       warnings.length = 0;
       const config = applyRepoSettings(base, { model: bad, verifierModel: bad }, { ...opts(), local: true });
       expect(config).toMatchObject({
-        model: "opencode-go/deepseek-v4.1-flash",
+        model: "opencode-go/deepseek-v4.1-flash-fast",
         modelSource: "default",
-        verifierModel: "opencode-go/deepseek-v4.1-flash",
+        verifierModel: "opencode-go/deepseek-v4.1-flash-fast",
         verifierModelSource: "default",
       });
       expect(warnings).toHaveLength(2);
@@ -1078,7 +1078,7 @@ describe("effort: auto in .wachiman.yml", () => {
     warnings.length = 0;
     const apiKey = loadConfig({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_OPENCODE_AUTH: "api-key" }, () => {}, { local: true });
     const skipped = applyRepoSettings(apiKey, { model: "deepseek-v4.1-flash" }, { ...opts(), local: true });
-    expect(skipped).toMatchObject({ model: "opencode-go/deepseek-v4.1-flash", modelSource: "default" });
+    expect(skipped).toMatchObject({ model: "opencode-go/deepseek-v4.1-flash-fast", modelSource: "default" });
     expect(warnings[0]).toContain("full OpenCode model id");
     const fast = applyRepoSettings(base, { model: "opencode-go/deepseek-v4.1-flash-fast" }, { ...opts(), local: true });
     expect(fast).toMatchObject({
@@ -1185,18 +1185,18 @@ describe("effort: auto in .wachiman.yml", () => {
 
   test("doctor's view of the OpenCode defaults and skipped models", () => {
     expect(effectiveSettings({ WACHIMAN_PROVIDER: "opencode" }, undefined)).toEqual({
-      model: { value: "opencode-go/deepseek-v4.1-flash", source: "default" },
-      effort: { value: "auto", source: "default" },
+      model: { value: "opencode-go/deepseek-v4.1-flash-fast", source: "default" },
+      effort: { value: "low", source: "default" },
     });
     expect(effectiveSettings({ WACHIMAN_PROVIDER: "opencode" }, { model: "claude-sonnet-5-5" }).model).toMatchObject({
-      value: "opencode-go/deepseek-v4.1-flash",
+      value: "opencode-go/deepseek-v4.1-flash-fast",
       source: "default",
       skipped: expect.stringContaining("not an OpenCode model"),
     });
     expect(
       effectiveSettings({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_OPENCODE_AUTH: "api-key" }, { model: "deepseek-v4.1-flash" }).model,
     ).toMatchObject({
-      value: "opencode-go/deepseek-v4.1-flash",
+      value: "opencode-go/deepseek-v4.1-flash-fast",
       source: "default",
       skipped: expect.stringContaining("full OpenCode model id"),
     });

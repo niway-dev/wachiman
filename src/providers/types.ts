@@ -54,6 +54,21 @@ export interface ProviderRequestBase {
    */
   maxTurns?: number;
   /**
+   * After this many turns the adapter stops the reading and asks the same session for its answer, so a call that wanders
+   * still returns what it learned. Only the OpenCode adapter supports it; the others ignore it. Omit it for no such stop.
+   */
+  answerAfterTurns?: number;
+  /**
+   * How many copies of this call run at once; the first good answer wins and the others are stopped
+   * (`WACHIMAN_RACE`). Only the OpenCode adapter supports it; the others run one. Default 1.
+   */
+  copies?: number;
+  /**
+   * Whether a structured answer that fits the schema is also complete. An adapter that stops or races calls prefers an
+   * answer that passes; one that does not is still returned when there is no better one.
+   */
+  accept?: (answer: unknown) => boolean;
+  /**
    * Wall-clock limit for this call, in milliseconds. The adapter kills the CLI when it passes and
    * returns `terminalReason: "timeout"`. Omit it to use the adapter's own default.
    */

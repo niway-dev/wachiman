@@ -106,9 +106,12 @@ The default stays one provider on every stage.
 
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
 | --- | --- | --- | --- | --- |
-| `WACHIMAN_PROVIDER` | `claude-code` | Environment. The reusable workflows pass their `provider` input through | `codex` selects the Codex adapter and its default model, `gpt-6.1-sol`; `antigravity` selects `agy` and `gemini-4-neon` (local only); `opencode` selects `opencode` and `opencode-go/deepseek-v4.1-flash` (local, or CI with `OPENCODE_AUTH_JSON`/`OPENCODE_API_KEY`) | Not retired: it is the selector |
-| `WACHIMAN_MODEL` | `claude-sonnet-5-5` (Claude Code), `gpt-6.1-sol` (Codex), `gemini-4-neon` (Antigravity), `opencode-go/deepseek-v4.1-flash` (OpenCode) | Environment, then the per-provider default in `DEFAULT_MODELS` | Sets the model the call runs on and the footer names | Not retired |
-| `WACHIMAN_EFFORT` | `high`; `auto` on Antigravity, OpenCode and Codex in a local run | Environment. Passed to the CLI, except that the Antigravity, OpenCode and Codex adapters clamp it to what the model family accepts (OpenCode appends a `#variant` suffix; Codex clamps `max` to `xhigh` on Sol/Codex models and keeps `max` on Astra) | Reasoning effort. `auto` (also `effort: auto` in `.wachiman.yml`) picks it from the size and risk of the change in `wachiman local`; see [Antigravity](../providers/antigravity.md#adaptive-effort-effort-auto) and [OpenCode](../providers/opencode.md#models-variants-effort-and-cost) | Not retired |
+| `WACHIMAN_PROVIDER` | `claude-code` | Environment. The reusable workflows pass their `provider` input through | `codex` selects the Codex adapter and its default model, `gpt-6.1-sol`; `antigravity` selects `agy` and `gemini-4-neon` (local only); `opencode` selects `opencode` and `opencode-go/deepseek-v4.1-flash-fast` (local, or CI with `OPENCODE_AUTH_JSON`/`OPENCODE_API_KEY`) | Not retired: it is the selector |
+| `WACHIMAN_MODEL` | `claude-sonnet-5-5` (Claude Code), `gpt-6.1-sol` (Codex), `gemini-4-neon` (Antigravity), `opencode-go/deepseek-v4.1-flash-fast` (OpenCode) | Environment, then the per-provider default in `DEFAULT_MODELS` | Sets the model the call runs on and the footer names | Not retired |
+| `WACHIMAN_EFFORT` | `high`; `low` on OpenCode; `auto` on Antigravity and Codex in a local run | Environment. Passed to the CLI, except that the Antigravity, OpenCode and Codex adapters clamp it to what the model family accepts (OpenCode appends a `#variant` suffix; Codex clamps `max` to `xhigh` on Sol/Codex models and keeps `max` on Astra) | Reasoning effort. `auto` (also `effort: auto` in `.wachiman.yml`) picks it from the size and risk of the change in `wachiman local`; see [Antigravity](../providers/antigravity.md#adaptive-effort-effort-auto) and [OpenCode](../providers/opencode.md#models-variants-effort-and-cost) | Not retired |
+| `WACHIMAN_RACE` | `2` on OpenCode, else `1` | Environment. Only the OpenCode adapter reads it | Runs that many copies of each model call at once; the first good answer wins. Costs about that many times more | When the default OpenCode model answers in a steady time |
+| `WACHIMAN_ANSWER_AFTER_TURNS` | `10` on OpenCode, else `0` | Environment. Only the OpenCode adapter reads it | A call still reading after that many turns is asked for its answer in the same session. `0` turns it off | When the default OpenCode model stops reading by itself |
+| `WACHIMAN_PRELOAD_CHARS` | `60000` on OpenCode, else `0` | Environment | A batch prompt carries up to that many characters of the changed files' text. `0` sends the diff alone | Not planned |
 | `CLAUDE_CODE_OAUTH_TOKEN` | unset | Claude Code only. Wins over `ANTHROPIC_API_KEY` when set | Bills the call to a subscription token from `claude setup-token` | Not retired |
 | `OPENCODE_AUTH_JSON` | unset | OpenCode CI (`provider: opencode`). Wins over `OPENCODE_API_KEY` when non-empty | Imports an `opencode auth export --standalone opencode` export per call into scratch storage for the subscription (`auth: "oauth-token"`) | Not retired |
 | `OPENCODE_API_KEY` | unset | OpenCode CI when `OPENCODE_AUTH_JSON` is empty, or local `WACHIMAN_OPENCODE_AUTH=api-key` | Bills OpenCode calls to a Console API key with scratch data/state homes (`auth: "api-key"`) | Not retired |
@@ -154,7 +157,7 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
   `applyAdaptiveEffort` (`src/local.ts`) sets the real effort on the provider, the verifier and the K9
   providers once the files are known. The rule (`src/adaptive-effort.ts`) is deterministic: size of
   the production lines and files, and the squad gate's sensitive-boundary words, never a model call.
-  Antigravity, OpenCode and Codex default to it because a subscription's limit is what a fixed `high` spends fastest.
+  Antigravity and Codex default to it because a subscription's limit is what a fixed `high` spends fastest.
   *Rejected:* a model call to size the change (spends what it saves); resolving it in CI (no local
   diff, and the workflow does not run Gemini or local CLIs). *Reopen when:* a measured run shows a tier's effort
   misses findings the next one finds, or CI gains a Gemini provider.
@@ -235,21 +238,32 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
   *Rejected:* enabling a ledger for OpenCode before runner isolation is proven; generalizing the
   estimate wording in the same change. *Reopen when:* OpenCode `/proc` isolation is verified on
   `ubuntu-latest` with a ledger, or `ESTIMATE_NOTE` is generalized.
-- **OpenCode defaults to `opencode-go/deepseek-v4.1-flash` with `auto` effort locally, `1800s`
-  per-call timeout, and a same-provider verifier matching `WACHIMAN_MODEL`.** In subscription and
+- **OpenCode defaults to speed: `opencode-go/deepseek-v4.1-flash-fast` at `low` effort, two copies
+  of each call racing, and an answer deadline after 10 turns.** The standard model took 233 s on
+  average on 9 small and medium public pull requests; these defaults took 54 s, and
+  `claude-sonnet-5-5` took 61 s on the same nine (2026-12-23, one run each). A blind judge counted 5
+  real findings and no false positive for the fast defaults, 4 real for the standard model at `low`,
+  and 6 real with 2 false positives for Sonnet. **Not measured: large pull requests with the final
+  code.** The one large pull request tried on an earlier build (`cline-15644`, 79 s) got 1 finding,
+  where the fast model without the race and the deadline got 5 in 177 s; those were not judged. An
+  earlier validation also found 2 more High bugs on large changes at `high` than at `low`. *Rejected:*
+  `auto` effort as the default, which sends large changes to `high` and doubles their time (it stays
+  available); turning the model's thinking off, which took more turns, was no faster and left one of three
+  reviews partial; a race of 3, no faster than 2 (62 s against 59 s on three pull requests); a prompt
+  that asks for less thinking, which was slower. *Reopen when:* the large pull requests are measured
+  and lose real findings, the default OpenCode Go model changes, or the cost of two copies matters
+  more than the time.
+- **OpenCode model names, variants, timeout and verifier follow the model that was chosen.** The
+  per-call timeout is `1800s` and a same-provider verifier matches `WACHIMAN_MODEL`. In subscription and
   `oauth-token` modes, bare model names are qualified with the `opencode-go/` prefix; an explicit `<provider>/<model>`
   or pre-suffixed `#variant` is kept. In `api-key` mode the slug is kept as written (no
   `opencode-go/` is added) and preflight's `models --standalone` check does not enforce an
   `opencode-go/` prefix. A known model's effort is clamped to the variants it accepts (`medium`
   becomes `low` on `deepseek-v4.1-flash`), and an unknown model is passed without a suffix so an
-  unsupported variant never fails with `provider.no-route`. On the 2026-12-20 15-PR + 3-PR
-  validation, `high` added 0 High bugs on Small/Medium PRs (+6–11 min) while adding +2 High bugs on
-  complex cross-file PRs (`cline-15644`), so `auto` is the local default (Small/Medium run at `low`,
-  Large/Sensitive escalate to `high`, verifier runs at `low`). When `WACHIMAN_VERIFIER_MODEL` is
+  unsupported variant never fails with `provider.no-route`. When `WACHIMAN_VERIFIER_MODEL` is
   unset on a same-provider OpenCode run, it inherits `WACHIMAN_MODEL` (so `*-fast` models do not
   bottleneck on the slow default verifier). A `.wachiman.yml` model that is not an OpenCode model
-  (including bare `claude-*`/`gpt-*` slugs) is skipped. *Reopen when:* the default OpenCode Go model
-  changes, DeepSeek V4.1 Flash gains a `medium` variant, or a live Console smoke check confirms the
+  (including bare `claude-*`/`gpt-*` slugs) is skipped. *Reopen when:* DeepSeek V4.1 Flash gains a `medium` variant, or a live Console smoke check confirms the
   API-key model prefixes.
 - **OpenCode hardening relies on `--standalone`, a scratch config home and strict
   `OPENCODE_CONFIG_CONTENT`.** Each call starts in an empty scratch `cwd` with scratch

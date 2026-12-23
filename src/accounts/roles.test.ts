@@ -109,7 +109,7 @@ describe("resolveLocalRoles whole-role precedence", () => {
       storedConfig: stored({ providers: ["codex"], roles: { verifier: { provider: "codex", model: "gpt-6.1-sol" } } }),
     });
     expect(byEffort.config.verifierProvider).toBeUndefined();
-    expect(byEffort.config.verifierModel).toBe("opencode-go/deepseek-v4.1-flash");
+    expect(byEffort.config.verifierModel).toBe("opencode-go/deepseek-v4.1-flash-fast");
     expect(byEffort.config.verifierEffort).toBe("low");
   });
 

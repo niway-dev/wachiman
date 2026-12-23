@@ -301,6 +301,106 @@ describe("standard: a claim the hunk ledger could not prove sends the lead, and 
     expect(providerLine(result)).toContain(" · Squad: standard, 1 specialist, 1 break");
   });
 
+  describe("with the verifier on", () => {
+    const verifying = (over: Partial<ReviewOptions> = {}) =>
+      options({}, { verify: { model: "fake", budgetUsd: 1, minSeverity: "consider" }, ...over });
+    const patrolFinding = {
+      path: "src/a.ts",
+      line: 2,
+      severity: "fix" as const,
+      topic: "bug" as const,
+      confidence: "high" as const,
+      title: "b is wrong",
+      body: "b should be 3.",
+    };
+    const idsIn = (request: ProviderRequest) => [...new Set([...requestPromptText(request).matchAll(/\bc\d+\b/g)].map((m) => m[0]))];
+    /** The verifier has no kind of its own in `SquadProvider`: its schema asks for verdicts. */
+    const isVerifier = (request: ProviderRequest) => JSON.stringify(request.outputSchema ?? {}).includes('"verdicts"');
+    const patrolOrVerifier =
+      (findings: ReviewOutput["findings"]): Step =>
+      (request) =>
+        isVerifier(request)
+          ? {
+              costUsd: 0.05,
+              structuredOutput: {
+                verdicts: idsIn(request).map((id) => ({
+                  id,
+                  verdict: "supported",
+                  reason: "read it",
+                  checked: [{ snapshot: "head", path: "src/a.ts", line: 2 }],
+                  origin: "introduced",
+                })),
+              },
+            }
+          : patrolAnswer({ findings, hunk_ledger: unprovenLedger() })(request);
+
+    test("patrol's findings are verified while the squad reads, and a squad that adds nothing makes no second call", async () => {
+      const provider = new SquadProvider({ patrol: patrolOrVerifier([patrolFinding]), lead: leadAnswer([]) });
+      const result = await reviewChange(input(), verifying(), coreDeps(provider).deps);
+      const order = provider.requests.map((r) => (isVerifier(r) ? "verifier" : squadKind(r)));
+      expect(order.filter((k) => k === "verifier")).toHaveLength(1);
+      expect(result.verification).toMatchObject({ status: "verified" });
+      expect(result.findings.find((f) => f.title === "b is wrong")?.verification?.status).toBe("supported");
+      expect(validate(resultSchema, JSON.parse(JSON.stringify(result)))).toEqual([]);
+    });
+
+    test("the verifier's first call starts before the lead has answered", async () => {
+      let leadDone = false;
+      let verifierStartedFirst = false;
+      const provider = new SquadProvider({
+        patrol: (request) => {
+          if (isVerifier(request)) verifierStartedFirst = !leadDone;
+          return patrolOrVerifier([patrolFinding])(request);
+        },
+        lead: leadAnswer([]),
+      });
+      const run = provider.run.bind(provider);
+      provider.run = async (request) => {
+        const answer = await run(request);
+        if (squadKind(request) === "lead") {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          leadDone = true;
+        }
+        return answer;
+      };
+      await reviewChange(input(), verifying(), coreDeps(provider).deps);
+      expect(verifierStartedFirst).toBe(true);
+    });
+
+    test("only what the squad adds is verified afterwards, and the two calls make one record", async () => {
+      const provider = new SquadProvider({
+        patrol: patrolOrVerifier([patrolFinding]),
+        lead: leadAnswer([task()]),
+        specialist: specialistAnswer(),
+      });
+      const result = await reviewChange(input(), verifying(), coreDeps(provider).deps);
+      const verifiers = provider.requests.filter(isVerifier).map(requestPromptText);
+      expect(verifiers).toHaveLength(2);
+      expect(verifiers[0]).toContain("b is wrong");
+      expect(verifiers[0]).not.toContain("init sets it");
+      expect(verifiers[1]).toContain("init sets it");
+      expect(verifiers[1]).not.toContain("b is wrong");
+      expect(result.verification?.entries.map((e) => e.id)).toEqual(["c1", "c2"]);
+      expect(result.verification).toMatchObject({ status: "verified" });
+      expect(result.verification?.costUsd).toBeCloseTo(0.1, 9);
+      // One patrol call, the lead, one specialist and the two verifier calls.
+      expect(result.execution.costUsdEstimate).toBeCloseTo(0.1 * 3 + 0.05 * 2, 9);
+      expect(validate(resultSchema, JSON.parse(JSON.stringify(result)))).toEqual([]);
+    });
+
+    test("a light change verifies after patrol, once, as before", async () => {
+      const provider = new SquadProvider({
+        patrol: (request) =>
+          isVerifier(request)
+            ? patrolOrVerifier([])(request)
+            : patrolAnswer({ findings: [patrolFinding], hunk_ledger: [trivial("H1"), trivial("H2")] })(request),
+      });
+      const result = await reviewChange(input(), verifying(), coreDeps(provider).deps);
+      expect(result.escalation?.tier).toBe("light");
+      expect(provider.requests.filter(isVerifier)).toHaveLength(1);
+    });
+  });
+
   test("a specialist that cites a file the pull request did not change still lands, anchored outside the diff", async () => {
     const provider = new SquadProvider({
       patrol: patrolAnswer({ hunk_ledger: unprovenLedger() }),

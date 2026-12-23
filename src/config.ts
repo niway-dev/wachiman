@@ -81,6 +81,12 @@ export interface EngineConfig {
   answerBudgetUsd: number;
   batchLines: number;
   batchChars: number;
+  /** `WACHIMAN_PRELOAD_CHARS`: the most changed-file text a batch prompt carries; 0 carries only the diff. */
+  preloadChars: number;
+  /** `WACHIMAN_RACE`: how many copies of each model call run at once, the first good answer winning. 1 is no race. */
+  race: number;
+  /** `WACHIMAN_ANSWER_AFTER_TURNS`: the turns a call may read before it is asked for its answer; 0 is no such stop. */
+  answerAfterTurns: number;
   dryRun: boolean;
   /**
    * `WACHIMAN_FULL_REVIEW`: a dry run reviews the whole pull request, as if it had never been
@@ -399,17 +405,44 @@ export const DEFAULT_VERIFIER_MODELS: Partial<Record<(typeof PROVIDER_NAMES)[num
   "claude-code": DEFAULT_VERIFIER_MODEL,
   codex: "gpt-6.1-sol",
   antigravity: "gemini-4-neon",
-  opencode: "opencode-go/deepseek-v4.1-flash",
+  opencode: "opencode-go/deepseek-v4.1-flash-fast",
 };
 /** What `effort` holds before an `auto` effort is resolved against the diff; never what a call runs on unless nothing resolved it. */
 export const AUTO_PROVISIONAL_EFFORT: Effort = "medium";
 /** `WACHIMAN_EFFORT` and `effort:` in `.wachiman.yml` take this besides the efforts: pick the effort from the diff (src/adaptive-effort.ts). */
 export const EFFORT_AUTO = "auto";
 /** The providers whose effort is `auto` when nothing sets it. */
-export const AUTO_EFFORT_PROVIDERS: readonly string[] = ["codex", "antigravity", "opencode"];
+export const AUTO_EFFORT_PROVIDERS: readonly string[] = ["codex", "antigravity"];
+/** The fixed effort of a provider whose default is not `DEFAULT_EFFORT`. OpenCode's `high` takes about twice as long (docs/providers/opencode.md). */
+export const DEFAULT_EFFORTS: Partial<Record<(typeof PROVIDER_NAMES)[number], Effort>> = {
+  opencode: "low",
+};
+/** The effort of `provider` when nothing sets one and it is not `auto`. */
+export const defaultEffortOf = (provider: string): Effort => DEFAULT_EFFORTS[provider as keyof typeof DEFAULT_EFFORTS] ?? DEFAULT_EFFORT;
 /** Providers that need a longer default per-call wall-clock limit than `DEFAULT_CALL_TIMEOUT_S`. */
 export const DEFAULT_CALL_TIMEOUTS_S: Partial<Record<(typeof PROVIDER_NAMES)[number], number>> = {
   opencode: 1800,
+};
+
+/**
+ * `WACHIMAN_PRELOAD_CHARS` when unset: how much changed-file text a batch prompt carries. Only for the provider whose turns
+ * are the slow part of a review; 0 elsewhere, where the prompt stays what it was (docs/features/patrol.md).
+ */
+export const DEFAULT_PRELOAD_CHARS: Partial<Record<(typeof PROVIDER_NAMES)[number], number>> = {
+  opencode: 60_000,
+};
+
+/**
+ * `WACHIMAN_RACE` when unset. How long DeepSeek V4.1 Flash thinks about one prompt varies by a factor of three between
+ * runs, so the first of two copies ends much sooner than one alone (docs/providers/opencode.md).
+ */
+export const DEFAULT_RACE: Partial<Record<(typeof PROVIDER_NAMES)[number], number>> = {
+  opencode: 2,
+};
+
+/** `WACHIMAN_ANSWER_AFTER_TURNS` when unset (docs/providers/opencode.md). */
+export const DEFAULT_ANSWER_AFTER_TURNS: Partial<Record<(typeof PROVIDER_NAMES)[number], number>> = {
+  opencode: 10,
 };
 
 /** The per-call timeout for a role running on `provider`: explicit `WACHIMAN_CALL_TIMEOUT_S` wins, else that provider's own default. */
@@ -443,12 +476,12 @@ function readEffort(
   if (raw === undefined) {
     return AUTO_EFFORT_PROVIDERS.includes(provider) && local
       ? { value: AUTO_PROVISIONAL_EFFORT, source: "default", auto: true }
-      : { value: DEFAULT_EFFORT, source: "default", auto: false };
+      : { value: defaultEffortOf(provider), source: "default", auto: false };
   }
   if (raw === EFFORT_AUTO) {
     if (!local) {
-      warn(`WACHIMAN_EFFORT=auto is resolved by wachiman local only; this run uses ${DEFAULT_EFFORT}.`);
-      return { value: DEFAULT_EFFORT, source: "env", auto: false };
+      warn(`WACHIMAN_EFFORT=auto is resolved by wachiman local only; this run uses ${defaultEffortOf(provider)}.`);
+      return { value: defaultEffortOf(provider), source: "env", auto: false };
     }
     return { value: AUTO_PROVISIONAL_EFFORT, source: "env", auto: true };
   }
@@ -798,6 +831,15 @@ export function loadConfig(
     answerBudgetUsd: number("ANSWER_BUDGET_USD", 1),
     batchLines: number("BATCH_LINES", 1000, true),
     batchChars: number("BATCH_CHARS", 140000, true),
+    preloadChars:
+      get("PRELOAD_CHARS") === "0"
+        ? 0
+        : number("PRELOAD_CHARS", DEFAULT_PRELOAD_CHARS[provider as keyof typeof DEFAULT_PRELOAD_CHARS] ?? 0),
+    race: number("RACE", DEFAULT_RACE[provider as keyof typeof DEFAULT_RACE] ?? 1, true),
+    answerAfterTurns:
+      get("ANSWER_AFTER_TURNS") === "0"
+        ? 0
+        : number("ANSWER_AFTER_TURNS", DEFAULT_ANSWER_AFTER_TURNS[provider as keyof typeof DEFAULT_ANSWER_AFTER_TURNS] ?? 0, true),
     dryRun,
     fullReview,
     expectedHead: get("EXPECTED_HEAD"),

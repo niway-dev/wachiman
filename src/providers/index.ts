@@ -23,7 +23,7 @@ export const DEFAULT_MODELS: Record<(typeof PROVIDER_NAMES)[number], string> = {
   "claude-code": "claude-sonnet-5-5",
   codex: "gpt-6.1-sol",
   antigravity: "gemini-4-neon",
-  opencode: "opencode-go/deepseek-v4.1-flash",
+  opencode: "opencode-go/deepseek-v4.1-flash-fast",
 };
 
 /** Where the signed-in `codex` keeps its sign-in: `CODEX_HOME`, else `~/.codex`. */
