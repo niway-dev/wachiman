@@ -5,6 +5,7 @@ import {
   applyRepoSettings,
   effectiveSettings,
   fileSettingsNote,
+  isKnownCodexModel,
   isKnownOpencodeModel,
   matchPathRule,
   missingSettingsNotice,
@@ -1060,6 +1061,21 @@ describe("effort: auto in .wachiman.yml", () => {
     });
     expect(warnings).toEqual([]);
     warnings.length = 0;
+    const incompatibleVerifier = applyRepoSettings(
+      base,
+      { model: "opencode-go/deepseek-v4-pro", verifierModel: "claude-sonnet-5-5" },
+      { ...opts(), local: true },
+    );
+    expect(incompatibleVerifier).toMatchObject({
+      model: "opencode-go/deepseek-v4-pro",
+      modelSource: "file",
+      verifierModel: "opencode-go/deepseek-v4-pro",
+      verifierModelSource: "default",
+    });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('ignored verifier_model "claude-sonnet-5-5"');
+    expect(warnings[0]).toContain("using opencode-go/deepseek-v4-pro");
+    warnings.length = 0;
     const apiKey = loadConfig({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_OPENCODE_AUTH: "api-key" }, () => {}, { local: true });
     const skipped = applyRepoSettings(apiKey, { model: "deepseek-v4.1-flash" }, { ...opts(), local: true });
     expect(skipped).toMatchObject({ model: "opencode-go/deepseek-v4.1-flash", modelSource: "default" });
@@ -1077,6 +1093,65 @@ describe("effort: auto in .wachiman.yml", () => {
     const appliedCross = applyRepoSettings(crossVerifier, { model: "opencode-go/deepseek-v4.1-flash-fast" }, { ...opts(), local: true });
     expect(appliedCross).toMatchObject({
       model: "opencode-go/deepseek-v4.1-flash-fast",
+      verifierProvider: "claude-code",
+      verifierModel: "claude-sonnet-5-5",
+      verifierModelSource: "default",
+    });
+  });
+
+  test("Codex skips non-Codex models from .wachiman.yml and aligns the default verifier with a file model", () => {
+    for (const good of ["gpt-6.1-sol", "gpt-x", "o3", "gpt-6.3-astra"]) {
+      expect(isKnownCodexModel(good)).toBe(true);
+      expect(skippedFileModel("codex", good)).toBeUndefined();
+    }
+    for (const bad of ["claude-sonnet-5-5", "sonnet", "gemini-4-neon", "opencode-go/deepseek-v4.1-flash", "gpt-6.1-sol#high"]) {
+      expect(isKnownCodexModel(bad)).toBe(false);
+      expect(skippedFileModel("codex", bad)).toContain("not an OpenAI Codex model");
+    }
+    const base = loadConfig({ WACHIMAN_PROVIDER: "codex" }, () => {}, { local: true });
+    expect(base).toMatchObject({
+      model: "gpt-6.1-sol",
+      verifierModel: "gpt-6.1-sol",
+      verifierModelSource: "default",
+    });
+    for (const bad of ["claude-sonnet-5-5", "gemini-4-neon", "opencode-go/deepseek-v4.1-flash"]) {
+      warnings.length = 0;
+      const config = applyRepoSettings(base, { model: bad, verifierModel: bad }, { ...opts(), local: true });
+      expect(config).toMatchObject({
+        model: "gpt-6.1-sol",
+        modelSource: "default",
+        verifierModel: "gpt-6.1-sol",
+        verifierModelSource: "default",
+      });
+      expect(warnings).toHaveLength(2);
+      expect(warnings[0]).toContain("not an OpenAI Codex model");
+    }
+    warnings.length = 0;
+    const codex = applyRepoSettings(base, { model: "gpt-6.2-sol" }, { ...opts(), local: true });
+    expect(codex).toMatchObject({
+      model: "gpt-6.2-sol",
+      modelSource: "file",
+      verifierModel: "gpt-6.2-sol",
+      verifierModelSource: "default",
+    });
+    expect(warnings).toEqual([]);
+    warnings.length = 0;
+    const incompatibleVerifier = applyRepoSettings(base, { model: "gpt-6.2-sol", verifierModel: "sonnet" }, { ...opts(), local: true });
+    expect(incompatibleVerifier).toMatchObject({
+      model: "gpt-6.2-sol",
+      modelSource: "file",
+      verifierModel: "gpt-6.2-sol",
+      verifierModelSource: "default",
+    });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('ignored verifier_model "sonnet"');
+    expect(warnings[0]).toContain("using gpt-6.2-sol");
+    const crossVerifier = loadConfig({ WACHIMAN_PROVIDER: "codex", WACHIMAN_VERIFIER_PROVIDER: "claude-code" }, () => {}, {
+      local: true,
+    });
+    const appliedCross = applyRepoSettings(crossVerifier, { model: "gpt-6.2-sol" }, { ...opts(), local: true });
+    expect(appliedCross).toMatchObject({
+      model: "gpt-6.2-sol",
       verifierProvider: "claude-code",
       verifierModel: "claude-sonnet-5-5",
       verifierModelSource: "default",

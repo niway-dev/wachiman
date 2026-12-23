@@ -7,9 +7,11 @@ import {
   buildChildEnv,
   buildCodexArgs,
   CODEX_CONTRACT_FINDING_NOTE,
+  codexEffort,
   CodexProvider,
   costOf,
   DISABLED_FEATURES,
+  EFFORT_FAMILIES,
   leaksKey,
   lendSignIn,
   LOCAL_CONFIG,
@@ -52,11 +54,38 @@ describe("buildCodexArgs", () => {
   test("closes every network path and keeps the environment out of the model's shell", () => {
     expect(configs).toContain('web_search="disabled"');
     expect(configs).toContain('shell_environment_policy.inherit="none"');
+    expect(configs).toContain("agents.enabled=false");
     const disabled = args.flatMap((a, i) => (args[i - 1] === "--disable" ? [a] : []));
     expect(disabled).toEqual([...DISABLED_FEATURES]);
-    for (const f of ["browser_use", "computer_use", "multi_agent", "hooks", "plugins", "shell_snapshot", "unified_exec"]) {
+    for (const f of [
+      "browser_use",
+      "computer_use",
+      "multi_agent",
+      "hooks",
+      "plugins",
+      "shell_snapshot",
+      "unified_exec",
+      "unified_exec_tty",
+      "daemon_auto_start",
+      "daemon_updates",
+      "plugin_sharing",
+      "system_proxy_fallback",
+      "mcp_connection_sharing",
+    ]) {
       expect(disabled).toContain(f);
     }
+  });
+
+  test("clamps max effort per model family and leaves unknown models unchanged", () => {
+    expect(EFFORT_FAMILIES.sol).not.toContain("max");
+    expect(EFFORT_FAMILIES.astra).toContain("max");
+    expect(codexEffort("gpt-6.1-sol", "max")).toBe("xhigh");
+    expect(codexEffort("gpt-6.2-sol", "max")).toBe("xhigh");
+    expect(codexEffort("gpt-5.3-codex", "max")).toBe("xhigh");
+    expect(codexEffort("gpt-6.3-astra", "max")).toBe("max");
+    expect(codexEffort("gpt-6-astra", "max")).toBe("max");
+    expect(codexEffort("o3", "max")).toBe("max");
+    expect(codexEffort("gpt-6.1-sol", "high")).toBe("high");
   });
 
   test("starts in the scratch work directory, with the schema, and the prompt on stdin", () => {
@@ -71,10 +100,14 @@ describe("buildCodexArgs", () => {
     expect(getProvider("codex", { model: "gpt-6.1-sol", dryRun: false, effort: "medium" }).name).toBe("codex");
   });
 
-  test("passes a reasoning effort only when set", () => {
+  test("passes a reasoning effort only when set, clamped to the model family", () => {
     const withEffort = buildCodexArgs({ model: "m", workDir: "/w", lastMessageFile: "/o", reasoningEffort: "high" });
     expect(withEffort).toContain('model_reasoning_effort="high"');
     expect(withEffort).not.toContain("--output-schema");
+    const sol = buildCodexArgs({ model: "gpt-6.1-sol", workDir: "/w", lastMessageFile: "/o", reasoningEffort: "max" });
+    expect(sol).toContain('model_reasoning_effort="xhigh"');
+    const astra = buildCodexArgs({ model: "gpt-6.3-astra", workDir: "/w", lastMessageFile: "/o", reasoningEffort: "max" });
+    expect(astra).toContain('model_reasoning_effort="max"');
   });
 });
 
@@ -120,11 +153,20 @@ describe("prices and cost", () => {
     expect(costOf(usage, { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 })).toBeCloseTo(1.54, 6);
   });
 
-  test("a price without a cache-write rate assumes 2.5 times input, and the built-in table says $5", () => {
+  test("a price without a cache-write rate assumes 2.5 times input, and the built-in table holds only confirmed list prices", () => {
     const usage = { input_tokens: 1_000_000, cache_write_input_tokens: 1_000_000, output_tokens: 0 };
     expect(costOf(usage, { input: 2, cachedInput: 0.1, output: 10 })).toBeCloseTo(5, 6);
-    expect(PRICES["gpt-6.1-sol"].cacheWrite).toBe(5);
-    expect(PRICES["gpt-6-sol"].cacheWrite).toBe(5);
+    expect(Object.keys(PRICES).sort()).toEqual(["gpt-6-sol", "gpt-6.1-sol"]);
+    for (const model of ["gpt-6.1-sol", "gpt-6-sol"]) {
+      expect(Object.hasOwn(PRICES, model)).toBe(true);
+      expect(PRICES[model].cacheWrite).toBe(5);
+      expect(PRICES[model].input).toBeGreaterThan(0);
+      expect(PRICES[model].cachedInput).toBeGreaterThanOrEqual(0);
+      expect(PRICES[model].output).toBeGreaterThan(0);
+    }
+    for (const model of ["gpt-6.2-sol", "gpt-5.6-sol", "gpt-5.4", "gpt-5.3-codex", "gpt-6.3-astra", "gpt-6-astra"]) {
+      expect(Object.hasOwn(PRICES, model)).toBe(false);
+    }
     // No writes: the old formula, unchanged.
     expect(costOf({ input_tokens: 1_000_000, output_tokens: 0 }, { input: 2, cachedInput: 0.1, output: 10 })).toBeCloseTo(2, 6);
   });
@@ -370,6 +412,10 @@ echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`)
   test("preflight needs a price, the binary and the key", () => {
     const binary = stubBinary('echo "codex-cli 0.164.0"');
     expect(() => new CodexProvider({ model: "gpt-unknown", requireApiKey: false, binary }).preflight()).toThrow("WACHIMAN_PRICE_PER_MTOK");
+    expect(() => new CodexProvider({ model: "gpt-unknown", requireApiKey: true, binary }).preflight()).toThrow("WACHIMAN_PRICE_PER_MTOK");
+    expect(() => new CodexProvider({ model: "constructor", requireApiKey: false, binary }).preflight()).toThrow(
+      'No price is known for model "constructor"',
+    );
     new CodexProvider({ model: "gpt-unknown", requireApiKey: false, binary, priceOverride: "1,0.1,8" }).preflight();
     expect(() => new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary: "/nonexistent/codex" }).preflight()).toThrow(
       "did not run",
@@ -379,6 +425,34 @@ echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`)
     expect(() => new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: true, binary }).preflight()).toThrow("OPENAI_API_KEY");
     if (saved !== undefined) process.env.OPENAI_API_KEY = saved;
   });
+
+  test.each(["gpt-unlisted-preview", "gpt-6.2-sol", "constructor"])(
+    "a subscription run with unlisted model %p warns once and reports unknown zero cost",
+    async (model) => {
+      const signIn = mkdtempSync(join(tmpdir(), "codex-signin-"));
+      writeFileSync(join(signIn, "auth.json"), "{}");
+      const binary = stubBinary(`
+if [ "$1" = "--version" ]; then echo "codex-cli 0.174.0"; exit 0; fi
+out=$(${flagValue("--output-last-message")}); cat >/dev/null; echo '{}' > "$out"
+echo '{"type":"turn.completed","usage":{"input_tokens":1000,"output_tokens":10}}'`);
+      const warnings: string[] = [];
+      const provider = new CodexProvider({
+        model,
+        requireApiKey: false,
+        binary,
+        signInHome: signIn,
+        warn: (line) => warnings.push(line),
+      });
+      provider.preflight();
+      provider.preflight();
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain(model);
+      expect(warnings[0]).toContain("WACHIMAN_PRICE_PER_MTOK");
+      const result = await provider.run(request);
+      expect(result).toMatchObject({ isError: false, costUsd: 0, costKnown: false });
+      expect(warnings).toHaveLength(1);
+    },
+  );
 });
 
 describe("local mode: the signed-in codex", () => {

@@ -244,9 +244,9 @@ the key, not a subscription estimate); local reports say the same amount is esti
   `memory seed`'s local form); the Actions form and other CI entry points refuse it, using
   `OPENCODE_AUTH_JSON`/`OPENCODE_API_KEY` instead.
 - `wachiman doctor` adds its optional `providers` row for registered non-Claude providers (binary
-  presence and sign-in status, Codex via `auth.json` existence only, never reading credential
-  files), alongside active role/fallback summary. The Claude `profile`/`auth` checks still inspect
-  the Claude account even when `WACHIMAN_PROVIDER=opencode` is set.
+  presence and sign-in status; Codex via `codex login status`, never reading credential files),
+  alongside active role/fallback summary. The Claude `profile`/`auth` checks still inspect the
+  Claude account even when `WACHIMAN_PROVIDER=opencode` is set.
 - Web fetch (`--allow-web-fetch`), `--exec` and the split static system prompt are not supported on
   OpenCode. `WACHIMAN_K9_PROVIDERS` and the local role selectors accept OpenCode with `opencode/`
   or `opencode-go/` model slugs, and `#variant` suffixes are accepted only for OpenCode.

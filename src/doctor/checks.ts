@@ -4,8 +4,9 @@
  * A check is impure only through the context it is handed: spawn, file system and environment are
  * injected, so a test runs every row on a fixture machine. No check installs anything, calls a
  * model or makes a Wachiman-owned network request, and none opens a credential file or anything
- * inside an external profile's directory. Codex sign-in is checked by `auth.json` existence only;
- * what each provider CLI itself does on the network is not observed, and the `auth` row says so.
+ * inside an external profile's directory. Codex sign-in is checked through `codex login status`
+ * in a scratch directory; what each provider CLI itself does on the network is not observed, and
+ * the `auth` row says so.
  */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -355,10 +356,19 @@ function probeProvider(ctx: DoctorContext, provider: NonClaudeProvider): Provide
     }
     const versionText = version.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? "version unknown";
     if (provider === "codex") {
-      const signedIn = ctx.fs.exists(join(codexSignInDir(ctx), SIGN_IN_FILE));
-      return signedIn
-        ? { provider, status: "ok", evidence: `${provider} ${versionText}, signed in` }
-        : { provider, status: "not-signed-in", evidence: `${provider} ${versionText}, not signed in`, fix: LOGIN_FIX.codex };
+      const auth = probeProviderCli(ctx, provider, ["login", "status"], scratch);
+      if (auth.error || auth.status !== 0) {
+        return { provider, status: "not-signed-in", evidence: `${provider} ${versionText}, not signed in`, fix: LOGIN_FIX.codex };
+      }
+      if (!ctx.fs.exists(join(codexSignInDir(ctx), SIGN_IN_FILE))) {
+        return {
+          provider,
+          status: "not-signed-in",
+          evidence: `${provider} ${versionText}, signed in but no ${SIGN_IN_FILE} to lend for a local run`,
+          fix: LOGIN_FIX.codex,
+        };
+      }
+      return { provider, status: "ok", evidence: `${provider} ${versionText}, signed in` };
     }
     if (provider === "antigravity") {
       const auth = probeProviderCli(ctx, provider, ["models"], scratch);
