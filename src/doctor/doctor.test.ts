@@ -619,8 +619,8 @@ describe("providers row: local provider registry and role summary", () => {
     expect(row(report, "providers").fix).toContain("check OPENCODE_API_KEY");
   });
 
-  test("Codex sign-in is auth.json existence only: no credential read, no auth probe spawn", () => {
-    const m = machine({ codexVersion: "0.153.4" });
+  test("Codex sign-in uses codex login status, reads no credential file, and keeps its probe isolated", () => {
+    const m = machine({ codexVersion: "0.174.0", codexSignedIn: false });
     seed(m, { providers: ["codex"] });
     const base = m.deps.fs!;
     const reads: string[] = [];
@@ -636,18 +636,36 @@ describe("providers row: local provider registry and role summary", () => {
       status: "warn",
       detail: { providers: "codex", ok: 0, missing: 0, notSignedIn: 1 },
     });
-    expect(row(missing, "providers").evidence).toContain("codex 0.153.4, not signed in");
+    expect(row(missing, "providers").evidence).toContain("codex 0.174.0, not signed in");
     expect(row(missing, "providers").fix).toContain("codex login");
-    expect(m.calls.filter((c) => c.binary === "codex").map((c) => c.args)).toEqual([["--version"]]);
+    const codexCalls = m.calls.filter((c) => c.binary === "codex");
+    expect(codexCalls.map((c) => c.args)).toEqual([["--version"], ["login", "status"]]);
+    for (const call of codexCalls) {
+      expect(call.env.CODEX_HOME).toBe(join(m.userHome, ".codex"));
+      expect(call.env.OPENAI_API_KEY).toBeUndefined();
+      expect(call.cwd).not.toBe(tmpdir());
+      expect(existsSync(call.cwd)).toBe(false);
+    }
     expect(reads.some((p) => p.endsWith("auth.json"))).toBe(false);
 
-    mkdirSync(join(m.userHome, ".codex"), { recursive: true });
-    writeFileSync(join(m.userHome, ".codex", "auth.json"), JSON.stringify({ token: "codex-secret-token" }));
-    const present = m.report();
+    const keyring = machine({ codexVersion: "0.174.0", codexSignedIn: true });
+    seed(keyring, { providers: ["codex"] });
+    const noFile = keyring.report();
+    expect(row(noFile, "providers")).toMatchObject({
+      status: "warn",
+      detail: { providers: "codex", ok: 0, missing: 0, notSignedIn: 1 },
+    });
+    expect(row(noFile, "providers").evidence).toContain("codex 0.174.0, signed in but no auth.json to lend for a local run");
+    expect(row(noFile, "providers").fix).toContain("codex login");
+
+    const signed = machine({ codexVersion: "0.174.0", codexSignedIn: true });
+    seed(signed, { providers: ["codex"] });
+    mkdirSync(join(signed.userHome, ".codex"), { recursive: true });
+    writeFileSync(join(signed.userHome, ".codex", "auth.json"), JSON.stringify({ token: "codex-secret-token" }));
+    const present = signed.report();
     expect(row(present, "providers")).toMatchObject({ status: "ok", detail: { providers: "codex", ok: 1 } });
-    expect(row(present, "providers").evidence).toContain("codex 0.153.4, signed in");
-    expect(m.calls.filter((c) => c.binary === "codex").every((c) => c.args[0] === "--version")).toBe(true);
-    expect(reads.some((p) => p.endsWith("auth.json"))).toBe(false);
+    expect(row(present, "providers").evidence).toContain("codex 0.174.0, signed in");
+    expect(signed.calls.filter((c) => c.binary === "codex").map((c) => c.args)).toEqual([["--version"], ["login", "status"]]);
     expect(JSON.stringify(present)).not.toContain("codex-secret-token");
   });
 

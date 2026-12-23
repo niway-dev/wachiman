@@ -21,6 +21,7 @@ describe("classifyProviderError", () => {
     "Your workspace hit its spend limit for this month",
     "Purchase credits to continue",
     "Quota exceeded for account",
+    "usage_limit_reached",
   ])("billing: %s", (text) => {
     expect(classifyProviderError(text)).toBe("billing");
   });
@@ -35,6 +36,11 @@ describe("classifyProviderError", () => {
     "HTTP 403 Forbidden",
     // The exact text of a signed-out `claude -p` (subscription probe of 2026-11-03).
     "Not logged in · Please run /login",
+    "invalid_api_key",
+    "refresh_token_reused",
+    "refresh_token_revoked",
+    "token_expired",
+    "Your access token could not be refreshed",
   ])("auth: %s", (text) => {
     expect(classifyProviderError(text)).toBe("auth");
   });

@@ -2,8 +2,8 @@
  * Runs an agent CLI to completion without blocking the process, so several calls can be in flight
  * at once (the batches of one review). It keeps what `spawnSync` gave the adapters: the whole
  * output as text, a hard kill at the time limit, a cap on each stream's output, and the same `error` codes
- * (`ETIMEDOUT` for the kill, `ENOBUFS` for an output past the cap, `ENOENT` for a missing binary).
- */
+ * (`ETIMEDOUT` for the time limit, `ENOBUFS` for an output past the cap, `ENOENT` for a missing binary,
+ * or the code passed by an `onStdoutChunk` caller such as `ECOMMANDLIMIT`, default `ECANCELLED`). */
 import { spawn } from "node:child_process";
 
 /** How long the pipes may stay open after the process exited before what was read is taken as the output. */
@@ -15,7 +15,10 @@ export interface SpawnOutcome {
   /** The exit code; null when a signal ended the process or it never started. */
   status: number | null;
   signal: NodeJS.Signals | null;
-  /** `ETIMEDOUT` after the time limit killed it; `ENOBUFS` past `maxBuffer`; otherwise whatever `spawn` reported. */
+  /**
+   * `ETIMEDOUT` after the time limit killed it; `ENOBUFS` past `maxBuffer`; the code an
+   * `onStdoutChunk` caller cancelled with (`ECANCELLED` by default); otherwise whatever `spawn` reported.
+   */
   error?: NodeJS.ErrnoException;
 }
 
@@ -29,6 +32,11 @@ export function spawnCapture(
     timeoutMs: number;
     maxBuffer: number;
     killSignal?: NodeJS.Signals;
+    /**
+     * Called with each stdout chunk as it arrives. `cancel(code)` kills the child through the same
+     * path as the time limit and makes the outcome carry `error.code` (default `ECANCELLED`).
+     */
+    onStdoutChunk?: (chunk: string, cancel: (code?: string) => void) => void;
   },
 ): Promise<SpawnOutcome> {
   return new Promise((resolve) => {
@@ -47,9 +55,11 @@ export function spawnCapture(
       }
     };
     const fail = (code: string) => {
+      if (settled) return;
       error ??= Object.assign(new Error(`spawn ${binary} ${code}`), { code }) as NodeJS.ErrnoException;
       kill();
     };
+    const cancel = (code?: string) => fail(code ?? "ECANCELLED");
     const timer = setTimeout(() => fail("ETIMEDOUT"), opts.timeoutMs);
     const finish = (status: number | null, signal: NodeJS.Signals | null) => {
       if (settled) return;
@@ -61,13 +71,16 @@ export function spawnCapture(
       resolve({ stdout, stderr, status, signal, ...(error ? { error } : {}) });
     };
     const collect = (sink: "stdout" | "stderr") => (chunk: string) => {
+      if (settled) return;
       bytes[sink] += Buffer.byteLength(chunk);
       if (bytes[sink] > opts.maxBuffer) {
         fail("ENOBUFS");
         return;
       }
-      if (sink === "stdout") stdout += chunk;
-      else stderr += chunk;
+      if (sink === "stdout") {
+        stdout += chunk;
+        if (!error) opts.onStdoutChunk?.(chunk, cancel);
+      } else stderr += chunk;
     };
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");

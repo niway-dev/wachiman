@@ -309,7 +309,7 @@ no batches and no retry.
 | | Claude Code (reusable workflow and CLI) | Codex (CLI only) |
 | --- | --- | --- |
 | Per-call dollar cap | `--max-budget-usd`, checked by Claude Code itself. **Soft**: a call can overshoot it | **None.** The adapter receives the cap and does not use it |
-| Turn cap | `--max-turns` (`max_turns`, default 40), checked by Claude Code itself; reaching it ends the call as `turns` | **None.** `codex exec` has no such flag |
+| Turn cap | `--max-turns` (`max_turns`, default 40), checked by Claude Code itself; reaching it ends the call as `turns` | Observed `command_execution` cap (`WACHIMAN_MAX_TURNS`, default 40): kills the child at the `maxTurns + 1`-th unique command and ends as `turns` with `costKnown: false`; a command-count proxy for turns |
 | Wall-clock limit on a call | `call_timeout_s` (default 900), then `SIGKILL`; ends the call as `timeout` | Same limit and signal |
 | Where the reported cost comes from | The cost Claude Code reports for the call (`total_cost_usd`) | Computed by the adapter from token counts times a price table in the code |
 | Available from the reusable workflow | Yes | **No.** The workflow installs Claude Code or OpenCode, never Codex, and does not pass `OPENAI_API_KEY` |
@@ -322,12 +322,13 @@ What this means in practice:
 - With Claude, the caps keep ordinary runs small, but nothing here proves a call cannot overshoot.
   The engine charges what Claude Code reports afterwards and then refuses to start more calls once
   `budget_usd` is reached.
-- With Codex, only the engine's running total and the call timeout (15 minutes by default) limit spend. A single call can
+- With Codex, the engine's running total, the call timeout (15 minutes by default) and the observed
+  command cap limit spend. A single call can
   cost more than `batch_budget_usd`. Tokens are priced from a table in `src/providers/codex.ts`
   (`gpt-6.1-sol` and `gpt-6-sol`, both $2 input, $0.10 cached input, $10 output and $5 cache write per million tokens),
   and any other model needs `WACHIMAN_PRICE_PER_MTOK`. Cache writes are billed at their own rate instead of the input rate. OpenAI lists a 30-minute write at $2.50 and a 12-hour write at $5 for GPT-6.1 Sol. Codex's request structures set no cache lifetime, so it most likely gets the API default of 30 minutes and $2.50; the table still holds the higher $5 on purpose, because the figure is a budget ceiling and counting too much is safer. A custom price with only three fields uses 2.5 times its input rate for writes (the same ratio) instead of marking the cost unknown, for the same reason; add a fourth field to set it. Those figures are what the code holds, not
   a current price quote: check them against OpenAI's pricing page. Only completed turns are counted,
-  so a call killed by the timeout can have spent more than it reports.
+  so a call killed by the timeout or the command cap can have spent more than it reports.
 - Codex is CLI-only today. You can run it from a checkout with the `bun` command in
   [cli.md](cli.md); you cannot select it from the reusable workflow's `provider` input.
 

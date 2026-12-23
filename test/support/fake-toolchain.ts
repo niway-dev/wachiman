@@ -26,6 +26,7 @@ export interface Tools {
   antigravityVersion?: string | null;
   antigravitySignedIn?: boolean;
   codexVersion?: string | null;
+  codexSignedIn?: boolean;
 }
 
 export interface RecordedCall {
@@ -85,7 +86,14 @@ export function fakeToolchain(tools: Tools = {}) {
           : { status: 0, stdout: "gemini-4-neon\n", stderr: "" };
       }
     }
-    if (binary === "codex" && args[0] === "--version") return answer(tools.codexVersion, "0.153.4");
+    if (binary === "codex") {
+      if (args[0] === "--version") return answer(tools.codexVersion, "0.153.4");
+      if (args[0] === "login" && args[1] === "status") {
+        return tools.codexSignedIn === false
+          ? { status: 1, stdout: "Not logged in\n", stderr: "" }
+          : { status: 0, stdout: "Logged in using ChatGPT\n", stderr: "" };
+      }
+    }
     if (args[0] === "--version") return answer(tools.claudeVersion, "2.1.321 (Claude Code)");
     if (args[0] === "auth" && args[1] === "status") {
       const out = (tools.auth ?? ((dir) => signedIn(dir)))(options.env.CLAUDE_CONFIG_DIR);

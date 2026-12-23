@@ -5364,6 +5364,27 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
 /** The most characters of diff the squad's shared prefix carries: past it the agents read the files themselves. */
 const SQUAD_DIFF_CHARS = 80_000;
 
+/**
+ * The turn cap for an adaptive-squad call. Codex enforces `maxTurns` as an observed command count, so
+ * its squad calls follow the configured `WACHIMAN_MAX_TURNS` (and only fall back to the squad's own
+ * floor when none is configured); other providers keep the squad's fixed 10/18 turn limits.
+ */
+export function squadMaxTurns(providerName: string, squadLimit: number | undefined, configuredMaxTurns: number): number;
+export function squadMaxTurns(providerName: string, squadLimit: number, configuredMaxTurns?: number): number;
+export function squadMaxTurns(
+  providerName: string,
+  squadLimit: number | undefined,
+  configuredMaxTurns: number | undefined,
+): number | undefined;
+export function squadMaxTurns(
+  providerName: string,
+  squadLimit: number | undefined,
+  configuredMaxTurns: number | undefined,
+): number | undefined {
+  if (providerName === "codex") return configuredMaxTurns ?? squadLimit;
+  return squadLimit ?? configuredMaxTurns;
+}
+
 /** One specialist call on the configured role provider, with one fallback to the primary provider on an unusable answer. */
 function specialistCall(core: CoreDeps, options: ReviewOptions, ctx: ReviewContext, dir: string): import("./squad/run").SquadCall {
   const specialist = core.squadSpecialist!;
@@ -5376,7 +5397,7 @@ function specialistCall(core: CoreDeps, options: ReviewOptions, ctx: ReviewConte
           {
             ...options,
             model: specialist.model,
-            maxTurns: req.maxTurns ?? options.maxTurns,
+            maxTurns: squadMaxTurns(specialist.provider.name, req.maxTurns, options.maxTurns),
             callTimeoutS: specialist.callTimeoutS ?? options.callTimeoutS,
           },
           ctx.headDir,
@@ -5423,7 +5444,7 @@ function specialistCall(core: CoreDeps, options: ReviewOptions, ctx: ReviewConte
       () =>
         runProvider(
           core,
-          { ...options, maxTurns: req.maxTurns ?? options.maxTurns },
+          { ...options, maxTurns: squadMaxTurns(core.provider.name, req.maxTurns, options.maxTurns) },
           ctx.headDir,
           { ...what, label: `squad ${req.label}` },
           req.prompt,
@@ -5530,7 +5551,7 @@ async function adaptiveSquadStep(
           () =>
             runProvider(
               core,
-              { ...options, maxTurns: req.maxTurns ?? options.maxTurns },
+              { ...options, maxTurns: squadMaxTurns(core.provider.name, req.maxTurns, options.maxTurns) },
               ctx.headDir,
               { operation: ctx.since ? "re-review" : "review", label: `squad ${req.label}`, ...ctx.costTags },
               req.prompt,

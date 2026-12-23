@@ -29,6 +29,7 @@ import {
 import { PER_BATCH_USD } from "./estimate";
 import { DEFAULT_MODELS } from "./providers";
 import { baseModel as antigravityBaseModel, PRICES as ANTIGRAVITY_PRICES } from "./providers/antigravity";
+import { PRICES as CODEX_PRICES } from "./providers/codex";
 import { baseModel as opencodeBaseModel, PRICES as OPENCODE_PRICES, type OpencodeAuth } from "./providers/opencode";
 import { DEFAULT_MODE, REVIEW_MODES, parseMode, retiredModeNotice, type ReviewMode } from "./lenses";
 import { DEFAULT_EFFORT, EFFORTS, type Effort } from "./providers/types";
@@ -484,6 +485,25 @@ const CLAUDE_ID = new RegExp(`^(claude-)?(${FAMILIES.join("|")})(-|$)`);
  */
 export const isKnownClaudeModel = (model: string) => CLAUDE_ID.test(model.toLowerCase());
 
+/** Whether `model` is clearly not an OpenAI Codex model: another provider's family, an OpenCode route or a `#variant`. A custom proxy id is left to Codex. */
+export const isIncompatibleCodexModel = (model: string): boolean => {
+  const lower = model.trim().toLowerCase();
+  return (
+    model.includes("#") ||
+    isKnownClaudeModel(lower) ||
+    isKnownAntigravityModel(lower) ||
+    lower.startsWith("opencode-go/") ||
+    lower.startsWith("opencode/")
+  );
+};
+
+/** Whether `model` is an OpenAI model accepted by the Codex adapter: a priced id, or a gpt-/o<n>/codex- id without a `#variant`. */
+export const isKnownCodexModel = (model: string): boolean => {
+  if (model.includes("#")) return false;
+  const lower = model.trim().toLowerCase();
+  return Object.hasOwn(CODEX_PRICES, lower) || /^(gpt-|o[1-9](-|$)|codex-)/i.test(lower);
+};
+
 /** Whether `model` is a Gemini model accepted by the Antigravity adapter. */
 export const isKnownAntigravityModel = (model: string) => {
   const lower = model.toLowerCase();
@@ -507,6 +527,9 @@ export function skippedFileModel(provider: string, model: string, auth?: Opencod
   if (provider === "antigravity") {
     return isKnownAntigravityModel(model) ? undefined : "not a Gemini model for Antigravity (its id does not start with gemini-)";
   }
+  if (provider === "codex") {
+    return isKnownCodexModel(model) ? undefined : "not an OpenAI Codex model Wachiman knows (its id is not gpt-, o<n> or codex-...)";
+  }
   if (provider === "opencode") {
     const mode = auth ?? "subscription";
     if (mode === "api-key" && !model.includes("/")) {
@@ -515,11 +538,6 @@ export function skippedFileModel(provider: string, model: string, auth?: Opencod
     return isKnownOpencodeModel(model, mode)
       ? undefined
       : "not an OpenCode model Wachiman knows (use opencode-go/<model> or a known OpenCode Go model)";
-  }
-  if (provider === "codex") {
-    return model.includes("/") || isKnownClaudeModel(model) || isKnownAntigravityModel(model)
-      ? "not a Codex model Wachiman knows (use a bare Codex model id such as gpt-6.1-sol)"
-      : undefined;
   }
   return undefined;
 }
@@ -556,6 +574,7 @@ export function applyRepoSettings(
   opts: { where: string; warn: (line: string) => void; ranker?: boolean; local?: boolean },
 ): EngineConfig {
   const next = { ...config };
+  const alignsDefaultVerifier = (config.provider === "opencode" || config.provider === "codex") && config.verifierProvider === undefined;
   if (config.modelSource === "default" && settings.model !== undefined) {
     const skipped = skippedFileModel(config.provider, settings.model, config.opencodeAuth);
     if (skipped !== undefined) {
@@ -565,6 +584,7 @@ export function applyRepoSettings(
       next.modelSource = "file";
     }
   }
+  let verifierFromFile = false;
   let ignoredVerifier: { value: string; reason: string } | undefined;
   if (config.verifierModelSource === "default" && settings.verifierModel !== undefined) {
     const skipped = skippedFileModel(config.verifierProvider ?? config.provider, settings.verifierModel, config.opencodeAuth);
@@ -573,17 +593,15 @@ export function applyRepoSettings(
     } else {
       next.verifierModel = settings.verifierModel;
       next.verifierModelSource = "file";
+      verifierFromFile = true;
     }
   }
-  if (
-    config.modelSource === "default" &&
-    next.modelSource === "file" &&
-    config.provider === "opencode" &&
-    config.verifierProvider === undefined &&
-    next.verifierModelSource === "default"
-  ) {
+  if (!verifierFromFile && config.verifierModelSource === "default" && alignsDefaultVerifier) {
+    // On same-provider OpenCode or Codex runs, keep the default verifier aligned with the effective
+    // primary model unless `verifier_model` or `WACHIMAN_VERIFIER_MODEL` named one.
     const inherited = next.model;
-    next.verifierModel = config.verifierEffortExplicit && inherited.includes("#") ? inherited.split("#", 1)[0]! : inherited;
+    next.verifierModel =
+      config.provider === "opencode" && config.verifierEffortExplicit && inherited.includes("#") ? inherited.split("#", 1)[0]! : inherited;
   }
   if (ignoredVerifier !== undefined) {
     opts.warn(

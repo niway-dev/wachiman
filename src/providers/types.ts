@@ -49,7 +49,8 @@ export interface ProviderRequestBase {
   maxBudgetUsd: number;
   /**
    * The most agent turns this call may take. Claude Code passes it as `--max-turns`; Codex has no
-   * such flag, so that adapter ignores it. Omit it for no cap.
+   * such flag, so that adapter counts observed `command_execution` items and stops after this many
+   * commands (the `maxTurns + 1`-th is cancelled). Omit it for no cap.
    */
   maxTurns?: number;
   /**

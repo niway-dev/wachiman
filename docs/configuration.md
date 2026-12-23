@@ -209,7 +209,7 @@ applies.
 | `WACHIMAN_ASK_CEILING_USD` | number | `3` | Finite, greater than 0 | The most the questions of everyone but the operator may spend on one pull request, summed from the answers' own cost footers. The operator's questions are not limited. Used only with `askers: write`. | both |
 | `WACHIMAN_BATCH_LINES` | integer | `1000` | Whole number, greater than 0 | Changed lines per batch. | both |
 | `WACHIMAN_BATCH_CHARS` | integer | `140000` | Whole number, greater than 0 | Diff characters per batch (the comment in the code equates this to about 40k tokens at 3.5 characters a token). It counts the diff only, not the whole prompt. | both |
-| `WACHIMAN_MODEL` | string | `claude-sonnet-5-5` for `claude-code`, `gpt-6.1-sol` for `codex`, `gemini-4-neon` for `antigravity`, `opencode-go/deepseek-v4.1-flash` for `opencode` | Any string the provider accepts | The model name passed to the provider. Not validated by the engine; Codex, Antigravity and OpenCode additionally need a known price. For OpenCode a bare name is qualified with `opencode-go/` in subscription and CI `oauth-token` modes; local/CI `api-key` mode keeps it as written. Set (and not empty), it wins over `model` in `.wachiman.yml`. | both |
+| `WACHIMAN_MODEL` | string | `claude-sonnet-5-5` for `claude-code`, `gpt-6.1-sol` for `codex`, `gemini-4-neon` for `antigravity`, `opencode-go/deepseek-v4.1-flash` for `opencode` | Any string the provider accepts | The model name passed to the provider. Not validated by the engine; Codex (API-key mode), Antigravity and OpenCode additionally need a known price, while local Codex subscription mode warns once and returns `costUsd: 0, costKnown: false` (counted at the per-call cap by the engine) for an unlisted model. For OpenCode a bare name is qualified with `opencode-go/` in subscription and CI `oauth-token` modes; local/CI `api-key` mode keeps it as written. Set (and not empty), it wins over `model` in `.wachiman.yml`. | both |
 | `WACHIMAN_PROVIDER` | string | `claude-code` | `claude-code`, `codex`, `antigravity`, `opencode` | Which adapter runs the agent. Any other value is a usage error (exit 2) that lists the accepted ones. `antigravity` runs only in `wachiman local` and `wachiman ask`, on the signed-in `agy`. `opencode` runs there on the signed-in `opencode`, or in CI (`review.yml` or `wachiman-platform.yml` without a ledger) with `OPENCODE_AUTH_JSON` or `OPENCODE_API_KEY`. | n/a |
 | `WACHIMAN_PRICE_PER_MTOK` | string | unset | `input,cached_input,output[,cache_write]`: three or four numbers, each 0 or more | USD per million tokens, used to turn a provider's token counts into dollars when the model has no built-in price (Codex, Antigravity and OpenCode). Without the fourth field, cache writes are priced at 2.5 times the input rate (see [costs.md](costs.md)). Takes precedence over the built-in price, also for a model that has one. | Codex, Antigravity and OpenCode; ignored by Claude |
 | `WACHIMAN_EFFORT` | string | `high` (or `effort` in `.wachiman.yml`) | `low`, `medium`, `high`, `xhigh`, `max` | How hard the model reasons. Always passed explicitly, so a change in a provider CLI's own default cannot alter reviews. **New in v1.4.0.** Any other value is a usage error (exit 2). Antigravity and OpenCode clamp it to what the model accepts. See [Reasoning effort](#reasoning-effort). | all |
@@ -217,10 +217,10 @@ applies.
 | `WACHIMAN_RANKER_URL` | string | `https://api.typesafe.ai/v1/systemone` | an https URL, or http to `localhost`, `127.0.0.1`, `[::1]` | Where the ranker sends findings. Any other address makes no call. The reusable workflows do not pass it, so in CI the ranker always uses the default. | local |
 | `TYPESAFE_API_KEY` | secret | unset | your TypeSafe key | The ranker's key. Without it the ranker makes no call. Never given to the reviewing agent. | both |
 | `WACHIMAN_MODE` | string | `patrol` (or `mode` in `.wachiman.yml`) | `patrol` | The review mode. `patrol-v2` and `detective` are retired and read as `patrol`, with one notice; any other value is a warning and the review runs as patrol. See [Review modes](#review-modes). | both |
-| `WACHIMAN_MAX_TURNS` | integer | `40` | Whole number, greater than 0 | Most agent turns one provider call may take. **New in v1.4.0.** Normal batches take 5–12 turns; the cap only stops a looping run. See [Turn cap and call timeout](#turn-cap-and-call-timeout). | Claude: sent as `--max-turns`. OpenCode: sent as the session agent's `steps`. Codex and Antigravity: no such flag; ignored |
+| `WACHIMAN_MAX_TURNS` | integer | `40` | Whole number, greater than 0 | Most agent turns one provider call may take. **New in v1.4.0.** Normal batches take 5–12 turns; the cap only stops a looping run. See [Turn cap and call timeout](#turn-cap-and-call-timeout). | Claude: sent as `--max-turns`. OpenCode: sent as the session agent's `steps`. Codex: kills at the `maxTurns + 1`-th observed `command_execution` (a command-count proxy for turns). Antigravity: no such flag; ignored |
 | `WACHIMAN_CALL_TIMEOUT_S` | integer | `900` | Whole number, greater than 0 | Wall-clock seconds one provider call may run. Past it the process is killed (`SIGKILL`) and the call ends as `timeout`, with cost reported as 0 because the CLI prints nothing before it ends. **New in v1.4.0.** See [Turn cap and call timeout](#turn-cap-and-call-timeout). | both |
 | `WACHIMAN_ON_PROVIDER_UNAVAILABLE` | string | `warn` | `warn`, `fail` | When every call is rejected for a reason on the reviewer's side (no credit, bad key, persistent rate limit): `warn` posts a notice and finishes green, `fail` posts it and throws. In `wachiman local`, `warn` also degrades an auxiliary role whose preflight fails to the primary provider, and `fail` exits 2. Any other value is a usage error (exit 2). | both |
-| `WACHIMAN_VERIFY` | flag | on | `1`, `true`, `0`, `false` | The verifier call after the batches ([verification](features/verify.md)). Any other value is a usage error (exit 2). `local --no-verify` turns it off for one run. **New in v1.10.0; on by default since v2.0.0.** Unset means on, and `0` or `false` turns it off. With a provider that has no verifier model the default stays off. | both; with `codex` it needs `WACHIMAN_VERIFIER_MODEL` |
+| `WACHIMAN_VERIFY` | flag | on | `1`, `true`, `0`, `false` | The verifier call after the batches ([verification](features/verify.md)). Any other value is a usage error (exit 2). `local --no-verify` turns it off for one run. **New in v1.10.0; on by default since v2.0.0.** Unset means on, and `0` or `false` turns it off. With a provider that has no verifier model the default stays off. | both |
 | `WACHIMAN_VERIFY_BUDGET_USD` | number | `1` | Finite, greater than 0 | The verifier's reserve out of `WACHIMAN_BUDGET_USD`, at most half of it. | both |
 | `WACHIMAN_CONFIDENCE` | flag | off | `1`, `true`, `0`, `false` | PR Confidence: the claims call, the grade and the description block ([page](pr-confidence.md)). Any other value is a usage error (exit 2). | pull request reviews only |
 | `WACHIMAN_PRIORITY_TRIAL` | flag | off | `1` | The finding priority A/B ([finding priority](features/finding-priority.md)): each pull request review shows either the Important/Nit word or the Priority row, chosen by a hash of the repository and the pull request number, so a push never changes it; the result records `arm` (`word` or `priority`). `priority` and `rank` are computed in both arms. Only the exact value `1` turns it on; off, every review shows the priority and the result has no `arm`. Never applies to `wachiman local`. | pull request reviews only |
@@ -274,20 +274,19 @@ How values are read:
 | Workflow input | `effort` (default empty: `effort` in `.wachiman.yml`, else `high`) |
 | Environment variable | `WACHIMAN_EFFORT` (default `high`, or `effort` in `.wachiman.yml`) |
 | Accepted values | `low`, `medium`, `high`, `xhigh`, `max` |
-| Applies to | All providers. Claude Code gets `--effort <value>`; Codex gets `-c model_reasoning_effort="<value>"`; Antigravity maps the effort into its model slug and flag; OpenCode appends the clamped `#variant` suffix to its `-m` model. |
+| Applies to | All providers. Claude Code gets `--effort <value>`; Codex gets `-c model_reasoning_effort="<value>"` clamped per family (`max` -> `xhigh` on Sol/Codex, kept on Astra); Antigravity maps the effort into its model slug and flag; OpenCode appends the clamped `#variant` suffix to its `-m` model. |
 | Where it is shown | The footer of every review and of every `comment` answer, as `effort <value>` ([cli.md](cli.md#what-it-posts)). |
 
 How it is read:
 
 - The effort is always explicit. Leaving it unset does not keep a model or CLI default: the engine
-  uses `high` and passes it to the provider on every call.
-- The value is passed as written, without translation. The engine only checks it against the five
-  names above; whether the chosen model supports that level is up to the provider.
-- A value outside the list is a usage error: the run stops before any call with
+  uses `high` (and `auto` in `wachiman local` on Codex, Antigravity and OpenCode) and passes it to
+  the provider on every call.
+- The engine checks only the five names above; each adapter may clamp the value to what its model accepts (Antigravity, OpenCode and Codex do). A value outside the list is a usage error: the run stops before any call with
   `WACHIMAN_EFFORT must be one of low, medium, high, xhigh, max, got "…".` and exit 2. There
   is no silent fallback to `high`. Case matters: `High` is rejected.
 - A set but empty variable counts as unset, so an empty `effort` input means the file's `effort`, else `high`.
-- `auto` is also accepted, by `WACHIMAN_EFFORT` and by `effort` in `.wachiman.yml`, in `wachiman local` (and `wachiman loop`) only: the effort is then picked from the size and risk of the change (`low`, `medium` or `high`, and the verifier's) and logged on stderr. Both the Antigravity and OpenCode providers use it when nothing else is set. `wachiman ask` keeps `medium` silently; in CI / non-local runs `auto` falls back to `high` with a warning. See [Antigravity](providers/antigravity.md#adaptive-effort-effort-auto) and [OpenCode](providers/opencode.md#models-variants-effort-and-cost).
+- `auto` is also accepted, by `WACHIMAN_EFFORT` and by `effort` in `.wachiman.yml`, in `wachiman local` (and `wachiman loop`) only: the effort is then picked from the size and risk of the change (`low`, `medium` or `high`, and the verifier's) and logged on stderr. Antigravity, OpenCode and Codex use it when nothing else is set. `wachiman ask` keeps `medium` silently; in CI / non-local runs `auto` falls back to `high` with a warning. See [Antigravity](providers/antigravity.md#adaptive-effort-effort-auto) and [OpenCode](providers/opencode.md#models-variants-effort-and-cost).
 - Claude Code accepts `--effort` from version 2.1.72 (per a comment in the adapter). The workflow's
   pinned `claude_code_version` is newer; if you run the CLI yourself, use at least that version.
 
@@ -391,7 +390,7 @@ v1.4.0**; v1.3.0 has neither (its only hard limit was a fixed 15 minutes for Cod
 | Environment variable | `WACHIMAN_MAX_TURNS` | `WACHIMAN_CALL_TIMEOUT_S` |
 | Accepted values | A whole number greater than 0 | A whole number greater than 0 |
 | Claude Code | Passed as `--max-turns`. A call that reaches it ends as `turns` and returns no review. | The process is ended with `SIGKILL` and the call ends as `timeout`. |
-| Codex | Ignored: `codex exec` has no such flag. | Same limit and signal as Claude Code. |
+| Codex | Observed `command_execution` cap: kills the child at the `maxTurns + 1`-th unique command and reports `turns` with `costKnown: false`, keeping completed-turn usage. A proxy for turns, not a dollar cap. | Same limit and signal as Claude Code. |
 | Antigravity | Ignored. | Same limit and signal as Claude Code. |
 | OpenCode | Passed as the session agent's `steps` (`agents.wachiman-reviewer.steps`). | Same limit and signal as Claude Code; an interrupted call reports an unknown cost. |
 
@@ -649,10 +648,11 @@ What "cap" means depends on the provider:
 
 - **Claude Code:** the call's cap is passed as `--max-budget-usd`, a soft, client-side limit. A
   call can overshoot it, so a review can spend more than `budget_usd`.
-- **Codex:** the cap is never enforced. Cost is estimated from the token counts Codex reports,
-  using the price table or `WACHIMAN_PRICE_PER_MTOK`, and the only hard limit on a call is its
-  run time (`WACHIMAN_CALL_TIMEOUT_S`, 15 minutes by default, after which the process is
-  killed). There is no turn cap. Budgets still decide how many calls
+- **Codex:** the dollar cap is never enforced. Cost is estimated from the token counts Codex
+  reports, using the price table or `WACHIMAN_PRICE_PER_MTOK`. A call is bounded by its run time
+  (`WACHIMAN_CALL_TIMEOUT_S`, 15 minutes by default, after which the process is killed) and by
+  the observed command cap (`WACHIMAN_MAX_TURNS`, a command-count proxy for turns; the child is
+  killed at the `maxTurns + 1`-th unique `command_execution`). Budgets still decide how many calls
   start, but not how much one call spends. Antigravity and OpenCode also estimate cost from tokens
   and enforce only the time limit; OpenCode also maps the turn cap to the session agent's `steps`.
 
@@ -1212,7 +1212,7 @@ Each of these is a fixed behaviour of the engine at this release:
 | `Neither ANTHROPIC_API_KEY nor CLAUDE_CODE_OAUTH_TOKEN is set` / `OPENAI_API_KEY is not set` / `Neither OPENCODE_AUTH_JSON nor OPENCODE_API_KEY is set` | Missing credential outside a dry run (for OpenCode CI, both variable names are shown). | 1 |
 | `OPENCODE_AUTH_JSON is not valid JSON` | The CI OpenCode subscription export is not JSON; export it again with `opencode auth export --standalone opencode`. | 1 |
 | `The Claude Code binary "claude" did not run (--version)` / `The Codex binary "codex" did not run (--version)` / `The Antigravity binary "agy" did not run (--version)` / `The OpenCode binary "opencode" did not run (--version)` | The binary is missing or broken. | 1 |
-| `No price is known for model "…"` | A Codex, Antigravity or OpenCode model without a built-in price and without `WACHIMAN_PRICE_PER_MTOK`. | 1 |
+| `No price is known for model "…"` | A Codex (API-key mode), Antigravity or OpenCode model without a built-in price and without `WACHIMAN_PRICE_PER_MTOK`. Local Codex subscription mode instead warns once and returns `costUsd: 0, costKnown: false` (counted at the per-call cap by the engine). | 1 |
 | `The operator login is empty.` / `…is still the template placeholder "…".` | `comment` ran with an empty or placeholder operator. | 1 |
 | Workflow annotation `operator is not set` | The `operator` input is empty or a placeholder. | job fails |
 
