@@ -1,6 +1,6 @@
 ---
 title: Codex provider
-description: The second reading adapter, `codex exec`: its read-only sandbox, its time-only bound, its pinned models and why it stays out of CI.
+description: The second reading adapter, `codex exec`: its read-only sandbox, its time and observed command bounds, its pinned models and why it stays out of CI.
 lastVerified: 2026-12-22
 paths:
   - src/providers/codex.ts
@@ -27,9 +27,11 @@ family reads the change ([record](../research/2026-12-11-providers-record.md#why
 2. Each call starts in an empty scratch directory with a fresh `CODEX_HOME`, a read-only sandbox,
    `-c agents.enabled=false` and the features in `DISABLED_FEATURES` turned off. The prompt gives
    the head's absolute path.
-3. The call is bounded by `WACHIMAN_CALL_TIMEOUT_S` only. Its cost is priced from token usage
-   afterwards (or `costUsd: 0, costKnown: false` for an unlisted subscription model, counted at its
-   cap by the engine).
+3. The call is bounded by `WACHIMAN_CALL_TIMEOUT_S` and by an observed command cap: `WACHIMAN_MAX_TURNS`
+   counts unique `command_execution` items from streaming JSONL stdout and kills `codex exec` at
+   the `maxTurns + 1`-th command (`terminalReason: "turns"`, `costKnown: false`, completed-turn
+   usage kept). Its cost is priced from token usage afterwards (or `costUsd: 0, costKnown: false`
+   for an unlisted subscription model, counted at its cap by the engine).
 
 ## Modes & flags
 
@@ -58,15 +60,22 @@ family reads the change ([record](../research/2026-12-11-providers-record.md#why
   other Sol, Codex and Astra ids are unlisted until priced explicitly. `classifyProviderError` maps
   OpenAI underscore auth and billing codes (`invalid_api_key`, `refresh_token_*`, `token_expired`,
   `usage_limit_reached`).
-- **Codex calls are bounded by time only:** `codex exec` has no spend cap or turn cap, so the
-  adapter ignores the dollar cap and `WACHIMAN_MAX_TURNS`. A killed call still reports the cost it
-  has, which can be below what it spent.
+- **Codex calls are bounded by time and an observed command cap:** `codex exec` has no spend cap or
+  turn flag, so the adapter ignores the dollar cap, watches JSONL stdout incrementally, dedupes
+  `item.started`/`item.completed` by `item.id`, and kills the child at the `maxTurns + 1`-th unique
+  `command_execution` (`WACHIMAN_MAX_TURNS`, default 40), reporting `terminalReason: "turns"`,
+  `isError: true`, `errorText: "command limit reached (<maxTurns>)"`, `costKnown: false` and any
+  completed-turn usage. The wall-clock timeout stays independent and reports `terminalReason:
+  "timeout"`. The command cap is a proxy for turns, not a USD cap; a killed call still reports the
+  cost it has, which can be below what it spent.
 - **Codex never runs with an OIDC request token:** when `wachiman-platform.yml` sets a ledger URL, a
   provider other than `claude-code` is a usage error (`src/config.ts`). Without a ledger, the
   engine does not refuse Codex by name; `preflight` fails because the reusable workflows install no
   `codex` binary.
-- **Local Codex lends one file:** only `auth.json` is copied into each call's fresh home; the
-  flags, write-back and leak check are in [local review on Codex](local-codex.md#contracts).
+- **Local Codex lends one file:** only `auth.json` is copied into each call's fresh home; parallel
+  calls serialize lend/write-back through an in-process lock per canonical sign-in home, and a
+  write-back never overwrites a newer sign-in. The flags, write-back and leak check are in
+  [local review on Codex](local-codex.md#contracts).
 - **K9 units stay local:** a CI run keeps one provider and one key, so `src/config.ts`
   refuses `WACHIMAN_K9_PROVIDERS` and the other cross-provider role variables outside
   `wachiman local`. Codex K9 calls keep the 300-second cap; other providers use
@@ -125,14 +134,15 @@ family reads the change ([record](../research/2026-12-11-providers-record.md#why
   `auth.json` existence (a stale file looks signed in) or reading the credential. *Reopen when:*
   `codex login status` contacts the network, stops reflecting sign-in state, or local mode stops
   lending `auth.json`.
-- **Codex is not in the reusable workflows.** Its Linux sandbox on GitHub runners and the
-  `CODEX_API_KEY` path have not been checked. *Rejected:* adding a Codex install step now, which
-  would offer a provider the CI checks have not run. *Reopen when:* both checks pass on
-  `ubuntu-latest` with an API key.
-- **Codex has no dollar cap; the adapter bounds calls by time and prices tokens afterwards.** `codex exec`
-  has no spend or turn limit to pass, so time is the only bound it enforces. *Rejected:* a fixed
-  per-call dollar figure, which the CLI cannot enforce. *Reopen when:* `codex exec`
-  exposes a spend or turn limit.
+- **Codex is not in the reusable workflows.** Its Linux sandbox has been verified on a Linux host
+  with `codex-cli 0.174.0`, but not on GitHub runners, and the `CODEX_API_KEY` path has not been
+  checked. *Rejected:* adding a Codex install step now, which would offer a provider the CI checks
+  have not run. *Reopen when:* both checks pass on `ubuntu-latest` with an API key.
+- **Codex has no dollar cap; the adapter bounds calls by time and observed commands, then prices
+  tokens afterwards.** `codex exec` has no spend cap to pass, so the adapter enforces the wall-clock
+  limit and kills at the `maxTurns + 1`-th observed `command_execution` as a proxy for turns.
+  *Rejected:* a fixed per-call dollar figure, which the CLI cannot enforce, or leaving repeated
+  commands unbounded until the timeout. *Reopen when:* `codex exec` exposes a spend or turn limit.
 - **K9 units and role routing can run on another local provider, only locally, as an experiment
   with a gate.** On one 13-bug catalogue version 1's detective mode on Sonnet and on Opus each found
   defects the other missed; mixing a second family is the hypothesis, and a K9 unit's output has no
@@ -166,9 +176,15 @@ family reads the change ([record](../research/2026-12-11-providers-record.md#why
   Codex budgets are only as accurate as that table.
 - A Codex K9 unit sends its prompt's code to OpenAI through the developer's ChatGPT account; the stderr line
   `k9 providers: ...` names each unit's provider before any call (`src/local.ts`). Each unit is one more
-  call with no spend cap of its own (only time bounds it), priced by the adapter's estimate; Codex quotas are
-  narrower, so a call can fail mid-review, and a quota failure costs the failed call plus one primary call. Parallel calls share one Codex refresh token. The fallback acts on any error
+  call with no spend cap of its own (only time and the observed command cap bound it), priced by the adapter's estimate; Codex quotas are
+  narrower, so a call can fail mid-review, and a quota failure costs the failed call plus one primary call. Parallel calls share one Codex refresh token, while lend/write-back of `auth.json` is serialized in process. The fallback acts on any error
   result, so its cause shows only in the log text.
+- One Codex turn can run several `command_execution` items; the cap counts commands, so a read-heavy
+  batch can hit `WACHIMAN_MAX_TURNS` earlier than a Claude turn count would suggest. Raise
+  `WACHIMAN_MAX_TURNS` if a legitimate Codex batch is cut off at the command cap. Codex adaptive-squad
+  calls use `WACHIMAN_MAX_TURNS` (default 40) rather than Claude's fixed 10/18-turn squad limits,
+  because Codex counts individual shell commands.
 - Codex refuses some models on a ChatGPT sign-in; see the [Codex page](../providers/codex.md).
-- The Codex Linux sandbox has not been verified; the checks ran on macOS only
-  ([SECURITY.md](../../SECURITY.md) lists the trust assumption).
+- The Codex Linux sandbox was verified on a Linux host with `codex-cli 0.174.0` by the opt-in test
+  (`WACHI_CODEX_LINUX_SANDBOX=1 bun test test/codex-sandbox-linux.test.ts`); GitHub runners are not
+  verified yet ([SECURITY.md](../../SECURITY.md) lists the trust assumption).

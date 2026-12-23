@@ -51,11 +51,13 @@ them. It is on by default and is not a mode: it runs inside [patrol](patrol.md).
    closed-contract window language, open contracts, unproven claims) go through the lead so it can answer
    `escalate: false` ($0 specialists) when a pull request has no real risk. When the lead runs alongside
    pinned hazards, pinned tasks are merged ahead of lower-priority lead tasks so they cannot be crowded out.
-6. The lead (`src/squad/prompts.ts`, at most 10 turns, budget the smaller of one call's budget and the room)
+6. The lead (`src/squad/prompts.ts`, at most 10 turns, budget the smaller of one call's budget and the room;
+   Codex uses `WACHIMAN_MAX_TURNS` instead because it counts individual shell commands)
    names tasks, each with a playbook: `between`, `outside`, `twice`, `settle`, `spec` (parser/regex/grammar
    edge cases), `omission` (forwarded option, reset or cleanup omitted on another path) — written once in
    `src/squad/playbooks.ts` — or `custom`. `exhaustive` tells it to name one task per distinct risk.
-7. Specialists run in parallel (each capped at 18 turns, `SPECIALIST_MAX_TURNS`, with its diff scoped to the
+7. Specialists run in parallel (each capped at 18 turns, `SPECIALIST_MAX_TURNS`, or `WACHIMAN_MAX_TURNS`
+   on Codex, with its diff scoped to the
    files named in `start`, `other_side` and `open_also` up to 24 KB, `SPECIALIST_DIFF_CHARS`, and instructed
    to use ranged reads), each with an equal share of the room left, and answer `breaks`, `safe` or
    `cannot_tell`. A `breaks` answer becomes a finding; findings on files the change touched but the review
