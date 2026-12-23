@@ -970,7 +970,7 @@ function describeArrayMismatch(value: unknown[], schema: Record<string, unknown>
   return undefined;
 }
 
-function resolveStructuredOutput(
+export function resolveStructuredOutput(
   sources: readonly string[],
   fallbackTail: string | undefined,
   schema: object,

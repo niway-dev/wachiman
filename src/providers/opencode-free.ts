@@ -18,6 +18,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { InterruptedError } from "./claude-code";
 import { parsePrice, type Price } from "./codex";
 import { classifyProviderError } from "./errors";
 import {
@@ -30,9 +31,8 @@ import {
   findEscapingSymlinks,
   leaksKey,
   locatePrompt,
-  matchesSchema,
-  parseJsonText,
   readEvents,
+  resolveStructuredOutput,
   schemaPrompt,
 } from "./opencode";
 import { spawnCapture } from "./spawn";
@@ -302,6 +302,9 @@ export class OpencodeFreeProvider implements ProviderAdapter {
       });
       const durationMs = Date.now() - started;
       const timedOut = run.error?.code === "ETIMEDOUT";
+      if (!timedOut && (run.signal === "SIGINT" || run.signal === "SIGTERM")) {
+        throw new InterruptedError(`opencode was stopped by ${run.signal}`);
+      }
       if (!timedOut && run.error) {
         throw new Error(`opencode did not run (status ${run.status}): ${run.error}`);
       }
@@ -310,23 +313,26 @@ export class OpencodeFreeProvider implements ProviderAdapter {
       }
       const events = readEvents(run.stdout ?? "");
       const succeeded = !timedOut && run.status === 0 && events.errors.length === 0 && events.stepFinishes > 0;
-      let structuredOutput: unknown;
-      if (request.outputSchema && succeeded) {
-        for (const candidate of [events.lastStepText, events.lastTextEvent, events.allText]) {
-          const parsed = parseJsonText(candidate);
-          if (parsed !== undefined && matchesSchema(parsed, request.outputSchema)) {
-            structuredOutput = parsed;
-            break;
-          }
-        }
-      }
+      const finalStepAdmitted =
+        events.stepCompleted && events.lastStepFinishReason !== "tool-calls" && events.lastStepFinishReason !== "error";
+      const resolved =
+        request.outputSchema && succeeded && finalStepAdmitted
+          ? resolveStructuredOutput(
+              [events.finalStepText, events.lastTextEvent].filter((s): s is string => Boolean(s)),
+              events.finalStepText,
+              request.outputSchema,
+            )
+          : undefined;
+      const structuredOutput = resolved?.value;
+      const schemaDiagnostic = resolved?.diagnostic;
       const hitMaxTurns =
-        succeeded &&
-        request.outputSchema !== undefined &&
-        structuredOutput === undefined &&
+        !timedOut &&
+        run.status === 0 &&
+        events.errors.length === 0 &&
         request.maxTurns !== undefined &&
-        events.stepFinishes >= request.maxTurns;
-      const isError = !succeeded || (request.outputSchema !== undefined && structuredOutput === undefined);
+        events.stepFinishes >= request.maxTurns &&
+        (request.outputSchema ? structuredOutput === undefined : events.lastStepFinishReason === "tool-calls");
+      const isError = !succeeded || hitMaxTurns || (request.outputSchema !== undefined && structuredOutput === undefined);
       const errorText =
         isError && !timedOut
           ? [
@@ -337,7 +343,9 @@ export class OpencodeFreeProvider implements ProviderAdapter {
               hitMaxTurns
                 ? `opencode-free reached the ${request.maxTurns}-turn limit before returning valid JSON matching the requested schema`
                 : succeeded && request.outputSchema && structuredOutput === undefined
-                  ? "opencode did not return valid JSON matching the requested schema"
+                  ? schemaDiagnostic
+                    ? `opencode did not return valid JSON matching the requested schema (${schemaDiagnostic})`
+                    : "opencode did not return valid JSON matching the requested schema"
                   : undefined,
               run.stderr?.trim(),
             ]

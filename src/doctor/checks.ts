@@ -232,7 +232,7 @@ function toolRow(ctx: DoctorContext, id: "bun" | "git" | "tar", min?: number[]):
 
 type NonClaudeProvider = Exclude<ProviderName, "claude-code">;
 
-const NON_CLAUDE_PROVIDERS: readonly NonClaudeProvider[] = ["codex", "antigravity", "opencode"];
+const NON_CLAUDE_PROVIDERS: readonly NonClaudeProvider[] = ["codex", "antigravity", "opencode", "opencode-free"];
 const isNonClaudeProvider = (value: unknown): value is NonClaudeProvider =>
   typeof value === "string" && (NON_CLAUDE_PROVIDERS as readonly string[]).includes(value);
 
@@ -401,7 +401,7 @@ function probeProvider(ctx: DoctorContext, provider: NonClaudeProvider): Provide
         provider,
         status: "missing",
         evidence: `${provider}: binary not found or did not answer --version`,
-        fix: `install the ${provider} CLI`,
+        fix: `install the ${PROVIDER_BINARY[provider]} CLI`,
       };
     }
     const versionText = version.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? "version unknown";

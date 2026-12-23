@@ -2,10 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { describeCall } from "../call-message";
 import { loadConfig } from "../config";
 import { localProviderAllowed } from "../local";
 import { skippedFileModel } from "../repo-settings";
 import { getProvider, PROVIDER_NAMES, UnknownProviderError } from "./index";
+import { InterruptedError } from "./claude-code";
 import {
   buildFreeChildEnv,
   buildOpencodeFreeArgs,
@@ -152,8 +154,62 @@ describe("OpencodeFreeProvider preflight and run", () => {
     expect(res.costKnown).toBe(true);
     expect(res.usage).toEqual({ input: 1000, output: 250, cacheRead: 500, cacheWrite: 0 });
     const dumped = readFileSync(envDump, "utf8");
-    expect(dumped).toContain("wachiman-review-opencode-free-");
-    expect(dumped).not.toContain(process.env.HOME ?? "/unlikely-home");
+    const homeLine = dumped
+      .split("\n")
+      .find((line) => line.startsWith("HOME="))
+      ?.slice("HOME=".length);
+    const dataLine = dumped
+      .split("\n")
+      .find((line) => line.startsWith("XDG_DATA_HOME="))
+      ?.slice("XDG_DATA_HOME=".length);
+    expect(homeLine).toContain("wachiman-review-opencode-free-");
+    expect(homeLine).not.toBe(process.env.HOME);
+    expect(dataLine).toContain("wachiman-review-opencode-free-");
+  });
+
+  test("rejects structured output emitted in an earlier step when the final step stops on tool-calls", async () => {
+    const head = tmp("wachiman-of-finalstep-");
+    const bin = fakeBinary(`
+      cat >/dev/null
+      echo '{"type":"step_start"}'
+      echo '{"type":"text","part":{"text":"{\\"ok\\":true}"}}'
+      echo '{"type":"step_finish","part":{"reason":"tool-calls","tokens":{"input":100,"output":20}}}'
+      echo '{"type":"step_start"}'
+      echo '{"type":"step_finish","part":{"reason":"tool-calls","tokens":{"input":100,"output":20}}}'
+    `);
+    const provider = new OpencodeFreeProvider({ model: DEFAULT_OPENCODE_FREE_MODEL, effort: "low", binary: bin });
+    const res = await provider.run({
+      cwd: head,
+      addDirs: [],
+      allowedTools: ["read", "glob", "grep"],
+      maxBudgetUsd: 1,
+      maxTurns: 2,
+      outputSchema: { type: "object", required: ["ok"], properties: { ok: { type: "boolean" } } },
+      promptViaStdin: true,
+      prompt: "review",
+    });
+    expect(res.isError).toBe(true);
+    expect(res.structuredOutput).toBeUndefined();
+    expect(res.terminalReason).toBe("turns");
+  });
+
+  test("turns SIGINT/SIGTERM kills into InterruptedError so Ctrl-C aborts remaining batches", async () => {
+    const head = tmp("wachiman-of-sigint-");
+    const bin = fakeBinary(`
+      cat >/dev/null
+      kill -TERM $$
+    `);
+    const provider = new OpencodeFreeProvider({ model: DEFAULT_OPENCODE_FREE_MODEL, effort: "low", binary: bin });
+    await expect(
+      provider.run({
+        cwd: head,
+        addDirs: [],
+        allowedTools: ["read", "glob", "grep"],
+        maxBudgetUsd: 1,
+        promptViaStdin: true,
+        prompt: "review",
+      }),
+    ).rejects.toBeInstanceOf(InterruptedError);
   });
 
   test("classifies maxTurns exhaustion without schema output as terminalReason turns", async () => {
@@ -246,5 +302,35 @@ describe("opencode-free wiring in registry, config, local and repo-settings", ()
     expect(skippedFileModel("opencode-free", "claude-sonnet-5-5")).toContain("not an OpenCode free model");
     expect(skippedFileModel("opencode-free", "opencode-go/deepseek-v4.1-flash")).toContain("not an OpenCode free model");
     expect(skippedFileModel("opencode-free", "opencode/deepseek-v4.1-flash-free")).toBeUndefined();
+
+    const rateLimited = describeCall({
+      label: "batch 1",
+      provider: "opencode-free",
+      credential: "subscription",
+      isError: true,
+      terminalReason: "error",
+      providerError: "rate_limit",
+      turns: 1,
+      durationMs: 1000,
+      costUsd: 0,
+      errorText: "provider.free-limit: Free usage limit reached",
+    });
+    expect(rateLimited).toContain("OpenCode Free rate-limited the call");
+    expect(rateLimited).not.toContain("Claude");
+    expect(rateLimited).not.toContain("opencode auth login");
+
+    const authRejected = describeCall({
+      label: "batch 1",
+      provider: "opencode-free",
+      credential: "subscription",
+      isError: true,
+      terminalReason: "error",
+      providerError: "auth",
+      turns: 1,
+      durationMs: 1000,
+      costUsd: 0,
+    });
+    expect(authRejected).toContain("OpenCode Free refused the call");
+    expect(authRejected).not.toContain("opencode auth login");
   });
 });

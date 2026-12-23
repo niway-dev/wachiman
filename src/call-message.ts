@@ -56,6 +56,18 @@ function describeSubscriptionRefusal(
   providerError: ProviderErrorClass | undefined,
   api: string,
 ): string | undefined {
+  if (provider === "opencode-free") {
+    switch (providerError) {
+      case "auth":
+        return `❌ ${head}: OpenCode Free refused the call: the free model request was rejected (opencode-free uses no login). Check that the model is in OpenCode's current free catalog.${api}`;
+      case "billing":
+        return `❌ ${head}: OpenCode Free refused the call: the free tier's usage limit stopped it. Wait for the quota to reset, then re-run.${api}`;
+      case "rate_limit":
+        return `⏳ ${head}: OpenCode Free rate-limited the call. Wait for the free-tier quota or burst limit to reset, then re-run.${api}`;
+      default:
+        return undefined;
+    }
+  }
   const loginHint =
     provider === "opencode"
       ? "Run `opencode auth login`."
