@@ -39,6 +39,9 @@ jobs:
     uses: niway-dev/wachiman/.github/workflows/review.yml@v1
     with:
       operator: EDIT-THIS-github-login
+      # provider: opencode     # review on OpenCode instead of Claude Code (docs/providers/opencode.md)
+      # opencode_version: 2.6.6   # pinned OpenCode version when provider is opencode
+      # opencode_sha256: ""    # optional SHA-256 of the OpenCode platform tarball (empty: npm dist.integrity)
       # review_on_push: false   # review only on open, ready for review and `/wachiman review`
       # push_debounce_seconds: 180   # a push waits this long first; a newer push cancels it unspent (0 = no wait)
       # pr_confidence: true     # trial: grade whether the diff does what the title and body say, in the description (docs/pr-confidence.md)
@@ -50,4 +53,6 @@ jobs:
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      # OPENCODE_AUTH_JSON: ${{ secrets.OPENCODE_AUTH_JSON }}   # OpenCode subscription export (`opencode auth export --standalone opencode`); wins over OPENCODE_API_KEY
+      # OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}       # OpenCode Console API key; used when OPENCODE_AUTH_JSON is empty
       # TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}   # optional, your own key for the ranker

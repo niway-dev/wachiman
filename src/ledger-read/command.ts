@@ -1,45 +1,98 @@
 /**
- * `wachiman ledger connect <url> | disconnect | pull [--since <n>d]` (docs/features/spend-report.md). `pull` is the only
- * command here that makes a request, and only to the URL the user connected, with `GET /v1/entries`.
- * The token is read from standard input without echo and never printed.
+ * `wachiman ledger connect <url> | disconnect | pull [--since <n>d] | push | sync-config` (docs/features/spend-report.md).
+ * `pull` reads `GET /v1/entries`; `push` posts finished local runs for the current GitHub repository to `POST /v1/ingest`;
+ * `sync-config` manages the stored machine label. The token is read from standard input without echo and never printed.
  */
 import { wachimanHome } from "../accounts/config";
 import { UsageError } from "../config";
+import type { PushDeps } from "../ledger-sync/push";
 import { deleteCredentials, normaliseLedgerUrl, resolveCredentials, writeCredentials, credentialsPath } from "./credentials";
 import { DEFAULT_PULL_DAYS, MAX_PULL_DAYS, pullLedger, realPullDeps, type PullDeps } from "./pull";
 
-export const ledgerUsage = `wachiman ledger connect <url>            ask for the read token (not echoed) and keep it, mode 0600
+export const ledgerUsage = `wachiman ledger connect <url>            ask for the ledger token (read or sync-scoped; not echoed) and keep it, mode 0600
 wachiman ledger disconnect              delete the stored credentials
-wachiman ledger pull [--since <n>d]     download the last ${DEFAULT_PULL_DAYS} days (at most ${MAX_PULL_DAYS}) of the ledger's entries`;
+wachiman ledger pull [--since <n>d]     download the last ${DEFAULT_PULL_DAYS} days (at most ${MAX_PULL_DAYS}) of the ledger's entries
+wachiman ledger push [--dry-run] [--machine <label>]
+                                       upload finished local runs for the current GitHub repository to POST /v1/ingest
+wachiman ledger sync-config [--machine <label>] [--status]
+                                       configure on-demand local sync settings`;
+export const syncUsage = "wachiman sync [--dry-run] [--machine <label>]  top-level alias of `wachiman ledger push`";
 
-export type LedgerArgs = { action: "connect"; url: string } | { action: "disconnect" } | { action: "pull"; sinceDays?: number };
+export type LedgerArgs =
+  | { action: "connect"; url: string }
+  | { action: "disconnect" }
+  | { action: "pull"; sinceDays?: number }
+  | { action: "push"; dryRun?: boolean; machine?: string }
+  | { action: "sync-config"; machine?: string; status?: boolean };
+
+const flagName = (arg: string) => {
+  const eq = arg.indexOf("=");
+  return { name: eq === -1 ? arg : arg.slice(0, eq), eq };
+};
+const flagValue = (arg: string, rest: string[], index: number, eq: number, flag: string): string => {
+  const value = eq === -1 ? rest[index + 1] : arg.slice(eq + 1);
+  if (value === undefined || value === "" || value.startsWith("-")) throw new UsageError(`${flag} takes a value.`);
+  return value;
+};
+
+function parsePullArgs(rest: string[]): LedgerArgs {
+  let sinceDays: number | undefined;
+  for (let i = 0; i < rest.length; i++) {
+    const arg = rest[i]!;
+    const { name, eq } = flagName(arg);
+    if (name !== "--since") throw new UsageError(`ledger pull does not take "${arg}".`);
+    const v = eq === -1 ? rest[++i] : arg.slice(eq + 1);
+    if (v === undefined || !/^\d+d$/.test(v)) throw new UsageError(`--since takes a number of days such as 7d, got "${v ?? ""}".`);
+    sinceDays = Number.parseInt(v, 10);
+    if (sinceDays < 1 || sinceDays > MAX_PULL_DAYS) throw new UsageError(`--since takes 1 to ${MAX_PULL_DAYS} days.`);
+  }
+  return { action: "pull", ...(sinceDays !== undefined ? { sinceDays } : {}) };
+}
+
+function parsePushArgs(rest: string[]): LedgerArgs {
+  let dryRun = false;
+  let machine: string | undefined;
+  for (let i = 0; i < rest.length; i++) {
+    const arg = rest[i]!;
+    const { name, eq } = flagName(arg);
+    if (name === "--dry-run" && eq === -1) dryRun = true;
+    else if (name === "--machine") {
+      machine = flagValue(arg, rest, i, eq, "--machine");
+      if (eq === -1) i++;
+    } else throw new UsageError(`ledger push does not take "${arg}".`);
+  }
+  return { action: "push", ...(dryRun ? { dryRun: true } : {}), ...(machine ? { machine } : {}) };
+}
+
+function parseSyncConfigArgs(rest: string[]): LedgerArgs {
+  const args: Extract<LedgerArgs, { action: "sync-config" }> = { action: "sync-config" };
+  for (let i = 0; i < rest.length; i++) {
+    const arg = rest[i]!;
+    const { name, eq } = flagName(arg);
+    if (name === "--status" && eq === -1) args.status = true;
+    else if (name === "--machine") {
+      args.machine = flagValue(arg, rest, i, eq, "--machine");
+      if (eq === -1) i++;
+    } else throw new UsageError(`ledger sync-config does not take "${arg}".`);
+  }
+  return args;
+}
 
 export function parseLedgerArgs(argv: string[]): LedgerArgs | { help: true } {
   const [action, ...rest] = argv;
   if (action === undefined || action === "--help" || action === "-h") return { help: true };
   if (rest.includes("--help") || rest.includes("-h")) return { help: true };
   if (action === "connect") {
-    if (rest.length !== 1 || rest[0].startsWith("--")) throw new UsageError("ledger connect takes one argument: the ledger URL.");
-    return { action, url: rest[0] };
+    if (rest.length !== 1 || rest[0]!.startsWith("--")) throw new UsageError("ledger connect takes one argument: the ledger URL.");
+    return { action, url: rest[0]! };
   }
   if (action === "disconnect") {
     if (rest.length > 0) throw new UsageError("ledger disconnect takes no argument.");
     return { action };
   }
-  if (action === "pull") {
-    let sinceDays: number | undefined;
-    for (let i = 0; i < rest.length; i++) {
-      const arg = rest[i];
-      const eq = arg.indexOf("=");
-      const name = eq === -1 ? arg : arg.slice(0, eq);
-      if (name !== "--since") throw new UsageError(`ledger pull does not take "${arg}".`);
-      const v = eq === -1 ? rest[++i] : arg.slice(eq + 1);
-      if (v === undefined || !/^\d+d$/.test(v)) throw new UsageError(`--since takes a number of days such as 7d, got "${v ?? ""}".`);
-      sinceDays = Number.parseInt(v, 10);
-      if (sinceDays < 1 || sinceDays > MAX_PULL_DAYS) throw new UsageError(`--since takes 1 to ${MAX_PULL_DAYS} days.`);
-    }
-    return { action, ...(sinceDays !== undefined ? { sinceDays } : {}) };
-  }
+  if (action === "pull") return parsePullArgs(rest);
+  if (action === "push") return parsePushArgs(rest);
+  if (action === "sync-config") return parseSyncConfigArgs(rest);
   throw new UsageError(`Unknown ledger action "${action}".`);
 }
 
@@ -82,10 +135,80 @@ export interface LedgerIo {
   stderr: (text: string) => void;
   readToken?: () => Promise<string>;
   pull?: PullDeps;
+  push?: PushDeps;
+}
+
+interface PushSummary {
+  dryRun: boolean;
+  repository: string;
+  account?: string;
+  batches: number;
+  runs: number;
+  calls: number;
+  skipped: number;
+  droppedCalls: number;
+  accepted: number;
+  updated: number;
+  duplicate: number;
+  confirmed: number;
+}
+
+function pushSummary(result: PushSummary): string {
+  const noun = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  const batches = `${result.batches} ${result.batches === 1 ? "batch" : "batches"}`;
+  const counts = `${noun(result.runs, "run")} (${noun(result.calls, "call")})`;
+  const skipped = result.skipped > 0 ? `, ${result.skipped} skipped` : "";
+  const dropped = result.droppedCalls > 0 ? `, ${result.droppedCalls} call(s) past the per-run limit skipped` : "";
+  if (result.dryRun)
+    return `Dry run: ${counts} for ${result.repository} would be sent in ${batches}${skipped}${dropped}; nothing was sent.\n`;
+  if (result.batches === 0) {
+    if (result.skipped > 0)
+      return `Nothing to push: ${noun(result.skipped, "finished local run")} for ${result.repository} skipped (missing or unsafe ingest fields).\n`;
+    return `Nothing to push: no finished local runs for ${result.repository}.\n`;
+  }
+  return `Pushed ${result.confirmed} of ${counts} for ${result.repository} in ${batches} to account ${result.account ?? "unknown"}: ${result.accepted} accepted, ${result.updated} updated, ${result.duplicate} duplicate${skipped}${dropped}.\n`;
+}
+
+async function runSyncConfig(args: Extract<LedgerArgs, { action: "sync-config" }>, home: string, io: LedgerIo): Promise<number> {
+  const { readSyncConfig, writeSyncConfig, validateMachineLabel } = await import("../ledger-sync/config.ts");
+  const current = readSyncConfig(home);
+  const next = { ...current };
+  let changed = false;
+  if (args.machine !== undefined) {
+    validateMachineLabel(args.machine);
+    next.machineLabel = args.machine;
+    changed = true;
+  }
+  if (changed) writeSyncConfig(home, next);
+  const final = changed ? readSyncConfig(home) : current;
+  io.stdout(`Ledger sync: on-demand (current repository only), machine label ${final.machineLabel ?? "(none)"}.\n`);
+  return 0;
+}
+
+async function runPush(
+  args: Extract<LedgerArgs, { action: "push" }>,
+  home: string,
+  env: Record<string, string | undefined>,
+  io: LedgerIo,
+): Promise<number> {
+  const { pushUsage, realPushDeps } = await import("../ledger-sync/push.ts");
+  const result = await pushUsage(
+    home,
+    env,
+    {
+      ...(args.dryRun ? { dryRun: true } : {}),
+      ...(args.machine ? { machine: args.machine } : {}),
+    },
+    io.push ?? realPushDeps,
+  );
+  io.stdout(pushSummary(result));
+  return 0;
 }
 
 export async function runLedger(args: LedgerArgs, env: Record<string, string | undefined>, io: LedgerIo): Promise<number> {
   const home = wachimanHome(env);
+  if (args.action === "push") return runPush(args, home, env, io);
+  if (args.action === "sync-config") return runSyncConfig(args, home, io);
   if (args.action === "connect") {
     const url = normaliseLedgerUrl(args.url);
     const token = (await (io.readToken ?? (() => readSecretLine(io.stderr)))()).trim();

@@ -88,6 +88,7 @@ import { projectCommands } from "./wizard/command";
 import { DEFAULT_ISOLATED_NAME, setupProfile } from "./profiles";
 import { resetConfidence } from "./fidelity/sink";
 import { getProvider, PROVIDER_NAMES, UnknownProviderError } from "./providers";
+import type { OpencodePreflightCache } from "./providers/opencode";
 import { parseSetupFlags } from "./setup/args";
 import { failureDocument, printDocument } from "./init/json";
 import { telemetryState } from "./init/telemetry";
@@ -543,10 +544,10 @@ async function dispatch(argv: string[], env: Record<string, string | undefined>)
     if (mode === "usage") {
       return await runUsage(argv.slice(1), env, { stdout: (text) => writeAll(1, text), stderr: (line) => console.error(line) });
     }
-    if (mode === "ledger") {
-      // Before extractRepoDir: no repository is read. The only command that contacts the ledger (docs/features/spend-report.md).
-      const parsed = parseLedgerArgs(argv.slice(1));
-      if ("help" in parsed) return (writeAll(1, commandHelp(["ledger"])!), 0);
+    if (mode === "ledger" || mode === "sync") {
+      // docs/cli.md#ledger
+      const parsed = mode === "sync" ? parseLedgerArgs(["push", ...argv.slice(1)]) : parseLedgerArgs(argv.slice(1));
+      if ("help" in parsed) return (writeAll(1, commandHelp([mode])!), 0);
       return await runLedger(parsed, env, { stdout: (text) => writeAll(1, text), stderr: (text) => void process.stderr.write(text) });
     }
     if (mode === "pr-state") {
@@ -666,11 +667,17 @@ async function dispatch(argv: string[], env: Record<string, string | undefined>)
     const effective = routeMode(mode, commentLine, env.REQUEST ?? "", loaded.mention);
     const routed =
       effective === "comment" ? { ...loaded, trigger: "comment" } : effective === "threads" ? { ...loaded, trigger: "thread" } : loaded;
-    const mainProvider = (c: typeof routed) => getProvider(c.provider, c);
+    const opencodePreflightCache: { value?: OpencodePreflightCache } = {};
+    const mainProvider = (c: typeof routed) => getProvider(c.provider, { ...c, opencodePreflightCache });
     // The verifier is its own adapter on its own model, always at effort high (docs/features/verify.md).
     let verifier =
       routed.verify && mode !== "threads"
-        ? getProvider(routed.provider, { ...routed, model: routed.verifierModel, effort: routed.verifierEffort })
+        ? getProvider(routed.provider, {
+            ...routed,
+            model: routed.verifierModel,
+            effort: routed.verifierEffort,
+            opencodePreflightCache,
+          })
         : undefined;
     let provider = mainProvider(routed);
     required(env, "GH_TOKEN");
@@ -715,7 +722,12 @@ async function dispatch(argv: string[], env: Record<string, string | undefined>)
     // The base file's `verifier_model` reaches the verifier only through a rebuilt adapter: it was built from the
     // workflow's values before the file was read. A model it cannot use falls back to the workflow's value.
     if (verifier && config.verifierModel !== routed.verifierModel) {
-      const rebuilt = getProvider(config.provider, { ...config, model: config.verifierModel, effort: config.verifierEffort });
+      const rebuilt = getProvider(config.provider, {
+        ...config,
+        model: config.verifierModel,
+        effort: config.verifierEffort,
+        opencodePreflightCache,
+      });
       try {
         rebuilt.preflight();
         verifier = rebuilt;

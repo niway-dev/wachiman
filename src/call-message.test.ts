@@ -92,6 +92,60 @@ describe("describeCall", () => {
     }
   });
 
+  test("OpenCode CI refusals name the matching credential and never Claude's secrets", () => {
+    const oauth = describeCall({
+      ...base,
+      isError: true,
+      terminalReason: "error",
+      providerError: "auth",
+      credential: "oauth-token",
+      provider: "opencode",
+      errorText: "401",
+    });
+    expect(oauth).toContain("OpenCode refused");
+    expect(oauth).toContain("OPENCODE_AUTH_JSON");
+    expect(oauth).toContain("opencode auth export --standalone opencode");
+    expect(oauth).not.toContain("CLAUDE_CODE_OAUTH_TOKEN");
+    expect(oauth).not.toContain("ANTHROPIC_API_KEY");
+
+    const billing = describeCall({
+      ...base,
+      isError: true,
+      terminalReason: "error",
+      providerError: "billing",
+      credential: "oauth-token",
+      provider: "opencode",
+    });
+    expect(billing).toContain("OpenCode refused");
+    expect(billing).toContain("OPENCODE_AUTH_JSON");
+    expect(billing).toContain("OPENCODE_API_KEY");
+    expect(billing).not.toContain("CLAUDE_CODE_OAUTH_TOKEN");
+
+    const apiKey = describeCall({
+      ...base,
+      isError: true,
+      terminalReason: "error",
+      providerError: "auth",
+      credential: "api-key",
+      provider: "opencode",
+      errorText: "401",
+    });
+    expect(apiKey).toContain("the OpenCode API refused the call");
+    expect(apiKey).toContain("OPENCODE_API_KEY");
+    expect(apiKey).not.toContain("ANTHROPIC_API_KEY");
+
+    const rate = describeCall({
+      ...base,
+      isError: true,
+      terminalReason: "error",
+      providerError: "rate_limit",
+      credential: "oauth-token",
+      provider: "opencode",
+    });
+    expect(rate).toContain("OpenCode rate-limited");
+    expect(rate).not.toContain("Claude rate-limited");
+  });
+
   test("budget, turn and time limits are named", () => {
     expect(describeCall({ ...base, isError: true, terminalReason: "budget" })).toBe(
       "💸 batch 1/2: stopped at its budget after 3 turns, $0.31.",

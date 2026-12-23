@@ -34,7 +34,7 @@ import {
   webFetchRefusal,
   withContextGraphFlag,
 } from "./local";
-import { getProvider, UnknownProviderError } from "./providers";
+import { getProvider } from "./providers";
 import type { Effort, ProviderAdapter, ProviderResult } from "./providers/types";
 import { parseAskArgs } from "./local-ask";
 import { parseLoopArgs } from "./loop/command";
@@ -2832,13 +2832,24 @@ describe("opencode local wiring", () => {
     expect(() => localProviderAllowed("other", {}, {})).toThrow("or on OpenCode, your signed-in `opencode`");
   });
 
-  test("getProvider refuses opencode outside local mode", () => {
-    expect(() => getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high" })).toThrow(
-      UnknownProviderError,
-    );
-    expect(() => getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high" })).toThrow(
-      "The opencode provider runs only in `wachiman local` and `wachiman ask`, on your signed-in `opencode` or an explicit OPENCODE_API_KEY opt-in (WACHIMAN_OPENCODE_AUTH=api-key): there is no CI route.",
-    );
+  test("getProvider builds opencode in CI from CI credentials while local keeps its explicit mode", () => {
+    const saved = { auth: process.env.OPENCODE_AUTH_JSON, key: process.env.OPENCODE_API_KEY };
+    try {
+      delete process.env.OPENCODE_AUTH_JSON;
+      delete process.env.OPENCODE_API_KEY;
+      expect(getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high" }).auth).toBe("api-key");
+      expect(() =>
+        getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high" }).preflight(),
+      ).toThrow("OPENCODE_AUTH_JSON");
+      expect(
+        getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high", auth: "subscription" }).auth,
+      ).toBe("subscription");
+    } finally {
+      if (saved.auth === undefined) delete process.env.OPENCODE_AUTH_JSON;
+      else process.env.OPENCODE_AUTH_JSON = saved.auth;
+      if (saved.key === undefined) delete process.env.OPENCODE_API_KEY;
+      else process.env.OPENCODE_API_KEY = saved.key;
+    }
   });
 
   test("openLocalSession opens opencode in api-key mode only when WACHIMAN_OPENCODE_AUTH=api-key, without the unused-key note", () => {

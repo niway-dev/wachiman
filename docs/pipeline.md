@@ -726,8 +726,8 @@ What this page cannot promise, in the order a reader is most likely to rely on i
   rights can move the floating `v1` tag and so change the code every `@v1` consumer runs with its
   key ([#8](https://github.com/niway-dev/wachiman/issues/8)). `@v1` is the default, so that risk is
   accepted for consumers who follow it ([architecture invariants](architecture.md)); exact tags are protected by a ruleset that has an admin bypass ([releasing](releasing.md)).
-- **Providers.** Two adapters exist, Claude Code and Codex ([providers](features/providers.md)).
-  The reusable workflow installs only Claude Code.
+- **Providers.** Adapters exist for Claude Code, Codex, Antigravity and OpenCode ([providers](features/providers.md)).
+  The reusable workflow installs Claude Code or OpenCode (`provider: opencode`); neither Codex nor Antigravity is installed there.
 - **Unverified.** [SECURITY.md](../SECURITY.md) lists what has not been verified, including that
   the sibling-checkout layout and the hardening flags have been through a full paid review. This
   page does not claim more than that list.

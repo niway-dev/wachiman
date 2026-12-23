@@ -7,7 +7,7 @@
 import { plain, type Paint } from "./wizard/tone";
 import { askUsage } from "./local-ask";
 import { dashboardUsage } from "./store/command";
-import { ledgerUsage } from "./ledger-read/command";
+import { ledgerUsage, syncUsage } from "./ledger-read/command";
 import { doctorUsage } from "./doctor/run";
 import { historyUsage } from "./history/command";
 import { initUsage } from "./init/args";
@@ -476,8 +476,8 @@ const dashboardPage: Page = {
 
 const LEDGER_EXIT: readonly Row[] = [
   ["0", "Done"],
-  ["1", "The ledger could not be reached, refused the token or answered something unexpected"],
-  ["2", "Usage error, or pull with no ledger connected"],
+  ["1", "The ledger could not be reached, refused the token or repository, or answered something unexpected"],
+  ["2", "Usage error, no GitHub origin remote on push, DO_NOT_TRACK on push, or pull/push with no ledger connected"],
 ];
 const ledgerPage = (usage: string, summary: string, options: readonly Row[], examples: string[]): Page => ({
   usage,
@@ -490,14 +490,20 @@ const ledgerPage = (usage: string, summary: string, options: readonly Row[], exa
 });
 const ledgerRoot = ledgerPage(
   ledgerUsage,
-  "Connect with a read token (not the workflow's `ledger_url`) and download the spend ledger's entries, so status and dashboard can show Actions runs next to laptop runs. Only pull and --refresh make a request, and no run data is ever sent from the laptop. Run `wachiman ledger <subcommand> --help` for one of them.",
+  "Connect with a ledger token (not the workflow's `ledger_url`), download the spend ledger's entries, and upload finished local runs for the current GitHub repository from ~/.wachiman/usage.sqlite on demand. `pull` and `push` make a request only when you run them; local reviews never sync automatically. Run `wachiman ledger <subcommand> --help` for one of them.",
   [],
-  ["wachiman ledger connect https://ledger.example.com", "wachiman ledger pull --since 14d"],
+  ["wachiman ledger connect https://ledger.example.com", "wachiman ledger pull --since 14d", "wachiman ledger push --dry-run"],
 );
+const pushOptions: readonly Row[] = [
+  ["--dry-run", "Print how many runs and calls for the current repository would be sent, without a request or marking rows. Default: off"],
+  ["--machine <label>", "Override the stored machine label for this push (1 to 64 safe characters)"],
+];
+const pushSummary =
+  "Upload finished local runs for the current GitHub repository from ~/.wachiman/usage.sqlite to the connected ledger in batches of at most 50 (POST /v1/ingest). Refuses repositories without a GitHub origin remote before any request; marks uploaded_at only for confirmed ids; refuses read-only tokens (403 forbidden) and unlinked repositories (403 not_linked).";
 const ledgerSubs: Record<string, Page> = {
   connect: ledgerPage(
     "wachiman ledger connect <url>",
-    "Ask for the read token on standard input (not echoed) and keep it in ~/.wachiman/ledger/credentials.json, mode 0600.",
+    "Ask for the ledger token (read or sync-scoped) on standard input (not echoed) and keep it in ~/.wachiman/ledger/credentials.json, mode 0600.",
     [["<url>", "https, or http only for localhost, 127.0.0.1 or [::1]"]],
     ["wachiman ledger connect https://ledger.example.com"],
   ),
@@ -513,8 +519,25 @@ const ledgerSubs: Record<string, Page> = {
     [["--since <n>d", "How many days back. Default: 35; at most 92"]],
     ["wachiman ledger pull", "wachiman ledger pull --since 7d"],
   ),
+  push: ledgerPage("wachiman ledger push [--dry-run] [--machine <label>]", pushSummary, pushOptions, [
+    "wachiman ledger push",
+    "wachiman ledger push --dry-run",
+  ]),
+  "sync-config": ledgerPage(
+    "wachiman ledger sync-config [--machine <label>] [--status]",
+    "Read or change on-demand local sync settings in ~/.wachiman/ledger/sync.json (mode 0600).",
+    [
+      ["--machine <label>", "Store the machine label sent with each batch (1 to 64 safe characters)"],
+      ["--status", "Print the current sync settings"],
+    ],
+    ["wachiman ledger sync-config --machine laptop-1", "wachiman ledger sync-config --status"],
+  ),
 };
 const ledgerPageWithSubs: Page = { ...ledgerRoot, options: undefined, subs: ledgerSubs };
+const syncPage: Page = ledgerPage(syncUsage, "Top-level alias of `wachiman ledger push`.", pushOptions, [
+  "wachiman sync",
+  "wachiman sync --dry-run",
+]);
 
 const usageImportPage: Page = {
   usage: "wachiman usage import",
@@ -1208,6 +1231,7 @@ const PAGES: Readonly<Record<string, Page>> = {
   status: statusPage,
   dashboard: dashboardPage,
   ledger: ledgerPageWithSubs,
+  sync: syncPage,
   usage: usagePage,
   setup: setupPage,
   init: initPage,
@@ -1310,7 +1334,7 @@ export function rootHelp(paint: Paint = plain): string {
       ["history", "Browse findings and record verdicts"],
       ["status", "Show local usage and estimated cost"],
       ["dashboard", "Export a local usage dashboard"],
-      ["ledger", "Download GitHub Actions spend from the ledger"],
+      ["ledger", "Read from or sync with the spend ledger"],
       ["usage", "Import saved runs into the local usage log, or repair duplicates"],
       ["pr-state", "Read what Wachiman needs next on a pull request"],
     ]),

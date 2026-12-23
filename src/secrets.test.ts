@@ -86,6 +86,7 @@ describe("envSecrets", () => {
     expect(found).toContain(opencodeKey);
     expect(found).not.toContain("short");
     expect(found).not.toContain("should-never-be-collected-1234567890");
+    expect(envSecrets({ OPENCODE_API_KEY: "opencode-synthetic-key-1234567890" })).toEqual(["opencode-synthetic-key-1234567890"]);
   });
 });
 

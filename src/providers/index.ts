@@ -3,7 +3,13 @@ import { ClaudeCodeProvider, resolveClaudeAuth, type ClaudeAuth } from "./claude
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { CodexProvider } from "./codex";
-import { OpencodeProvider, type OpencodePreflightCache } from "./opencode";
+import {
+  OpencodeProvider,
+  OPENCODE_API_KEY_VAR,
+  OPENCODE_AUTH_JSON_VAR,
+  resolveOpencodeAuth,
+  type OpencodePreflightCache,
+} from "./opencode";
 import type { Effort, ProviderAdapter } from "./types";
 
 export type { NeutralTool, ProviderAdapter, ProviderRequest, ProviderResult } from "./types";
@@ -79,17 +85,21 @@ export function getProvider(
     return new AntigravityProvider({ model: options.model, effort: options.effort, priceOverride: options.pricePerMTok });
   }
   if (name === "opencode") {
-    if (options.auth !== "subscription" && options.auth !== "api-key") {
-      throw new UnknownProviderError(
-        "The opencode provider runs only in `wachiman local` and `wachiman ask`, on your signed-in `opencode` or an explicit OPENCODE_API_KEY opt-in (WACHIMAN_OPENCODE_AUTH=api-key): there is no CI route.",
-      );
-    }
+    // Local callers pass their explicit mode. CI omits `auth`: OPENCODE_AUTH_JSON wins over
+    // OPENCODE_API_KEY, and only a dry run with neither variable falls back to the machine's login.
+    const ci = options.auth === undefined;
+    const auth =
+      options.auth ??
+      (options.dryRun && !process.env[OPENCODE_AUTH_JSON_VAR] && !process.env[OPENCODE_API_KEY_VAR]
+        ? "subscription"
+        : resolveOpencodeAuth(process.env));
     return new OpencodeProvider({
       model: options.model,
       effort: options.effort,
-      auth: options.auth,
+      auth,
       priceOverride: options.pricePerMTok,
       preflightCache: options.opencodePreflightCache,
+      ci,
     });
   }
   throw new UnknownProviderError(`Unknown provider "${name}". Accepted values: ${PROVIDER_NAMES.join(", ")}.`);

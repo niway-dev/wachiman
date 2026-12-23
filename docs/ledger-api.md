@@ -31,7 +31,9 @@ A reserve and a record also carry an optional `jobKey`, and a settle and a recor
 
 The engine calls only `POST /v1/reserve`, `POST /v1/settle` and `POST /v1/record`. The other three
 routes (`GET /v1/today`, `GET /v1/entries`, `GET /v1/public-key`) serve dashboards and receipt
-verification.
+verification. A laptop can additionally upload its finished local runs with the opt-in
+[`POST /v1/ingest`](#local-run-sync-post-v1ingest) route, using a sync-scoped token instead of an Actions OIDC
+token.
 
 All bodies and responses are JSON (`Content-Type: application/json`). Amounts are USD as JSON
 numbers. A ledger may store them as it likes (the hosted one uses integer micro-dollars) but must
@@ -325,10 +327,18 @@ entry:
   "run_id": "42", "run_attempt": "1", "trigger": "synchronize", "forced": false,
   "state": "settled", "reservedUsd": 3, "settledUsd": 1.42,
   "created_at": "2026-11-12T10:00:00.000Z", "settled_at": "2026-11-12T10:04:00.000Z",
+  "source": "actions",
   "calls": [ … ],
   "review": { … }
 }
 ```
+
+`source` is additive: it is `"actions"` or `"local"`, and an absent field defaults to `"actions"`.
+`"local"` marks a laptop run uploaded through [`POST /v1/ingest`](#local-run-sync-post-v1ingest). It is kept so
+a ledger can unify laptop and Actions spend by repository without ever counting a local run
+against the daily or weekly limit. A client that reads Actions figures must ignore entries whose
+`source` is `"local"`, or it double-counts them; `wachiman ledger pull` stores them in the day files
+but `status` and `dashboard` skip them when building Actions rows.
 
 `review` is optional: an entry has it only when the run sent valid review counts and the ledger kept
 them. A client must read an entry with no `review` (a run from an older engine, a thread reply, an
@@ -423,6 +433,88 @@ the same. Answer 200, never 400, for a bad `review`. An implementation may store
 
 **The receipt does not change.** The signed payload stays exactly
 `{ account, repository, run_id, usd, day }`; `review` and `jobKey` are not in it.
+
+### Local run sync: `POST /v1/ingest`
+
+A developer may explicitly upload finished laptop runs from `~/.wachiman/usage.sqlite` with a
+sync-scoped bearer token. The `review` and `jobKey` additions do not apply to this route.
+
+**Authentication.** `Authorization: Bearer <sync-token>`, where the token is issued for the one
+account that may receive the runs.
+
+| Answer | When |
+| --- | --- |
+| 401 `{"reason":"unauthorized","detail":"…"}` | the token is missing, invalid, revoked or expired |
+| 403 `{"reason":"forbidden","detail":"…"}` | the token is valid but read-only; a read token cannot upload |
+| 403 `{"reason":"not_linked","detail":"…"}` | a run's `project.repository` is missing or is not linked and approved on the token's account; nothing in the batch is stored |
+| 400 `{"reason":"bad_request","detail":"…"}` | malformed JSON, wrong content type, or a limit or field outside the rules below |
+
+**Limits.** `Content-Type: application/json`; at most 512 KiB of body; 1 to 50 runs per batch; 0 to
+200 calls per run; amounts in USD from 0 to 1000; no redirects; a 30-second client timeout. The
+client splits a batch when either the run count or the serialized body would pass a limit.
+
+**Request body:**
+
+```json
+{
+  "schema": 1,
+  "machine": { "id": "<uuid>", "label": "<optional 1..64 safe chars>" },
+  "runs": [
+    {
+      "id": "<run uuid, 1..64 [A-Za-z0-9_-]>",
+      "project": { "key": "<repo_key>", "name": "<display name>", "repository": "<owner/repo>" },
+      "command": "local | loop | ask | seed",
+      "targetKind": "branch | commit | range | working-tree | pull-request",
+      "pr": null,
+      "state": "complete | failed",
+      "stop": "success | budget | turns | timeout | error | no result | null",
+      "engineVersion": "<version>",
+      "effort": "<effort or null>",
+      "startedAt": "<ISO-8601 UTC>",
+      "endedAt": "<ISO-8601 UTC or null>",
+      "spentUsd": 0.42,
+      "findings": { "blocker": 0, "fix": 1, "consider": 2, "info": 0, "muted": 0 },
+      "calls": [ /* exact same Call shape as POST /v1/settle */ ]
+    }
+  ]
+}
+```
+
+`calls` uses the fields of [Calls](#calls). `project.repository` is a required normalized GitHub
+`owner/repo` slug; the client refuses to send when the current repository has no GitHub `origin`
+remote, and the ledger refuses any run whose repository is missing or not linked and approved on the
+account with `403 {"reason":"not_linked","detail":"…"}` and stores nothing. `machine` carries one
+random id per laptop database and an optional user-chosen label of 1 to 64 safe characters.
+
+**Zero-code guarantee.** A run body is rebuilt from an allowlist: run id, project key, display
+name and normalized GitHub `owner/repo`, closed-list command and target kind, `pr: null`, closed-list
+state and stop, version, effort, UTC timestamps, the spent amount, finding counts by severity and
+the closed call shape. It never carries a file path, branch name, commit SHA, diff, prompt, finding
+title or text, email or credential/token. The ledger must not accept or store other fields from
+this route.
+
+**Idempotency.** An upload is keyed by `(account, source='local', id)`. A batch is idempotent per
+run id:
+
+| Incoming | Stored row | Result | List |
+| --- | --- | --- | --- |
+| unseen id | none | insert the run with `source='local'` and its calls | `accepted` |
+| `state: "complete"` | same id in `failed` | update state, totals, findings and calls | `updated` |
+| `state: "complete"` | same id already `complete` | no-op | `duplicate` |
+| either state | same id with the same state | no-op | `duplicate` |
+
+**Response 200:**
+
+```json
+{ "account": "acct-1", "accepted": ["…"], "updated": ["…"], "duplicate": ["…"] }
+```
+
+The client marks its local rows uploaded only for ids confirmed in one of the three lists.
+
+**Limit invariant.** Local runs (`source='local'`) **never** count against the daily or weekly CI
+spend limits. `POST /v1/reserve`, `GET /v1/today` limit figures and any limit check consider only
+Actions runs. `GET /v1/entries` may still return local entries beside Actions ones, labelled with
+`"source": "local"` as described under [`GET /v1/entries`](#get-v1entries).
 
 ## Calls
 

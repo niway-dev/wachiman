@@ -575,8 +575,6 @@ export function applyRepoSettings(
       next.verifierModelSource = "file";
     }
   }
-  // On same-provider OpenCode runs, keep the default verifier aligned with the file's model (e.g. `*-fast`)
-  // unless `verifier_model` or `WACHIMAN_VERIFIER_MODEL` named one; a skipped `verifier_model` still inherits.
   if (
     config.modelSource === "default" &&
     next.modelSource === "file" &&

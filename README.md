@@ -30,15 +30,18 @@ warns you and lets you decide; the Spanish word comes from the English one.
 ## Install
 
 ```sh
-npm i -g wachiman      # stable 1.x line; or: bun add -g wachiman
-npm i -g wachiman@next # current v2 beta; or: bun add -g wachiman@next
+npm i -g wachiman      # or: bun add -g wachiman
 wachiman --version
 wachiman init          # set up this project: local reviews, GitHub Actions, or both
 ```
 
-Plain `npm i -g wachiman` installs the stable 1.x line from npm's `latest` tag; `wachiman@next`
-installs the current v2 beta. To try the beta and run a first local review, follow
-[Try the v2 beta](docs/local-review.md#try-the-v2-beta).
+That installs the stable 1.x line. To install the current v2 beta instead:
+
+```sh
+npm i -g wachiman@next # or: bun add -g wachiman@next
+```
+
+[Try the v2 beta](docs/local-review.md#try-the-v2-beta) goes from there to a first local review.
 
 You need Node 20 or later and, for local reviews, Claude Code (`claude`) signed in. The package
 installs [Bun](https://bun.sh) for you through its `bun` dependency (a 23 to 42 MB download); with

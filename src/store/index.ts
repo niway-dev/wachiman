@@ -27,7 +27,7 @@ import { replay } from "../history/match";
 import { listLedgerAccounts, readDayFile } from "../ledger-read/files";
 
 /** Bump when a table or a column changes: an index of another version is rebuilt, never read. */
-export const INDEX_SCHEMA_VERSION = 5;
+export const INDEX_SCHEMA_VERSION = 6;
 
 export const INDEX_FILE = "index.sqlite";
 export const indexPath = (wachimanHome: string) => join(wachimanHome, INDEX_FILE);
@@ -290,6 +290,7 @@ function fillLedger(db: Database, root: string, warn: (line: string) => void) {
         continue;
       }
       for (const e of entries) {
+        if (e.source === "local") continue;
         if (seen.has(e.id)) continue;
         seen.add(e.id);
         entry.run(

@@ -32,19 +32,23 @@ import {
   matchesSchema,
   MODEL_VARIANTS,
   normalizeModel,
+  OPENCODE_API_KEY_VAR,
+  OPENCODE_AUTH_JSON_VAR,
   OpencodeProvider,
+  opencodeAuthJsonSecrets,
   opencodeModelArg,
   parseJsonText,
   prettyModel,
   PRICES,
   readEvents,
   reportSeedDiagnostics,
+  resolveOpencodeAuth,
   schemaPrompt,
   seedIsolatedOpencodeDb,
   signedInAuthList,
   stripOptionalNulls,
 } from "./opencode";
-import { DEFAULT_MODELS, getProvider, PROVIDER_NAMES, UnknownProviderError } from "./index";
+import { DEFAULT_MODELS, getProvider, PROVIDER_NAMES } from "./index";
 import { EFFORTS } from "./types";
 
 const temps: string[] = [];
@@ -84,6 +88,9 @@ describe("the model slug and the effort", () => {
     expect(opencodeModelArg("gemini-4-argon", "max")).toBe("opencode-go/gemini-4-argon#high");
     expect(opencodeModelArg("qwen3.8-max", "high")).toBe("opencode-go/qwen3.8-max#medium");
     expect(opencodeModelArg("qwen3.8-max", "max")).toBe("opencode-go/qwen3.8-max#xhigh");
+    expect(opencodeModelArg("minimax-m4", "low")).toBe("opencode-go/minimax-m4#low");
+    expect(opencodeModelArg("minimax-m4", "medium")).toBe("opencode-go/minimax-m4#medium");
+    expect(opencodeModelArg("minimax-m4", "high")).toBe("opencode-go/minimax-m4#high");
   });
 
   test("a pre-suffixed #variant is passed untouched, and an unknown model gets no suffix", () => {
@@ -119,6 +126,90 @@ describe("the model slug and the effort", () => {
     expect(opencodeModelArg("opencode-go/deepseek-v4.1-flash", "high", "api-key")).toBe("opencode-go/deepseek-v4.1-flash#high");
     expect(opencodeModelArg("deepseek-v4.1-flash", "high", "api-key")).toBe("deepseek-v4.1-flash");
     expect(buildOpencodeArgs({ model: "deepseek-v4.1-flash", effort: "high", auth: "api-key" })).toContain("deepseek-v4.1-flash");
+  });
+
+  test("oauth-token mode qualifies bare model names like subscription mode", () => {
+    expect(normalizeModel("deepseek-v4.1-flash", "oauth-token")).toBe("opencode-go/deepseek-v4.1-flash");
+    expect(normalizeModel("anthropic/claude-haiku-5-5", "oauth-token")).toBe("anthropic/claude-haiku-5-5");
+    expect(baseModel("deepseek-v4.1-flash#high", "oauth-token")).toBe("opencode-go/deepseek-v4.1-flash");
+    expect(opencodeModelArg("deepseek-v4.1-flash", "medium", "oauth-token")).toBe("opencode-go/deepseek-v4.1-flash#low");
+  });
+});
+
+describe("CI OpenCode credentials", () => {
+  const AUTH_JSON = JSON.stringify([
+    {
+      id: "opencode-go",
+      active: true,
+      value: {
+        type: "oauth",
+        refresh: "refresh-token-1234567890abcdef",
+        access: "access-token-1234567890abcdef",
+        metadata: { accountID: "account-123", email: "developer@example.com" },
+      },
+    },
+  ]);
+
+  test("OPENCODE_AUTH_JSON wins over OPENCODE_API_KEY when non-empty, with no fallback", () => {
+    expect(OPENCODE_AUTH_JSON_VAR).toBe("OPENCODE_AUTH_JSON");
+    expect(OPENCODE_API_KEY_VAR).toBe("OPENCODE_API_KEY");
+    expect(resolveOpencodeAuth({ OPENCODE_AUTH_JSON: AUTH_JSON, OPENCODE_API_KEY: "key" })).toBe("oauth-token");
+    expect(resolveOpencodeAuth({ OPENCODE_AUTH_JSON: AUTH_JSON })).toBe("oauth-token");
+    expect(resolveOpencodeAuth({ OPENCODE_API_KEY: "key" })).toBe("api-key");
+    expect(resolveOpencodeAuth({ OPENCODE_AUTH_JSON: "", OPENCODE_API_KEY: "key" })).toBe("api-key");
+    expect(resolveOpencodeAuth({})).toBe("api-key");
+  });
+
+  test("opencodeAuthJsonSecrets extracts the long credential strings from an auth export and ignores invalid JSON", () => {
+    const secrets = opencodeAuthJsonSecrets(AUTH_JSON);
+    expect(secrets).toContain("refresh-token-1234567890abcdef");
+    expect(secrets).toContain("access-token-1234567890abcdef");
+    expect(secrets).toContain("developer@example.com");
+    expect(secrets).not.toContain("opencode-go");
+    expect(opencodeAuthJsonSecrets("not-json")).toEqual([]);
+    expect(opencodeAuthJsonSecrets(undefined)).toEqual([]);
+  });
+
+  test("oauth-token mode never forwards OPENCODE_AUTH_JSON or OPENCODE_API_KEY to the child", () => {
+    const env = {
+      PATH: "/usr/bin",
+      OPENCODE_AUTH_JSON: AUTH_JSON,
+      OPENCODE_API_KEY: "opencode-secret-key-1234567890",
+    };
+    const child = buildChildEnv(
+      env,
+      {
+        xdgConfigHome: "/scratch/xdg",
+        auth: "oauth-token",
+        includeApiKey: true,
+        xdgDataHome: "/scratch/data",
+        xdgStateHome: "/scratch/state",
+      },
+      "linux",
+    );
+    expect(child).not.toHaveProperty("OPENCODE_AUTH_JSON");
+    expect(child).not.toHaveProperty("OPENCODE_API_KEY");
+    expect(child.XDG_DATA_HOME).toBe("/scratch/data");
+    expect(child.XDG_CONFIG_HOME).toBe("/scratch/xdg");
+  });
+
+  test("leaksSecret checks every secret extracted from OPENCODE_AUTH_JSON as well as OPENCODE_API_KEY", () => {
+    const saved = { auth: process.env.OPENCODE_AUTH_JSON, key: process.env.OPENCODE_API_KEY };
+    process.env.OPENCODE_AUTH_JSON = AUTH_JSON;
+    process.env.OPENCODE_API_KEY = "opencode-secret-key-1234567890";
+    try {
+      const provider = new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "oauth-token" });
+      expect(provider.leaksSecret(["text access-token-1234567890abcdef here"])).toBe(true);
+      expect(provider.leaksSecret(["text refresh-token-1234567890abcdef here"])).toBe(true);
+      expect(provider.leaksSecret(["opencode-secret-key-1234567890"])).toBe(true);
+      expect(provider.leaksSecret([[..."access-token-1234567890abcdef"].reverse().join("")])).toBe(true);
+      expect(provider.leaksSecret(["clean output"])).toBe(false);
+    } finally {
+      if (saved.auth === undefined) delete process.env.OPENCODE_AUTH_JSON;
+      else process.env.OPENCODE_AUTH_JSON = saved.auth;
+      if (saved.key === undefined) delete process.env.OPENCODE_API_KEY;
+      else process.env.OPENCODE_API_KEY = saved.key;
+    }
   });
 });
 
@@ -684,6 +775,7 @@ describe("tokens, cost and secrets", () => {
       "opencode-go/qwen3.8-flash": { input: 0.15, cachedInput: 0.015, output: 0.47 },
       "opencode-go/muse-ember-1.1": { input: 0.07, cachedInput: 0.007, output: 0.35 },
       "opencode-go/minimax-m3": { input: 0.3, cachedInput: 0.03, output: 1.2 },
+      "opencode-go/minimax-m4": { input: 0.8, cachedInput: 0.05, output: 3.1 },
     });
   });
 
@@ -1602,6 +1694,24 @@ exit 9`);
       expect(() =>
         new OpencodeProvider({ model: "opencode-go/deepseek-v4.1-flash", effort: "high", auth: "api-key", binary: never }).preflight(),
       ).toThrow("OPENCODE_API_KEY is not set");
+      expect(() =>
+        new OpencodeProvider({
+          model: "opencode-go/deepseek-v4.1-flash",
+          effort: "high",
+          auth: "api-key",
+          ci: true,
+          binary: never,
+        }).preflight(),
+      ).toThrow("OPENCODE_AUTH_JSON");
+      expect(() =>
+        new OpencodeProvider({
+          model: "opencode-go/deepseek-v4.1-flash",
+          effort: "high",
+          auth: "api-key",
+          ci: true,
+          binary: never,
+        }).preflight(),
+      ).toThrow("OPENCODE_API_KEY");
       expect(existsSync(join(marker, "spawned"))).toBe(false);
       expect(() =>
         new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "api-key", binary: never }).preflight(),
@@ -1657,6 +1767,227 @@ exit 9`);
   });
 });
 
+describe("oauth-token mode with a stub binary", () => {
+  const authJson = JSON.stringify([
+    {
+      id: "opencode-go",
+      active: true,
+      value: { type: "oauth", refresh: "refresh-token-1234567890abcdef", access: "access-token-1234567890abcdef" },
+    },
+  ]);
+
+  test("preflight validates auth JSON before spawning, imports it into a 0700 scratch data home, then checks auth list and models", () => {
+    const log = mkdtempSync(join(tmpdir(), "opencode-oauth-preflight-"));
+    const binary = stubBinary(`
+if [ "$1" = "--version" ]; then printf '%s\\n' "$*" >> "${log}/calls"; echo "2.6.6"; exit 0; fi
+if [ "$1" = "auth" ] && [ "$2" = "import" ]; then
+  printf '%s\\n' "$*" >> "${log}/calls"
+  ls -ld "$XDG_DATA_HOME" > "${log}/mode"
+  env | sort | grep -E '^(OPENCODE_API_KEY|OPENCODE_AUTH_JSON)=' >> "${log}/env" || true
+  mkdir -p "$XDG_DATA_HOME/opencode"
+  cat > "$XDG_DATA_HOME/opencode/imported"
+  exit 0
+fi
+if [ "$1" = "auth" ] && [ "$2" = "list" ]; then
+  printf '%s\\n' "$*" >> "${log}/calls"
+  [ -f "$XDG_DATA_HOME/opencode/imported" ] || exit 7
+  printf '%s\\n' '[{"id":"opencode-go","connections":[{"type":"oauth"}]}]'; exit 0
+fi
+if [ "$1" = "models" ]; then
+  printf '%s\\n' "$*" >> "${log}/calls"
+  printf '%s\\n' 'opencode-go/deepseek-v4.1-flash'; exit 0
+fi
+printf '%s\\n' "$*" >> "${log}/calls"
+exit 9`);
+    const saved = { auth: process.env.OPENCODE_AUTH_JSON, key: process.env.OPENCODE_API_KEY };
+    process.env.OPENCODE_AUTH_JSON = authJson;
+    process.env.OPENCODE_API_KEY = "ambient-key-should-not-reach-child-123456";
+    try {
+      const provider = new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "oauth-token", binary });
+      provider.preflight();
+      expect(provider.modelLabel()).toBe("Deepseek V4.1 Flash via OpenCode 2.6.6");
+      expect(readFileSync(join(log, "calls"), "utf8").trim().split("\n")).toEqual([
+        "--version",
+        "auth import --standalone",
+        "auth list --standalone --format json",
+        "models --standalone",
+      ]);
+      expect(readFileSync(join(log, "mode"), "utf8")).toContain("drwx------");
+      expect(readFileSync(join(log, "env"), "utf8")).toBe("");
+      expect(readFileSync(join(log, "calls"), "utf8")).not.toContain(authJson);
+    } finally {
+      if (saved.auth === undefined) delete process.env.OPENCODE_AUTH_JSON;
+      else process.env.OPENCODE_AUTH_JSON = saved.auth;
+      if (saved.key === undefined) delete process.env.OPENCODE_API_KEY;
+      else process.env.OPENCODE_API_KEY = saved.key;
+    }
+  });
+
+  test("preflight rejects missing or invalid auth JSON before spawning, and failures in import stop the run", () => {
+    const marker = mkdtempSync(join(tmpdir(), "opencode-oauth-bad-"));
+    const never = stubBinary(`touch "${marker}/spawned"`);
+    const saved = process.env.OPENCODE_AUTH_JSON;
+    try {
+      delete process.env.OPENCODE_AUTH_JSON;
+      expect(() =>
+        new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "oauth-token", binary: never }).preflight(),
+      ).toThrow("OPENCODE_AUTH_JSON");
+      process.env.OPENCODE_AUTH_JSON = "{not-json";
+      expect(() =>
+        new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "oauth-token", binary: never }).preflight(),
+      ).toThrow("not valid JSON");
+      process.env.OPENCODE_AUTH_JSON = "   ";
+      expect(() =>
+        new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "oauth-token", binary: never }).preflight(),
+      ).toThrow("OPENCODE_AUTH_JSON is empty");
+      expect(existsSync(join(marker, "spawned"))).toBe(false);
+
+      process.env.OPENCODE_AUTH_JSON = authJson;
+      const failing = stubBinary(`
+if [ "$1" = "--version" ]; then echo "2.6.6"; exit 0; fi
+if [ "$1" = "auth" ]; then echo "import exploded" >&2; exit 2; fi
+exit 9`);
+      const error = (() => {
+        try {
+          new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "oauth-token", binary: failing }).preflight();
+        } catch (e) {
+          return e as Error;
+        }
+      })();
+      expect(error?.message).toContain("opencode auth import failed");
+      expect(error?.message).not.toContain("refresh-token-1234567890abcdef");
+      expect(error?.cause).toBeInstanceOf(Error);
+      const leaking = stubBinary(`
+if [ "$1" = "--version" ]; then echo "2.6.6"; exit 0; fi
+if [ "$1" = "auth" ]; then echo "invalid import refresh-token-1234567890abcdef" >&2; exit 2; fi
+exit 9`);
+      const leakError = (() => {
+        try {
+          new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "oauth-token", binary: leaking }).preflight();
+        } catch (e) {
+          return e as Error;
+        }
+      })();
+      expect(leakError?.message).toBe("opencode auth import failed");
+      expect(leakError?.cause).toBeUndefined();
+    } finally {
+      if (saved === undefined) delete process.env.OPENCODE_AUTH_JSON;
+      else process.env.OPENCODE_AUTH_JSON = saved;
+    }
+  });
+
+  test("a failed per-call import returns a zero-cost auth error instead of throwing or leaking the export", async () => {
+    const binary = stubBinary(`
+if [ "$1" = "auth" ] && [ "$2" = "import" ]; then
+  echo "HTTP 403 invalid credential refresh-token-1234567890abcdef" >&2
+  exit 2
+fi
+exit 9`);
+    const saved = process.env.OPENCODE_AUTH_JSON;
+    process.env.OPENCODE_AUTH_JSON = authJson;
+    try {
+      const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "oauth-token", binary }).run(request);
+      expect(result.isError).toBe(true);
+      expect(result.terminalReason).toBe("error");
+      expect(result.costUsd).toBe(0);
+      expect(result.costKnown).toBe(true);
+      expect(result.turns).toBe(0);
+      expect(result.providerError).toBe("auth");
+      expect(result.errorText).toBe("opencode auth import failed");
+    } finally {
+      if (saved === undefined) delete process.env.OPENCODE_AUTH_JSON;
+      else process.env.OPENCODE_AUTH_JSON = saved;
+    }
+  });
+
+  test("a transient per-call import failure stays other instead of blaming the credential", async () => {
+    const binary = stubBinary(`
+if [ "$1" = "auth" ] && [ "$2" = "import" ]; then
+  echo "Error: ENOSPC: no space left on device, write" >&2
+  exit 1
+fi
+exit 9`);
+    const saved = process.env.OPENCODE_AUTH_JSON;
+    process.env.OPENCODE_AUTH_JSON = authJson;
+    try {
+      const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "oauth-token", binary }).run(request);
+      expect(result.isError).toBe(true);
+      expect(result.costUsd).toBe(0);
+      expect(result.providerError).toBe("other");
+      expect(result.errorText).toContain("ENOSPC");
+    } finally {
+      if (saved === undefined) delete process.env.OPENCODE_AUTH_JSON;
+      else process.env.OPENCODE_AUTH_JSON = saved;
+    }
+  });
+
+  test("a malformed auth export fails per call as an auth error without throwing", async () => {
+    const binary = stubBinary(`touch "$1"`);
+    const saved = process.env.OPENCODE_AUTH_JSON;
+    process.env.OPENCODE_AUTH_JSON = "{not-json";
+    try {
+      const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "oauth-token", binary }).run(request);
+      expect(result.isError).toBe(true);
+      expect(result.costUsd).toBe(0);
+      expect(result.providerError).toBe("auth");
+      expect(result.errorText).toContain("not valid JSON");
+    } finally {
+      if (saved === undefined) delete process.env.OPENCODE_AUTH_JSON;
+      else process.env.OPENCODE_AUTH_JSON = saved;
+    }
+  });
+
+  test("each call imports auth into fresh 0700 scratch data and removes it, never passing either secret to the child", async () => {
+    const log = mkdtempSync(join(tmpdir(), "opencode-oauth-run-"));
+    const binary = stubBinary(`
+if [ "$1" = "auth" ] && [ "$2" = "import" ]; then
+  printf '%s\\n' "$*" >> "${log}/import-calls"
+  ls -ld "$XDG_DATA_HOME" > "${log}/mode"
+  env | sort | grep -E '^(OPENCODE_API_KEY|OPENCODE_AUTH_JSON)=' >> "${log}/leak" || true
+  mkdir -p "$XDG_DATA_HOME/opencode"
+  cat > "${log}/stdin-import"
+  touch "$XDG_DATA_HOME/opencode/imported"
+  exit 0
+fi
+[ -f "$XDG_DATA_HOME/opencode/imported" ] || exit 7
+printf '%s\\n' "$*" > "${log}/run-args"
+printf '%s' "$XDG_DATA_HOME" >> "${log}/run-data"
+printf '\\n' >> "${log}/run-data"
+env | sort | grep -E '^(OPENCODE_API_KEY|OPENCODE_AUTH_JSON)=' >> "${log}/leak" || true
+cat >/dev/null
+${emit(...SUCCESS_STREAM('{"findings":[]}'))}`);
+    const saved = { auth: process.env.OPENCODE_AUTH_JSON, key: process.env.OPENCODE_API_KEY };
+    process.env.OPENCODE_AUTH_JSON = authJson;
+    process.env.OPENCODE_API_KEY = "ambient-key-should-not-reach-child-123456";
+    try {
+      const p = new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "oauth-token", binary });
+      const first = await p.run(request);
+      expect(first.isError).toBe(false);
+      expect(first.structuredOutput).toEqual({ findings: [] });
+      expect(readFileSync(join(log, "import-calls"), "utf8").trim()).toBe("auth import --standalone");
+      expect(readFileSync(join(log, "stdin-import"), "utf8")).toBe(authJson);
+      expect(readFileSync(join(log, "run-args"), "utf8")).toContain("opencode-go/deepseek-v4.1-flash#high");
+      expect(readFileSync(join(log, "leak"), "utf8")).toBe("");
+      expect(readFileSync(join(log, "mode"), "utf8")).toContain("drwx------");
+      const firstData = readFileSync(join(log, "run-data"), "utf8").trim();
+      expect(existsSync(firstData)).toBe(false);
+
+      const second = await p.run(request);
+      expect(second.isError).toBe(false);
+      expect(readFileSync(join(log, "import-calls"), "utf8").trim().split("\n")).toHaveLength(2);
+      const dataHomes = readFileSync(join(log, "run-data"), "utf8").trim().split("\n");
+      expect(dataHomes).toHaveLength(2);
+      expect(dataHomes[1]).not.toBe(dataHomes[0]);
+      expect(existsSync(dataHomes[1]!)).toBe(false);
+    } finally {
+      if (saved.auth === undefined) delete process.env.OPENCODE_AUTH_JSON;
+      else process.env.OPENCODE_AUTH_JSON = saved.auth;
+      if (saved.key === undefined) delete process.env.OPENCODE_API_KEY;
+      else process.env.OPENCODE_API_KEY = saved.key;
+    }
+  });
+});
+
 describe("registry and getProvider", () => {
   test("the provider is registered with its OpenCode Go default model", () => {
     expect(PROVIDER_NAMES).toContain("opencode");
@@ -1677,11 +2008,37 @@ describe("registry and getProvider", () => {
     expect(typeof provider.setEffort).toBe("function");
   });
 
-  test("refuses a run outside wachiman local: there is no CI route", () => {
-    expect(() => getProvider("opencode", { model: "deepseek-v4.1-flash", dryRun: false, effort: "high" })).toThrow(UnknownProviderError);
-    expect(() => getProvider("opencode", { model: "deepseek-v4.1-flash", dryRun: false, effort: "high" })).toThrow(
-      "runs only in `wachiman local` and `wachiman ask`",
-    );
+  test("resolves CI credentials from the environment, preferring OPENCODE_AUTH_JSON and falling back to subscription only on dryRun", () => {
+    const saved = { auth: process.env.OPENCODE_AUTH_JSON, key: process.env.OPENCODE_API_KEY };
+    try {
+      delete process.env.OPENCODE_AUTH_JSON;
+      delete process.env.OPENCODE_API_KEY;
+      expect(getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high" }).auth).toBe("api-key");
+      expect(() =>
+        getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high" }).preflight(),
+      ).toThrow(/OPENCODE_AUTH_JSON.*OPENCODE_API_KEY/);
+      expect(getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: true, effort: "high" }).auth).toBe("subscription");
+
+      process.env.OPENCODE_API_KEY = "opencode-ci-key-1234567890";
+      expect(getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high" }).auth).toBe("api-key");
+      expect(getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: true, effort: "high" }).auth).toBe("api-key");
+
+      process.env.OPENCODE_AUTH_JSON = "[]";
+      expect(getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high" }).auth).toBe("oauth-token");
+      expect(getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: true, effort: "high" }).auth).toBe("oauth-token");
+      // An explicit local mode is unaffected by ambient CI credentials.
+      expect(
+        getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high", auth: "subscription" }).auth,
+      ).toBe("subscription");
+      expect(
+        getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high", auth: "api-key" }).auth,
+      ).toBe("api-key");
+    } finally {
+      if (saved.auth === undefined) delete process.env.OPENCODE_AUTH_JSON;
+      else process.env.OPENCODE_AUTH_JSON = saved.auth;
+      if (saved.key === undefined) delete process.env.OPENCODE_API_KEY;
+      else process.env.OPENCODE_API_KEY = saved.key;
+    }
   });
 });
 

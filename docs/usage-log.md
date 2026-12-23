@@ -1,7 +1,7 @@
 # The usage log
 
 Every `wachiman local`, `wachiman loop`, `wachiman ask` and `wachiman memory seed` (its drafting call) records what the run cost and how big it
-was, in one SQLite file on your machine. You do not turn it on. Nothing in it is sent anywhere.
+was, in one SQLite file on your machine. You do not turn it on. Nothing in it is sent anywhere unless you connect a sync-scoped ledger token and explicitly run `wachiman ledger push` (or `wachiman sync`) inside a repository with a GitHub `origin` remote (when `DO_NOT_TRACK` is unset); the ledger then accepts and stores the batch only if that repository is linked and approved on your account (`403 not_linked` stores nothing), and even then only the allowlisted figures for that repository leave your machine.
 
 The decisions are in [the usage log feature doc](features/usage-log.md#decisions).
 The design is the [stage 1 design in the usage log record](research/2026-12-12-usage-log-record.md#the-stage-1-design-section-by-section).
@@ -21,7 +21,8 @@ The log keeps figures and names, never review text. It has these tables.
   and the base and head commit, the commit count, files changed, lines added and removed, files
   reviewed and skipped, the Wachiman version, provider, model and effort, the credential
   (`api-key`, `oauth-token`, `subscription` or `unknown`), the state (`pending`, `complete` or
-  `failed`), the stop reason, the number of findings, the cost, and the start and end times.
+  `failed`), the stop reason, the number of findings, the cost, the start and end times, and the
+  `uploaded_at` watermark set only for ids the ledger confirmed on sync.
 - **`calls`.** One row for each model call: the operation, model, tokens (input, output, cache read
   and cache write), turns, duration, cost, and why the call ended.
 - **`run_files`.** The path of each file in the review, its lines added and removed, and whether it
@@ -167,7 +168,7 @@ output is exactly what it was without the log.
 
 ## What it does not do
 
-- **It sends nothing.** There is no upload, no sync and no network request.
+- **It sends nothing by default.** There is no upload, no background sync and no network request until you connect a sync-scoped token and explicitly run `wachiman ledger push`/`sync` inside a repository with a GitHub `origin` remote (non-GitHub repositories are refused locally before any request, and unlinked or unapproved GitHub repositories are refused by the ledger with `403 not_linked`, storing nothing). An uploaded batch contains only allowlisted figures for that repository, never code, paths, branches, commits, finding text or tokens; local runs reach the ledger with `source: "local"` and never count against its CI limits.
 - **GitHub Actions never writes it.** The review that runs in a workflow does not load the log and
   creates no file under the Wachiman home. A configured [spend ledger](ledger-api.md) still records
   those runs, as before.
