@@ -89,6 +89,20 @@ The difference in severe bugs is 5 found only by `finder` and 1 only by the four
 Sonnet 5.6 may have seen these pull requests in training, and the questions were written after reading what the
 engine missed on them.
 
+On the 128 Validation Bench pull requests nobody read while the questions were written, Opus 5.5 high, one pass each side,
+against the engine at `27d3179c` with its lead and specialists:
+
+| | Before | `finder`, no squad |
+| --- | ---: | ---: |
+| P0+P1 bugs found | 74 of 177 | 98 of 177 (+13.6 points, 95% interval +6.7 to +20.2) |
+| All bugs found | 223 of 777 | 316 of 777 |
+| Comments that match a bug | 45.0% | 46.1% |
+| Comments | 478 | 661 |
+| $ per review | 1.82 | 1.38 |
+
+With Sonnet 5.5 there is no such proof: on four agent-orchestrator pull requests with 9 known defects, three runs each, it
+caught 10 of 27 and 2 partial, and v2 with its squad 10 to 15.
+
 ## Modes & flags
 
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
@@ -136,7 +150,9 @@ engine missed on them.
   were never raised, or were called safe. Larger changes are also harder, so the split is a suspect, not a proven
   cause. It goes against the ledger decision above, which stands as the default meanwhile. *Rejected:* replacing
   the squad too (12 of the 97 severe bugs found came only from it); parallel readers (each pays again to read the
-  change). *Reopen when:* the trial's result is in: adopt it and retire the ledger decision, or delete the switch.
+  change). The trial's result
+  is in, and with `finder`, no squad and Opus 5.5 it says adopt; the default has not changed yet. *Reopen when:* the owner turns it on by
+  default (retire the ledger decision then), or a trial with Sonnet 5.5 says which models get it.
 - **The finder asks five open questions, with no code clues and no list of shapes.** It found 4 more severe bugs
   than the four passes, for 12 points less precision. *Rejected*, each in a trial of the
   questions outside the engine: giving it the removed calls and the outside users
@@ -168,8 +184,12 @@ engine missed on them.
 - With `finder`, 14 of 43 batches were read twice, 17% of the cost. The prompt asked for `files_reviewed` only for files
   with nothing to flag, so files with a finding looked unread. The one reader now gets `ONE_READER_COVERAGE`
   (`src/prompt-v2.ts`), which asks for both; the saving is not measured yet, and the batches without the one reader keep the old sentence.
-- With `finder`, the squad cost 16% and was the only source of 1 of the 41 severe bugs. `WACHIMAN_ADAPTIVE_SQUAD=0` turns it off;
-  the finder without it is not measured yet.
+- With `finder`, the squad cost 16% and was the only source of 1 of the 41 severe bugs. `WACHIMAN_ADAPTIVE_SQUAD=0` turns it off, and
+  the figures on 128 pull requests above are without it.
+- The five questions are asked over test and doc files too. Those files were half of the diff on the Validation Bench, and none of the 130
+  serious bugs found was reported on one. Asking over the code only is an idea with no engine yet (`code-first`). A test may still
+  show the reader what the code should do, so it stays readable.
+- With `finder` and Sonnet 5.5, a value that changes while the code waits was missed in three runs of three; two v2 builds with the squad caught it each time.
 - A batch retry runs no K9, nor does a batch launched with room for its review call only (`skipK9`);
   units already settled are not re-run, and K9 never marks a file reviewed. When a batch's review call fails, the K9 findings already paid for are posted and the batch's
   files are carried to the next review.
