@@ -20,6 +20,8 @@ import {
   ONE_READER_CANDIDATES,
   ONE_READER_COVERAGE,
   PROOF_DISCIPLINE_V2,
+  SUPPORTING_ONLY_TASK,
+  codeFirstTask,
   finderTask,
   oneReaderTask,
 } from "./prompt-v2";
@@ -283,5 +285,84 @@ describe("the finder: the one reader with five questions", () => {
   test("the graph is mentioned only when the review carries one", () => {
     expect(finderTask(true)).toContain("<context-graph>");
     expect(finderTask(false)).not.toContain("<context-graph>");
+  });
+});
+
+describe("code-first: the five questions go to the code, tests and documents are its context", () => {
+  const ON = { WACHIMAN_EXP_ONE_READER: "code-first", WACHIMAN_ADAPTIVE_SQUAD: "0" };
+  /** `bigChange`, with its files after the first `code` ones moved to `name(i)`. */
+  const mixed = (code: number, others: number, lines: number, name: (i: number) => string): ReviewInput => {
+    const input = bigChange(code + others, lines);
+    return { ...input, files: input.files.map((f, i) => (i < code ? f : { ...f, filename: name(i) })) };
+  };
+  const diffOf = (prompt: string) => prompt.slice(prompt.lastIndexOf("<diff>"));
+
+  test("it turns the finder on with its limits, `finder` leaves it off, and the v1 rollback turns it off", () => {
+    expect(loadConfig({ WACHIMAN_EXP_ONE_READER: "code-first" })).toMatchObject({
+      expOneReader: true,
+      expFinder: true,
+      expCodeFirst: true,
+      batchLines: 5000,
+    });
+    expect(loadConfig({ WACHIMAN_EXP_ONE_READER: "finder" }).expCodeFirst).toBe(false);
+    expect(loadConfig({ WACHIMAN_EXP_ONE_READER: "code-first", WACHIMAN_EXP_PROMPT: "v1" })).toMatchObject({
+      expOneReader: false,
+      expCodeFirst: false,
+    });
+  });
+
+  test("short tests stay in the prompt after the code, named as supporting files", async () => {
+    const { provider } = await run(
+      mixed(1, 1, 5, () => "src/f0.test.ts"),
+      ON,
+    );
+    expect(provider.requests).toHaveLength(1);
+    const prompt = requestPromptText(provider.requests[0]);
+    expect(prompt).toContain(codeFirstTask(false, true));
+    expect(prompt).toContain("the rest are code files:\n- src/f0.test.ts");
+    expect(diffOf(prompt).indexOf("### src/f0.ts")).toBeLessThan(diffOf(prompt).indexOf("### src/f0.test.ts"));
+  });
+
+  test("long tests neither split the change nor fill the prompt: their diff is in a file that exists during the call, and no retry reads them", async () => {
+    const input = mixed(2, 4, 2400, (i) => `src/f${i}.test.ts`);
+    const finder = await run(input, { ...ON, WACHIMAN_EXP_ONE_READER: "finder" });
+    expect(finder.provider.of("review").length).toBeGreaterThan(1);
+
+    let spilled = "";
+    const read = FakeProvider.prototype.run;
+    FakeProvider.prototype.run = function (request) {
+      const path = /it is in (\S+supporting\.diff)/.exec(requestPromptText(request))?.[1];
+      if (path) spilled = readFileSync(path, "utf8");
+      return read.call(this, request);
+    };
+    const { provider, result } = await run(input, ON).finally(() => {
+      FakeProvider.prototype.run = read;
+    });
+    expect(provider.requests).toHaveLength(1);
+    expect(diffOf(requestPromptText(provider.requests[0]))).not.toContain(".test.ts");
+    expect(spilled).toContain("### src/f2.test.ts");
+    expect(spilled).toContain("### src/f5.test.ts");
+    expect(spilled).not.toContain("### src/f0.ts");
+    // The fake reader lists only what the prompt's diff shows: the tests it never opened are reported as unread, not as read.
+    expect(result.coverage.reviewed.toSorted()).toEqual(["src/f0.ts", "src/f1.ts"]);
+    expect(result.coverage.partial).toBe(true);
+  });
+
+  test("a change with only tests or documents gets the short task and its whole diff", async () => {
+    const { provider, result } = await run(
+      mixed(0, 2, 5, (i) => `docs/page${i}.md`),
+      ON,
+    );
+    const prompt = requestPromptText(provider.requests[0]);
+    expect(prompt).toContain(SUPPORTING_ONLY_TASK);
+    expect(prompt).not.toContain(FINDER_CONTRACT);
+    expect(diffOf(prompt)).toContain("### docs/page1.md");
+    expect(result.coverage.partial).toBe(false);
+  });
+
+  test("a test a path rule names is read as code", async () => {
+    const rules: PathRule[] = [{ match: "src/f0.test.ts", severity: "high", reason: "the contract lives here" }];
+    const { provider } = await run({ ...mixed(1, 1, 5, () => "src/f0.test.ts"), pathRules: rules }, ON);
+    expect(requestPromptText(provider.requests[0])).toContain(codeFirstTask(false, false));
   });
 });

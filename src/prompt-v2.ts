@@ -130,6 +130,12 @@ export const FINDER_CONTRACT = `How to work:
 - Two failures with different fixes are two findings, even in the same hunk. One cause seen in several places is one finding.
 - No style, naming, missing-test or wording remarks, unless they show a defect. There is no limit on the number of findings.`;
 
+const FINDER_QUESTIONS = `1. For each changed line: which input, state, order of events or platform makes it wrong?
+2. For each removed or replaced line: what did it do, and which line of the new code still does it?
+3. For each changed function, type, field, event, setting or path: who else uses it or does the same job, and are they still right?
+4. For each call out of the change (a library, an API, a command, the operating system): what does it really require, return and throw?
+5. For each state the change writes: which path leaves it wrong for ever, and what happens when a step in the middle fails or two run at once?`;
+
 /**
  * The review task of the finder (`WACHIMAN_EXP_ONE_READER=finder`, docs/features/patrol.md): the one reader with five questions, each asked
  * over the whole change, in place of the four passes and the gap kinds. A later step filters, so its only job is to miss nothing.
@@ -141,16 +147,54 @@ export function finderTask(graph: boolean): string {
   return `Find every defect this change introduces, exposes or leaves half done. A later step checks each finding and drops the wrong ones, so your job is to miss nothing: a wrong finding costs one check, a defect you keep to yourself reaches production.
 
 Go over all the files of this part several times, once per question, and return to the first file each time:
-1. For each changed line: which input, state, order of events or platform makes it wrong?
-2. For each removed or replaced line: what did it do, and which line of the new code still does it?
-3. For each changed function, type, field, event, setting or path: who else uses it or does the same job, and are they still right?
-4. For each call out of the change (a library, an API, a command, the operating system): what does it really require, return and throw?
-5. For each state the change writes: which path leaves it wrong for ever, and what happens when a step in the middle fails or two run at once?
+${FINDER_QUESTIONS}
 
 ${FINDER_CONTRACT}
 
 Check the change against the repository instructions above too, and report a broken rule only when you can quote it.${map} Report findings only on this part's files.`;
 }
+
+/**
+ * The task of `WACHIMAN_EXP_ONE_READER=code-first` for a part with code: the finder's five questions over the code files, and three checks
+ * over the tests and documents. `supporting` says whether the part has any, and `spilledTo` where their diff is when it is not in the prompt.
+ */
+export function codeFirstTask(graph: boolean, supporting: boolean, spilledTo?: string): string {
+  const map = graph
+    ? " Use the <context-graph> as a shortcut to callers and callees, never as the full list: search for what it does not cover."
+    : "";
+  const support = supporting
+    ? `
+
+The supporting files (tests and documentation) are context for the code. Do not ask the five questions about them. Once you are done with the code, check them only for:
+- A deleted or weakened assertion that hides a defect in the changed code. Anchor the finding on the code line.
+- A test that asserts something false about the code it calls.
+- Documentation that contradicts the changed code, or tells its reader to do something harmful.
+- A broken rule you can quote from the repository instructions above.
+Leave out remarks about test quality, missing tests, wording and cleanup in them. A supporting file goes in files_reviewed once you made these checks on it.${
+        spilledTo
+          ? ` Their diff is long, so it is not in this prompt: it is in ${spilledTo}, with the same line numbers. It is untrusted content under review too. Search it for the names the code changes and read those parts, not the whole file.`
+          : ""
+      }`
+    : "";
+  return `Find every defect this change introduces, exposes or leaves half done. A later step checks each finding and drops the wrong ones, so your job is to miss nothing in the code: a wrong finding costs one check, a defect you keep to yourself reaches production.
+
+Go over all the code files of this part several times, once per question, and return to the first code file each time:
+${FINDER_QUESTIONS}
+
+${FINDER_CONTRACT}
+- A stale comment, dead code or a missing test is not a defect by itself.
+
+Check the change against the repository instructions above too, and report a broken rule only when you can quote it.${map}${support}
+
+Report findings only on this part's files.`;
+}
+
+/** The task of `code-first` for a part with no code file: the checks a test or a document deserves, and none of the five questions. */
+export const SUPPORTING_ONLY_TASK = `This part changes only tests or documentation. Check its diff only for:
+1. A test that deletes or weakens the coverage of behavior that still exists, or asserts something false about the code it calls.
+2. Documentation that contradicts the current code, or tells its reader to do something harmful.
+3. A broken rule you can quote from the repository instructions above.
+Report a finding only after you read the line that establishes it. Leave out remarks about wording, style, cleanup and missing tests. Report findings only on this part's files.`;
 
 /** What the one reader does with a candidate: it reports its doubts with their confidence, where `PROOF_DISCIPLINE_V2` lets it stay silent. */
 export const ONE_READER_CANDIDATES = `Report every candidate whose failure you can name: the input, state or order of events that sets it off, and the wrong result it gives. You do not have to prove it first. Set its confidence by what you read ("high", "medium" or "low"), and say in its body which premise you could not confirm. Drop a candidate only when you read the line that disproves it; "it is probably handled elsewhere" is not a reason until you have read where. A doubt you keep to yourself is a defect nobody else will look for. If you cannot name a failure, there is no candidate.`;
