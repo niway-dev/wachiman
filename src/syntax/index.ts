@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { readHeadLines } from "../evidence.ts";
 import { emptyModuleMap, isModuleConfig, readModuleConfig, type ModuleMap } from "./modules.ts";
 import { languageFor, parse, parserFailures } from "./parser.ts";
-import { extractFacts, type Def, type Import, type Occurrence } from "./queries.ts";
+import { extractFacts, extractTypeRefs, type Def, type Import, type Occurrence } from "./queries.ts";
 
 export type { Def, Import, Occurrence } from "./queries.ts";
 
@@ -25,12 +25,20 @@ export type IndexOptions = {
   /** Files larger than this are skipped. Default 512 KB. */
   maxFileBytes?: number;
   now?: () => number;
+  /** `WACHIMAN_EXP_GRAPH_PLUS`: parse `.py` files too. */
+  python?: boolean;
+  /** `WACHIMAN_EXP_GRAPH_PLUS`: record where TypeScript files name a type (`typeRefsByName`). */
+  typeRefs?: boolean;
+  /** Files the time budget never drops: the change's own files, which the graph's symbols come from. */
+  keep?: ReadonlySet<string>;
 };
 
 export type SyntaxIndex = {
   defsByName: Map<string, Def[]>;
   defsByFile: Map<string, Def[]>;
   refsByName: Map<string, Ref[]>;
+  /** TypeScript type references by name, kept apart from `refsByName`. Empty unless `typeRefs` was asked for. */
+  typeRefsByName: Map<string, Ref[]>;
   importsByFile: Map<string, Import[]>;
   /** Go files only: the repository-relative directory, which is the package. `.` for the root. */
   packageByFile: Map<string, string>;
@@ -39,6 +47,8 @@ export type SyntaxIndex = {
   /** The innermost definition (fields excluded) whose lines hold `line` (1-based) in `file`, or `null`. */
   enclosingDef: (file: string, line: number) => Def | null;
   truncated: boolean;
+  /** Files of a supported language the time budget left unread. */
+  unindexed: number;
   /** Files parsed and read for facts. */
   parsed: number;
   skipped: { file: string; reason: string }[];
@@ -80,11 +90,13 @@ export async function buildIndex(repoRoot: string, files: string[], opts: IndexO
     defsByName: new Map(),
     defsByFile: new Map(),
     refsByName: new Map(),
+    typeRefsByName: new Map(),
     importsByFile: new Map(),
     packageByFile: new Map(),
     modules: emptyModuleMap(),
     enclosingDef: (file, line) => innermost(index.defsByFile.get(file), line),
     truncated: false,
+    unindexed: 0,
     parsed: 0,
     skipped: [],
     errorFiles: [],
@@ -99,11 +111,12 @@ export async function buildIndex(repoRoot: string, files: string[], opts: IndexO
   }
 
   for (const file of files) {
-    const language = languageFor(file);
+    const language = languageFor(file, opts.python);
     if (!language) continue;
-    if (now() - started >= budget) {
+    if (!opts.keep?.has(file) && (index.truncated || now() - started >= budget)) {
       index.truncated = true;
-      break;
+      index.unindexed++;
+      continue;
     }
     if (MINIFIED.test(file)) {
       index.skipped.push({ file, reason: "minified" });
@@ -125,7 +138,7 @@ export async function buildIndex(repoRoot: string, files: string[], opts: IndexO
       index.skipped.push({ file, reason: "unreadable" });
       continue;
     }
-    const parsed = await parse(file, source);
+    const parsed = await parse(file, source, opts.python);
     if (!parsed) {
       index.skipped.push({ file, reason: "not parsed" });
       continue;
@@ -142,6 +155,11 @@ export async function buildIndex(repoRoot: string, files: string[], opts: IndexO
       for (const def of facts.defs) push(index.defsByName, def.name, def);
       for (const occurrence of facts.occurrences) {
         push(index.refsByName, occurrence.name, { ...occurrence, file, enclosing: innermost(facts.defs, occurrence.line) });
+      }
+      if (opts.typeRefs) {
+        for (const occurrence of await extractTypeRefs(parsed)) {
+          push(index.typeRefsByName, occurrence.name, { ...occurrence, file, enclosing: innermost(facts.defs, occurrence.line) });
+        }
       }
       if (facts.imports.length > 0) index.importsByFile.set(file, facts.imports);
       if (language === "go") index.packageByFile.set(file, dirname(file));

@@ -1,5 +1,5 @@
 /**
- * Our own tree-sitter queries for TypeScript, TSX and Go (docs/features/context-graph.md), and the code that turns a parsed file into
+ * Our own tree-sitter queries for TypeScript, TSX and Go (docs/features/context-graph.md; Python's are in `python.ts`), and the code that turns a parsed file into
  * facts: definitions, call and selector occurrences, imports. The grammars' official `tags.scm` files capture
  * calls by name only and have no receivers, so these are written for this index.
  *
@@ -8,6 +8,7 @@
  */
 import type { Node, Query } from "web-tree-sitter";
 import { compileQuery, type LanguageName, type Parsed } from "./parser.ts";
+import { PY_QUERY, pythonFacts } from "./python.ts";
 
 /** `interface_method` is a method signature inside a Go interface: no body, so not a symbol of its own. */
 export type DefKind = "function" | "method" | "interface_method" | "class" | "interface" | "type" | "struct" | "field" | "const" | "var";
@@ -23,6 +24,12 @@ export type Def = {
   container: string | null;
   /** For fields, and for a Go `var` with a declared type: the type as written. */
   typeText: string | null;
+  /** Python: the `def` or `class` line of a decorated definition, whose `startLine` is its first decorator. */
+  signatureLine?: number;
+  /** Python functions: what each local name holds, a class name as written or `""` when unknown. */
+  locals?: Record<string, string>;
+  /** Python classes: the base classes as written. */
+  bases?: string[];
 };
 
 /** A call (`f(x)`, `ks.Redact(s)`, `new Foo()`) or a selector read (`k.mu`, `a.b`) that is not itself a callee. */
@@ -99,7 +106,7 @@ const GO_QUERY = `
 (import_spec name: (_)? @alias path: (_) @path) @import
 `;
 
-const QUERY_SOURCE: Record<LanguageName, string> = { typescript: TS_QUERY, tsx: TSX_QUERY, go: GO_QUERY };
+const QUERY_SOURCE: Record<LanguageName, string> = { typescript: TS_QUERY, tsx: TSX_QUERY, go: GO_QUERY, python: PY_QUERY };
 
 /** The compiled query for a language, or `null`. Exposed so a test can prove every pattern compiles on every grammar. */
 export const queryFor = (language: LanguageName): Promise<Query | null> => compileQuery(language, QUERY_SOURCE[language]);
@@ -305,6 +312,63 @@ function tsImport(main: Node, g: Group): Import | null {
 }
 
 // ---------------------------------------------------------------------------------------------------------
+// TypeScript type references: a separate query, run only under `WACHIMAN_EXP_GRAPH_PLUS`.
+
+const TYPE_REF_QUERY = `
+(type_identifier) @ref
+(nested_type_identifier module: (_) @qual name: (type_identifier) @ref) @nested
+(class_heritage (extends_clause value: (identifier) @ref))
+(class_heritage (extends_clause value: (member_expression object: (_) @qual property: (property_identifier) @ref)) )
+`;
+
+/** Declarations whose `name` is the type being declared, not a use of one. */
+const TYPE_DECLARATIONS = new Set([
+  "interface_declaration",
+  "type_alias_declaration",
+  "class_declaration",
+  "abstract_class_declaration",
+  "class",
+]);
+
+/** `T` in `<T>`, `infer T` and `[K in Keys]`: names that shadow any type of the repository in this file. */
+function typeParameterNames(root: Node): Set<string> {
+  const names = new Set<string>();
+  for (const node of root.descendantsOfType(["type_parameter", "mapped_type_clause", "infer_type"])) {
+    if (!node) continue;
+    const name = node.childForFieldName("name") ?? node.firstNamedChild;
+    if (name) names.add(name.text);
+  }
+  return names;
+}
+
+/** Every place a TypeScript file names a type (`: Foo`, `<Foo>`, `implements Foo`, `extends Foo`), as occurrences. */
+export async function extractTypeRefs(parsed: Parsed): Promise<Occurrence[]> {
+  if (parsed.language !== "typescript" && parsed.language !== "tsx") return [];
+  const query = await compileQuery(parsed.language, TYPE_REF_QUERY);
+  if (!query) return [];
+  const shadowed = typeParameterNames(parsed.tree.rootNode);
+  const out: Occurrence[] = [];
+  for (const match of query.matches(parsed.tree.rootNode)) {
+    const g = groupOf(match.captures);
+    const node = g.ref?.[0];
+    const parent = node?.parent;
+    if (!node || !parent) continue;
+    // The plain pattern also matches the name inside `a.B`, which the qualified one records with its qualifier.
+    if (!g.qual && parent.type === "nested_type_identifier") continue;
+    if (!g.qual && shadowed.has(node.text)) continue;
+    if (TYPE_DECLARATIONS.has(parent.type) && parent.childForFieldName("name")?.equals(node)) continue;
+    out.push({
+      name: node.text,
+      qualifier: g.qual ? clip(g.qual[0]!.text, MAX_QUALIFIER_CHARS) : null,
+      kind: "selector",
+      line: line(node),
+      column: column(node),
+    });
+  }
+  return out.sort((a, b) => a.line - b.line || a.column - b.column);
+}
+
+// ---------------------------------------------------------------------------------------------------------
 
 /** Nodes whose body makes what it holds local: a definition inside one is not visible to other files. */
 const FUNCTION_SCOPES = new Set([
@@ -331,6 +395,7 @@ const insideFunction = (node: Node): boolean => {
 export async function extractFacts(file: string, parsed: Parsed): Promise<FileFacts | null> {
   const query = await queryFor(parsed.language);
   if (!query) return null;
+  if (parsed.language === "python") return pythonFacts(file, query.matches(parsed.tree.rootNode));
   const facts: FileFacts = { defs: [], occurrences: [], imports: [] };
   const go = parsed.language === "go";
   const seenDefs = new Set<string>();

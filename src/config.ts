@@ -298,6 +298,27 @@ export interface EngineConfig {
    */
   expQuestions: boolean;
   /**
+   * `WACHIMAN_EXP_VERIFIER_PACK` (`1`, `true`, `0`, `false`; unset means off): experimental. The verifier's prompt carries an
+   * evidence pack the engine reads from the head, and on claude-code its rules go in a static system prompt
+   * (docs/features/verify.md, "The evidence pack"). Off, every prompt is what it was.
+   * Operator environment only; never read from `.wachiman.yml`. Any other value leaves it off.
+   */
+  expVerifierPack: boolean;
+  /**
+   * `WACHIMAN_EXP_PRELOAD` (`1`, `true`, `0`, `false`; unset means off): experimental. The patrol call's prompt carries
+   * the code around each change and the sibling test's case names, and leaves out instruction sections scoped to parts
+   * of the repository the batch does not touch. Off, every prompt is what it was. Operator environment only; never read
+   * from `.wachiman.yml`. Any other value leaves it off.
+   */
+  expPreload: boolean;
+  /**
+   * `WACHIMAN_EXP_GRAPH_PLUS` (`1`, `true`, `0`, `false`; unset means off): experimental. The context graph also reads Python,
+   * counts TypeScript type references as uses and callers, matches no caller by the name `constructor`, reads the change's own
+   * files before its time budget can drop them, and gives up callers last (docs/features/context-graph.md). Off, the graph is
+   * what it was. Operator environment only; never read from `.wachiman.yml`. Any other value leaves it off.
+   */
+  expGraphPlus: boolean;
+  /**
    * `WACHIMAN_EXP_CONTRACT_TRACE` (`1`, `true`, `0`, `false`; unset means off): experimental. The Patrol v2 prompt gains three bounded
    * rules: trace one value from its writer to its reader, read the real declaration behind a test's mock cast, and anchor on the code
    * line while listing sibling callers (docs/features/context-graph.md). Off, every prompt is what it was.
@@ -313,6 +334,13 @@ export interface EngineConfig {
    * Operator environment only; never read from `.wachiman.yml`. Any other value leaves it off.
    */
   expObligations: boolean;
+  /**
+   * `WACHIMAN_EXP_STATE_QUESTIONS` (`1`, `true`, `0`, `false`; unset means off): experimental. Six more data-path
+   * questions about state, async work and contracts, at most three per batch (docs/features/review-questions.md,
+   * "State questions"). Off, selection and every prompt are what they were. Operator environment only; never read from
+   * `.wachiman.yml`. Any other value leaves it off.
+   */
+  expStateQuestions: boolean;
   /**
    * `WACHIMAN_EXP_PROMPT` (`v1` or `v2`; unset or empty means `v2`): Patrol v2 is the lean adversarial prompt plus the
    * checked hunk ledger. `v1` is the rollback to the pre-2.0 prompt without the ledger. Operator environment only; never
@@ -723,8 +751,12 @@ export function loadConfig(
   const expContractHintsRaw = env.WACHIMAN_EXP_CONTRACT_HINTS?.trim();
   const expVerifyEvidenceRaw = env.WACHIMAN_EXP_VERIFY_EVIDENCE?.trim();
   const expQuestionsRaw = env.WACHIMAN_EXP_QUESTIONS?.trim();
+  const expVerifierPackRaw = env.WACHIMAN_EXP_VERIFIER_PACK?.trim();
+  const expPreloadRaw = env.WACHIMAN_EXP_PRELOAD?.trim();
+  const expGraphPlusRaw = env.WACHIMAN_EXP_GRAPH_PLUS?.trim();
   const expContractTraceRaw = env.WACHIMAN_EXP_CONTRACT_TRACE?.trim();
   const expObligationsRaw = env.WACHIMAN_EXP_OBLIGATIONS?.trim();
+  const expStateQuestionsRaw = env.WACHIMAN_EXP_STATE_QUESTIONS?.trim();
   const adaptiveSquadRaw = get("ADAPTIVE_SQUAD");
   if (adaptiveSquadRaw !== undefined && !["0", "1", "true", "false"].includes(adaptiveSquadRaw)) {
     throw new UsageError(`WACHIMAN_ADAPTIVE_SQUAD must be 1, true, 0 or false (unset means on), got "${adaptiveSquadRaw}".`);
@@ -853,8 +885,12 @@ export function loadConfig(
     expContractHints: expContractHintsRaw === "1" || expContractHintsRaw === "true",
     expVerifyEvidence: expVerifyEvidenceRaw === "1" || expVerifyEvidenceRaw === "true",
     expQuestions: expQuestionsRaw === "1" || expQuestionsRaw === "true",
+    expVerifierPack: expVerifierPackRaw === "1" || expVerifierPackRaw === "true",
+    expPreload: expPreloadRaw === "1" || expPreloadRaw === "true",
+    expGraphPlus: expGraphPlusRaw === "1" || expGraphPlusRaw === "true",
     expContractTrace: expContractTraceRaw === "1" || expContractTraceRaw === "true",
     expObligations: expObligationsRaw === "1" || expObligationsRaw === "true",
+    expStateQuestions: expStateQuestionsRaw === "1" || expStateQuestionsRaw === "true",
     ...(expPromptRaw ? { expPrompt: expPromptRaw as ExpPromptVersion } : {}),
     ledgerUrl,
     dailyBudgetUsd: get("DAILY_BUDGET_USD") === undefined ? undefined : number("DAILY_BUDGET_USD", 0),

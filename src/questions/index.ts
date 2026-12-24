@@ -6,20 +6,26 @@
  * by the engine from text, never by the model.
  */
 import type { ReviewFile } from "../engine";
-import { addedLinesOf } from "../evidence";
+import { addedLinesOf, removedLinesOf } from "../evidence";
+import { QUESTION as asyncLifecycle } from "./async-lifecycle";
 import { QUESTION as authTrustBoundary } from "./auth-trust-boundary";
 import { QUESTION as boundedWait } from "./bounded-wait";
+import { QUESTION as contractSibling } from "./contract-sibling";
 import { QUESTION as destructiveStep } from "./destructive-step";
 import { QUESTION as effectiveConfiguration } from "./effective-configuration";
 import { QUESTION as errorChannelPreservation } from "./error-channel-preservation";
+import { QUESTION as hookDependencies } from "./hook-dependencies";
+import { QUESTION as identicalBranches } from "./identical-branches";
 import { QUESTION as logErrorReturnSuccess } from "./log-error-return-success";
 import { QUESTION as outcomeAccounting } from "./outcome-accounting";
 import { QUESTION as overlappingCalls } from "./overlapping-calls";
 import { QUESTION as perItemWork } from "./per-item-work";
 import { QUESTION as readErrorAsEmpty } from "./read-error-as-empty";
+import { QUESTION as routeAuthSibling } from "./route-auth-sibling";
 import { QUESTION as secretRedaction } from "./secret-redaction";
 import { QUESTION as snapshotFreshness } from "./snapshot-freshness";
 import { QUESTION as staleWriteBack } from "./stale-write-back";
+import { QUESTION as stateWriteOrdering } from "./state-write-ordering";
 import type { DataPathQuestion, QuestionFileInput, QuestionObligation } from "./types";
 
 export type { DataPathQuestion, QuestionFileInput, QuestionObligation } from "./types";
@@ -60,14 +66,107 @@ export const OBLIGATION_QUESTIONS: readonly DataPathQuestion[] = [
 ];
 
 /**
- * The questions that apply to at least one of `files`, each once, in registry order, then (with `obligations`) the
- * ones behind `WACHIMAN_EXP_OBLIGATIONS`, then (with `experimental`) the ones behind `WACHIMAN_EXP_QUESTIONS`. A file
- * with no patch (binary, or too large for GitHub to send) has no added lines and selects nothing.
+ * The questions behind `WACHIMAN_EXP_STATE_QUESTIONS` (docs/features/review-questions.md, "State questions"), from the
+ * most specific to the broadest. That order decides which ones a batch keeps when more than STATE_MAX fire. None
+ * escalates the squad gate on its own.
  */
-export function selectQuestions(files: ReviewFile[], experimental = false, obligations = false): DataPathQuestion[] {
-  const added = files.map((f) => ({ filename: f.filename, lines: addedLinesOf(f.patch) }));
+export const STATE_QUESTIONS: readonly DataPathQuestion[] = [
+  identicalBranches,
+  routeAuthSibling,
+  hookDependencies,
+  contractSibling,
+  asyncLifecycle,
+  stateWriteOrdering,
+];
+/** The most state questions one batch is asked. */
+export const STATE_MAX = 3;
+/** The most bytes the state questions, their locations and the note about the ones left out add to a prompt. */
+export const STATE_SECTION_BYTES = 3_500;
+/** Kept free for the note about the questions left out. */
+const NOTE_BYTES = 300;
+const MAX_LOCATIONS = 3;
+const MAX_PATH = 160;
+
+/** A path or `path:line` as it may appear in a prompt bullet: no line breaks, backticks or angle brackets. */
+const promptPath = (text: string) => text.replace(/[\r\n`<>]/g, "");
+
+interface ChangedLines {
+  filename: string;
+  lines: string[];
+  removed: string[];
+  patch?: string;
+}
+
+/** The head line number of each added line, in the order `addedLinesOf` returns them. */
+function headLineNumbers(patch: string): number[] {
+  const out: number[] = [];
+  let next = 0;
+  for (const row of patch.split("\n")) {
+    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(row);
+    if (hunk) next = Number(hunk[1]);
+    else if (row.startsWith("+")) out.push(next++);
+    else if (!row.startsWith("-") && !row.startsWith("\\")) next++;
+  }
+  return out;
+}
+
+/** `question` with the places it was seen appended to its text, when it can name them. */
+function located(question: DataPathQuestion, files: readonly ChangedLines[]): DataPathQuestion {
+  if (!question.locate) return question;
+  const places = files.flatMap((f) => {
+    const found = question.locate!(f.lines, f.filename);
+    if (found.length === 0) return [];
+    const numbers = headLineNumbers(f.patch ?? "");
+    return found.map((i) => `\`${promptPath(f.filename).slice(0, MAX_PATH)}:${numbers[i] ?? "?"}\``);
+  });
+  if (places.length === 0) return question;
+  const more = places.length > MAX_LOCATIONS ? ` and ${places.length - MAX_LOCATIONS} more` : "";
+  return { ...question, text: `${question.text}\nSeen at: ${places.slice(0, MAX_LOCATIONS).join(", ")}${more}.` };
+}
+
+/**
+ * The state questions of one batch: at most STATE_MAX and at most STATE_SECTION_BYTES, the most specific first. The
+ * last one kept says which ones were left out.
+ */
+function stateQuestionsFor(files: readonly ChangedLines[]): DataPathQuestion[] {
+  const fired = STATE_QUESTIONS.filter((q) =>
+    files.some((f) => (f.lines.length > 0 || f.removed.length > 0) && q.applies(f.lines, f.filename, f.removed)),
+  );
+  const kept: DataPathQuestion[] = [];
+  const left: string[] = [];
+  let bytes = 0;
+  for (const candidate of fired) {
+    const question = kept.length < STATE_MAX ? located(candidate, files) : candidate;
+    const size = Buffer.byteLength(`\n\n### ${question.title}\n\n${question.text}`);
+    if (kept.length < STATE_MAX && bytes + size <= STATE_SECTION_BYTES - NOTE_BYTES) {
+      kept.push(question);
+      bytes += size;
+    } else left.push(question.id);
+  }
+  const last = kept.at(-1);
+  if (last && left.length > 0) {
+    const note = `Left out to keep this prompt short: ${left.length} more risk question${left.length === 1 ? "" : "s"} matched this part (${left.join(", ")}).`;
+    kept[kept.length - 1] = { ...last, text: `${last.text}\n\n${note}` };
+  }
+  return kept;
+}
+
+/**
+ * The questions that apply to at least one of `files`, each once, in registry order, then (with `obligations`) the
+ * ones behind `WACHIMAN_EXP_OBLIGATIONS`, then (with `experimental`) the ones behind `WACHIMAN_EXP_QUESTIONS`, then
+ * (with `state`) at most STATE_MAX of the ones behind `WACHIMAN_EXP_STATE_QUESTIONS`. A file with no patch (binary, or
+ * too large for GitHub to send) has no changed lines and selects nothing.
+ */
+export function selectQuestions(files: ReviewFile[], experimental = false, obligations = false, state = false): DataPathQuestion[] {
+  const changed: ChangedLines[] = files.map((f) => ({
+    filename: f.filename,
+    lines: addedLinesOf(f.patch),
+    removed: state ? removedLinesOf(f.patch) : [],
+    ...(f.patch !== undefined ? { patch: f.patch } : {}),
+  }));
   const pool = [...QUESTIONS, ...(obligations ? OBLIGATION_QUESTIONS : []), ...(experimental ? EXPERIMENTAL_QUESTIONS : [])];
-  return pool.filter((q) => added.some((f) => f.lines.length > 0 && q.applies(f.lines, f.filename)));
+  const selected = pool.filter((q) => changed.some((f) => f.lines.length > 0 && q.applies(f.lines, f.filename)));
+  return state ? [...selected, ...stateQuestionsFor(changed)] : selected;
 }
 
 /** What a question's `obligations()` reads of each file. */
@@ -78,9 +177,6 @@ function questionInputs(files: readonly ReviewFile[]): QuestionFileInput[] {
     ...(f.patch !== undefined ? { patch: f.patch } : {}),
   }));
 }
-
-/** A path or `path:line` as it may appear in a prompt bullet: no line breaks, backticks or angle brackets. */
-const promptPath = (text: string) => text.replace(/[\r\n`<>]/g, "");
 
 /**
  * Expands selected questions into independently checkable obligations for `files`. With `split` off

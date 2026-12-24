@@ -70,6 +70,10 @@ describe("loadConfig", () => {
       expContractHints: false,
       expVerifyEvidence: false,
       expQuestions: false,
+      expVerifierPack: false,
+      expPreload: false,
+      expStateQuestions: false,
+      expGraphPlus: false,
       expContractTrace: false,
       expSquadWithLenses: false,
       expObligations: false,
@@ -224,6 +228,22 @@ describe("loadConfig", () => {
     for (const off of ["", "0", "false", " 0 "]) expect(load({ WACHIMAN_EXP_QUESTIONS: off }).config.expQuestions).toBe(false);
     for (const on of ["1", "true", " 1 "]) expect(load({ WACHIMAN_EXP_QUESTIONS: on }).config.expQuestions).toBe(true);
     for (const bad of ["yes", "on", "2", "TRUE"]) expect(load({ WACHIMAN_EXP_QUESTIONS: bad }).config.expQuestions).toBe(false);
+  });
+
+  test("the verifier pack is off unless the operator opts in, and a .wachiman.yml cannot turn it on", () => {
+    expect(load({}).config.expVerifierPack).toBe(false);
+    for (const off of ["", "0", "false", "yes"]) expect(load({ WACHIMAN_EXP_VERIFIER_PACK: off }).config.expVerifierPack).toBe(false);
+    for (const on of ["1", "true", " 1 "]) expect(load({ WACHIMAN_EXP_VERIFIER_PACK: on }).config.expVerifierPack).toBe(true);
+    const yml = parseRepoSettings("model: claude-sonnet-5-5\nexp_verifier_pack: true\nexpVerifierPack: true\n");
+    expect(applyRepoSettings(loadConfig({}), yml, { where: "base", warn: () => {} }).expVerifierPack).toBe(false);
+  });
+
+  test("the wider context graph is off unless the operator opts in, and a .wachiman.yml cannot set it", () => {
+    expect(load({}).config.expGraphPlus).toBe(false);
+    for (const off of ["", "0", "false", "yes"]) expect(load({ WACHIMAN_EXP_GRAPH_PLUS: off }).config.expGraphPlus).toBe(false);
+    for (const on of ["1", "true", " 1 "]) expect(load({ WACHIMAN_EXP_GRAPH_PLUS: on }).config.expGraphPlus).toBe(true);
+    const yml = parseRepoSettings("model: claude-sonnet-5-5\nexp_graph_plus: true\nexpGraphPlus: true\n");
+    expect(applyRepoSettings(loadConfig({}), yml, { where: "base", warn: () => {} }).expGraphPlus).toBe(false);
   });
 
   test("a .wachiman.yml cannot turn the contract trace on, and does not turn the operator's choice off", () => {

@@ -61,5 +61,19 @@
     "file": "LICENSE-tree-sitter-go",
     "source": "https://registry.npmjs.org/tree-sitter-go/-/tree-sitter-go-0.25.0.tgz#package/LICENSE",
     "sha256": "2e0110e07abef7c2548b26ec9d6969775617ca539a0dc8dbeeb14d6452c711d1"
+  },
+  {
+    "name": "tree-sitter-python",
+    "version": "0.25.0",
+    "file": "tree-sitter-python.wasm",
+    "source": "https://registry.npmjs.org/tree-sitter-python/-/tree-sitter-python-0.25.0.tgz#package/tree-sitter-python.wasm",
+    "sha256": "16108b50df4ee9a30168794252ab55e7c93bfc5765d7fa0aa3e335752c515f47"
+  },
+  {
+    "name": "tree-sitter-python",
+    "version": "0.25.0",
+    "file": "LICENSE-tree-sitter-python",
+    "source": "https://registry.npmjs.org/tree-sitter-python/-/tree-sitter-python-0.25.0.tgz#package/LICENSE",
+    "sha256": "d724405ce238a22c0d35769c5a36b386ad5958192efe8bbb304fb2896254575f"
   }
 ]

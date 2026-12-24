@@ -7,7 +7,17 @@
 import { isTestFile } from "../evidence.ts";
 import type { Def, Ref, SyntaxIndex } from "../syntax/index.ts";
 import { changedSymbols, keyOf, rankChangedSymbols, removedSymbols, symbolTier, type ChangedSymbol, type DiffInput } from "./changed.ts";
-import { goDirsFor, resolveModuleFiles, resolveName, type Resolver, typeNameOf } from "./resolve.ts";
+import { isPython, pythonModuleFile, resolvePython } from "./resolve-python.ts";
+import {
+  goDirsFor,
+  type ResolveOptions,
+  type Resolution,
+  resolveModuleFiles,
+  resolveName,
+  type Resolver,
+  resolveTypeName,
+  typeNameOf,
+} from "./resolve.ts";
 
 type AskOutcome = { kind: "def"; def: Def } | { kind: "external" } | { kind: "unresolved" };
 
@@ -140,6 +150,10 @@ export type SymbolFact = Span & {
     shown: CallerFact[];
     /** The name has `commonRefs` or more references repo-wide, so none are listed. */
     commonName: number | null;
+    /** `WACHIMAN_EXP_GRAPH_PLUS`: the name cannot stand for this symbol, so an empty list is no evidence. */
+    unmatched?: "constructor" | "implicit";
+    /** Python: calls of this name on receivers of unknown type, which are not counted as callers. */
+    unknownReceivers?: number;
   };
   tests: TestFact[];
   hop2: Hop2Fact[];
@@ -171,6 +185,8 @@ export type ContextGraphInput = {
   caps?: Partial<GraphCaps>;
   head?: string;
   pr?: string;
+  /** `WACHIMAN_EXP_GRAPH_PLUS`: Python symbols, TypeScript type references, and no caller matched as `constructor`. */
+  plus?: boolean;
 };
 
 const LOCK_TYPES = new Set(["sync.Mutex", "sync.RWMutex", "*sync.Mutex", "*sync.RWMutex", "Mutex", "RWMutex", "*Mutex", "*RWMutex"]);
@@ -198,7 +214,14 @@ const SKELETON_TIERS: RegExp[] = [
 const MOCK_FILE = /(?:^|\/)(?:mocks?|fakes?|testing|testdata)\/|(?:^|\/)(?:mocks?|fakes?)[_.-][^/]*$|[_.-](?:mocks?|fakes?)\.[^/.]+$/i;
 const MOCK_TYPE = /^(?:[Mm]ock|[Ff]ake|[Ss]tub|[Ss]py|test)(?=[A-Z_]|$)|(?:Mock|Fake|Spy)$/;
 
-export function skeletonOf(lines: readonly string[], cap = SKELETON_LINES): string[] | null {
+/** The same tiers for Python, whose blocks and errors are spelled differently. */
+const PYTHON_SKELETON_TIERS: RegExp[] = [
+  new RegExp(`${SKELETON_TIERS[0]!.source}|^\\s*(?:async\\s+)?with\\s|^\\s*yield\\b`),
+  new RegExp(`${SKELETON_TIERS[1]!.source}|^\\s*(?:raise|except|finally)\\b`),
+  SKELETON_TIERS[2]!,
+];
+
+export function skeletonOf(lines: readonly string[], cap = SKELETON_LINES, tiers = SKELETON_TIERS): string[] | null {
   if (lines.length <= cap) return null;
   const last = lines.length - 1;
   const closes = /^\s*[})\]]+[;,]?\s*$/.test(lines[last]!);
@@ -206,7 +229,7 @@ export function skeletonOf(lines: readonly string[], cap = SKELETON_LINES): stri
   for (let i = 1; i < (closes ? last : lines.length); i++) {
     const text = lines[i]!;
     if (/^\s*(?:\/\/|\/\*|\*(?:\s|\/|$)|#(?:\s|!|$))/.test(text)) continue;
-    const tier = SKELETON_TIERS.findIndex((re) => re.test(text));
+    const tier = tiers.findIndex((re) => re.test(text));
     if (tier >= 0) ranked.push({ index: i, tier });
   }
   if (ranked.length === 0) return null;
@@ -369,7 +392,26 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
   const clip = (text: string) => text.trimEnd().slice(0, caps.lineChars);
   const lineText = (file: string, line: number) => linesOf(file)?.[line - 1] ?? "";
   const span = (d: Def): Span => ({ file: d.file, startLine: d.startLine, endLine: d.endLine });
-  const signatureOf = (d: Def) => clip(lineText(d.file, d.startLine).trim());
+  const signatureOf = (d: Def) => clip(lineText(d.file, d.signatureLine ?? d.startLine).trim());
+
+  // Python is its own family: a name never crosses between it and the others. Without `plus` no Python is indexed.
+  const plus = input.plus === true;
+  const sameFamily = (a: string, b: string) => isPython(a) === isPython(b);
+  const resolve = (ref: Ref, opts: ResolveOptions = {}): Resolution =>
+    isPython(ref.file) ? resolvePython(index, ref) : resolveName(index, ref.name, ref.qualifier, ref.file, opts);
+  /** `constructor` is every class's: matched by name it is wrong more often than right. */
+  const isConstructorName = (name: string, file: string) => plus && name === "constructor" && !isPython(file);
+  /** The repository files a Python file imports, submodules included. */
+  const pythonImports = (file: string): Set<string> =>
+    new Set(
+      (index.importsByFile.get(file) ?? [])
+        .flatMap((i) => [
+          i.module,
+          ...i.bindings.map((b) => (i.module.endsWith(".") ? i.module + b.imported : `${i.module}.${b.imported}`)),
+        ])
+        .map((module) => pythonModuleFile(index, file, module))
+        .filter((f): f is string => f !== null),
+    );
 
   const refsInFile = new Map<string, Ref[]>();
   for (const refs of index.refsByName.values()) {
@@ -377,6 +419,15 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       const list = refsInFile.get(ref.file);
       if (list) list.push(ref);
       else refsInFile.set(ref.file, [ref]);
+    }
+  }
+
+  const typeRefsInFile = new Map<string, Ref[]>();
+  for (const refs of index.typeRefsByName.values()) {
+    for (const ref of refs) {
+      const list = typeRefsInFile.get(ref.file);
+      if (list) list.push(ref);
+      else typeRefsInFile.set(ref.file, [ref]);
     }
   }
 
@@ -399,7 +450,8 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
 
   let resolverCalls = 0;
   const askResolver = async (name: string, file: string, line: number, col: number): Promise<AskOutcome> => {
-    if (!input.resolver || resolverCalls >= caps.resolverCalls) return { kind: "unresolved" };
+    // No Python language server: a question would spend the cap on nothing.
+    if (!input.resolver || resolverCalls >= caps.resolverCalls || isPython(file)) return { kind: "unresolved" };
     resolverCalls++;
     try {
       const res = await input.resolver.definition(file, line, col);
@@ -573,7 +625,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     return [];
   };
 
-  const changed = rankChangedSymbols(changedSymbols(index, input.diff));
+  const changed = rankChangedSymbols(changedSymbols(index, input.diff, plus));
   const kept = changed.slice(0, caps.symbols);
   const changedKeys = new Set(changed.map((s) => keyOf(s.def)));
   const wholesaleKeys = new Set(changed.filter((s) => s.wholesale).map((s) => keyOf(s.def)));
@@ -583,7 +635,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
   for (const symbol of kept) symbols.push(await factsFor(symbol));
   if (resolverCalls >= caps.resolverCalls) notes.push(`language server questions capped at ${caps.resolverCalls}`);
 
-  const removedAll = removedSymbols(input.diff);
+  const removedAll = removedSymbols(input.diff, plus);
   if (removedAll.length > caps.symbols) notes.push(`${removedAll.length - caps.symbols} more removed symbols not shown`);
   const removed = removedAll.slice(0, caps.symbols).map((r) => ({ ...r, removed: true as const }));
 
@@ -631,6 +683,10 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       if (go) types[go[1]!] = go[2]!;
     }
     Object.assign(types, parameterTypes(lineText(def.file, def.startLine)), types);
+    if (isPython(def.file)) {
+      if (def.container) types.self = def.container;
+      for (const [name, type] of Object.entries(def.locals ?? {})) if (type) types[name] = type.slice(type.lastIndexOf(".") + 1);
+    }
     if (def.file.endsWith(".go")) {
       const body = (linesOf(def.file) ?? []).slice(def.startLine, def.endLine);
       for (const [name, type] of Object.entries(goLocalTypes(body, index.importsByFile.get(def.file) ?? []))) types[name] ??= type;
@@ -655,12 +711,8 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       if (!changedLines.has(ref.line) && uses.length >= caps.uses) continue;
       // A variable built by a standard-library call (`cmd := exec.Command(...)`): its members are not the repository's.
       if (ref.qualifier && types[ref.qualifier] === EXTERNAL_TYPE) continue;
-      const resolved = resolveName(index, ref.name, ref.qualifier, ref.file, {
-        types,
-        line: ref.line,
-        excludeFields: true,
-        refKind: ref.kind,
-      });
+      if (isConstructorName(ref.name, ref.file)) continue;
+      const resolved = resolve(ref, { types, line: ref.line, excludeFields: true, refKind: ref.kind });
       if (!resolved) continue;
       let target: Def | null;
       let provenance: Provenance = "ast";
@@ -708,6 +760,19 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
         uses.push(implementing && item.def.kind !== "interface_method" ? { ...use, implementationOf: label } : use);
       }
     }
+    // The types the changed lines name (`plus`): after the calls, in the places they leave.
+    const typeOnly = new Set<UseFact>();
+    for (const ref of (typeRefsInFile.get(def.file) ?? []).filter((r) => changedLines.has(r.line))) {
+      if (uses.length >= caps.uses) break;
+      const target = resolveTypeName(index, ref.name, ref.qualifier, ref.file);
+      if (!target || inside(target) || keyOf(target) === keyOf(def) || seenUse.has(keyOf(target))) continue;
+      seenUse.add(keyOf(target));
+      const use = wholesaleKeys.has(keyOf(target))
+        ? { ...useOf(target, 0, "ast"), body: [], bodyCut: false, inDiff: true }
+        : useOf(target, caps.bodyLines, "ast", true);
+      uses.push(use);
+      typeOnly.add(use);
+    }
     uses.sort((a, b) => byPlace({ file: a.file, line: a.startLine }, { file: b.file, line: b.startLine }));
     const usesOmitted = Math.max(0, uses.length - caps.uses);
     uses.length -= usesOmitted;
@@ -717,7 +782,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     // are never starved when LSP resolves extra wrapper callees.
     const hop2: Hop2Fact[] = [];
     const stateWriters = logic ? stateWritersFor(def, symbol.lines, hop2, types) : [];
-    if (logic) hop2.push(...secondHops(def, uses));
+    if (logic) hop2.push(...secondHops(def, uses, typeOnly));
     const siblingCallers = logic ? siblingCallersFor(def, symbol.lines) : [];
 
     return {
@@ -737,7 +802,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const all = (linesOf(target.file) ?? []).slice(target.startLine - 1, target.endLine);
     const base = { name: target.name, kind: target.kind, ...span(target), signature: signatureOf(target), provenance };
     if (compress && all.length > bodyLines) {
-      const skeleton = skeletonOf(all.map(clip));
+      const skeleton = skeletonOf(all.map(clip), SKELETON_LINES, isPython(target.file) ? PYTHON_SKELETON_TIERS : SKELETON_TIERS);
       if (skeleton) return { ...base, body: skeleton, bodyCut: true, skeleton: true };
     }
     return { ...base, body: all.slice(0, bodyLines).map(clip), bodyCut: all.length > bodyLines };
@@ -745,7 +810,8 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
 
   /** The repository definition a call names, by the syntax index alone (no language server), or null. */
   function calleeOf(ref: Ref): Def | null {
-    const resolved = resolveName(index, ref.name, ref.qualifier, ref.file, { line: ref.line });
+    if (isConstructorName(ref.name, ref.file)) return null;
+    const resolved = resolve(ref, { line: ref.line });
     if (!resolved || !("def" in resolved)) return null;
     const d = resolved.def;
     return d.kind === "field" || d.kind === "interface_method" ? null : d;
@@ -762,12 +828,13 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
   }
 
   /** What each short used definition (a wrapper or delegator) calls in the repository, one hop further. */
-  function secondHops(def: Def, uses: UseFact[]): Hop2Fact[] {
+  function secondHops(def: Def, uses: UseFact[], typeOnly: ReadonlySet<UseFact>): Hop2Fact[] {
     const out: Hop2Fact[] = [];
     const skip = new Set([keyOf(def), ...uses.map((u) => `${u.file}\0${u.kind}\0${u.name}\0${u.startLine}`)]);
     for (const use of uses) {
       if (hop2Left <= 0) break;
-      if (use.inDiff || use.endLine - use.startLine + 1 > WRAPPER_LINES) continue;
+      // A type that is only named is not a wrapper: nothing is called through it.
+      if (typeOnly.has(use) || use.inDiff || use.endLine - use.startLine + 1 > WRAPPER_LINES) continue;
       const calls = (refsInFile.get(use.file) ?? []).filter((r) => r.kind === "call" && r.line >= use.startLine && r.line <= use.endLine);
       for (const ref of calls.sort((a, b) => a.line - b.line || a.column - b.column)) {
         const target = calleeOf(ref);
@@ -796,7 +863,11 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const files = new Set<string>();
     for (const d of decls) {
       files.add(d.file);
-      if (d.container) for (const r of index.refsByName.get(d.container) ?? []) files.add(r.file);
+      if (d.container) for (const r of index.refsByName.get(d.container) ?? []) if (sameFamily(r.file, d.file)) files.add(r.file);
+      if (isPython(d.file)) {
+        for (const r of refs) if (pythonImports(r.file).has(d.file)) files.add(r.file);
+        continue;
+      }
       const dir = index.packageByFile.get(d.file);
       if (d.file.endsWith(".go")) {
         if (dir !== undefined) for (const f of goPackageFiles(dir)) files.add(f);
@@ -809,7 +880,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     return files;
   }
 
-  function mayPromoteFields(type: string): boolean {
+  function mayPromoteFields(type: string, file: string): boolean {
     const header = (t: Def) => {
       const text = linesOf(t.file) ?? [];
       const end = text.findIndex((row, i) => i >= t.startLine - 1 && row.includes("{"));
@@ -817,8 +888,10 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     };
     return (index.defsByName.get(type) ?? []).some(
       (t) =>
+        sameFamily(t.file, file) &&
         RECEIVER_KINDS.has(t.kind) &&
         (t.kind === "type" ||
+          (t.bases?.length ?? 0) > 0 ||
           /\bextends\b/.test(header(t)) ||
           (index.defsByFile.get(t.file) ?? []).some(
             (f) => f.kind === "field" && f.container === type && typeNameOf(f.typeText) === f.name,
@@ -833,7 +906,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     }
     const dirOf = (f: string) => index.packageByFile.get(f) ?? f.slice(0, f.lastIndexOf("/"));
     const named = (index.defsByName.get(qualifier.split(".").pop()!) ?? []).filter(
-      (d) => (d.kind === "field" || d.kind === "var") && d.typeText,
+      (d) => (d.kind === "field" || d.kind === "var") && d.typeText && sameFamily(d.file, def.file),
     );
     const here = named.filter((d) => d.file === def.file);
     const pool = here.length > 0 ? here : named.filter((d) => dirOf(d.file) === dirOf(def.file));
@@ -881,7 +954,9 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       const imports = index.importsByFile.get(def.file) ?? [];
       imported = {
         dirs: new Set(imports.flatMap((i) => [...importedGoDirs(i.module)])),
-        files: new Set(imports.flatMap((i) => resolveModuleFiles(index, def.file, i.module))),
+        files: isPython(def.file)
+          ? pythonImports(def.file)
+          : new Set(imports.flatMap((i) => resolveModuleFiles(index, def.file, i.module))),
       };
       return imported;
     };
@@ -890,9 +965,9 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       const simple = /^[A-Za-z_$][\w$]*$/.test(qualifier);
       if (simple && types[qualifier] === EXTERNAL_TYPE) continue;
       const container = qualifierType(qualifier, def, types);
-      const fieldDecls = (index.defsByName.get(field) ?? []).filter((d) => d.kind === "field");
+      const fieldDecls = (index.defsByName.get(field) ?? []).filter((d) => d.kind === "field" && sameFamily(d.file, def.file));
       const typed = container ? fieldDecls.filter((d) => d.container === container) : [];
-      if (container && typed.length === 0 && !mayPromoteFields(container)) continue;
+      if (container && typed.length === 0 && !mayPromoteFields(container, def.file)) continue;
       const decls =
         typed.length > 0
           ? typed
@@ -901,16 +976,21 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
             );
       const containers = new Set(decls.map((d) => d.container));
       if (decls.length === 0 || (typed.length === 0 && containers.size > 1)) continue;
-      const refs = index.refsByName.get(field) ?? [];
+      const refs = (index.refsByName.get(field) ?? []).filter((r) => sameFamily(r.file, def.file));
       if (refs.length >= WRITER_REF_CEILING) continue;
       // Scope frequency cap to actual production write sites below, not total reads+tests (which dropped core domain fields like StaleBinary).
       const only = containers.size === 1 ? [...containers][0]! : null;
-      const write = new RegExp(`(?:\\.|^|[\\s{,(])${escapeRe(field)}\\s*(?::(?!=)|=(?!=))`);
+      // Python writes a field as an attribute: `field=` alone is a keyword argument.
+      const write = isPython(def.file)
+        ? new RegExp(`\\.${escapeRe(field)}\\s*(?:=(?!=)|[-+*/|&^]=)`)
+        : new RegExp(`(?:\\.|^|[\\s{,(])${escapeRe(field)}\\s*(?::(?!=)|=(?!=))`);
       const literalKey = new RegExp(`(^|[\\s{,(])${escapeRe(field)}\\s*:(?!=)`);
       const files = writerFilesFor(decls, refs);
       const found: { file: string; line: number; enclosing: Def }[] = [];
       const refFiles = new Set(refs.map((r) => r.file));
-      const typeFiles = new Set(only ? (index.refsByName.get(only) ?? []).map((r) => r.file) : []);
+      const typeFiles = new Set(
+        only ? (index.refsByName.get(only) ?? []).filter((r) => sameFamily(r.file, def.file)).map((r) => r.file) : [],
+      );
       const rank = (f: string) => (refFiles.has(f) ? 0 : samePkg(f) ? 1 : typeFiles.has(f) ? 2 : 3);
       for (const file of [...files]
         .filter((f) => !isTestFile(f))
@@ -918,9 +998,10 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
         .slice(0, WRITER_FILES)) {
         const text = linesOf(file) ?? [];
         for (let i = 0; i < text.length; i++) {
-          if (!write.test(text[i]!) || /^\s*(?:\/\/|\*|\/\*)/.test(text[i]!)) continue;
+          if (!write.test(text[i]!) || /^\s*(?:\/\/|\*|\/\*|#)/.test(text[i]!)) continue;
           const line = i + 1;
-          if (decls.some((d) => d.file === file && d.startLine === line)) continue;
+          // A Python field is declared by its first assignment, which is a writer like any other.
+          if (!isPython(file) && decls.some((d) => d.file === file && d.startLine === line)) continue;
           if (file === def.file && line >= def.startLine && line <= def.endLine) continue;
           const key = only && file.endsWith(".go") ? literalKey.exec(text[i]!) : null;
           if (key && wrongStructLiteral(text, i, key.index + key[1]!.length, only!)) continue;
@@ -990,6 +1071,11 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
         if (varDecls.some((v) => line >= v.startLine && line <= v.endLine)) continue;
         const enclosing = index.enclosingDef(def.file, line);
         if (!enclosing || (enclosing.kind !== "function" && enclosing.kind !== "method")) continue;
+        // In Python an assignment inside a function makes a local unless the function says `global`.
+        if (isPython(def.file)) {
+          const global = new RegExp(`^\\s*global\\s[^#]*\\b${escapeRe(varName)}\\b`);
+          if (!selfText.slice(enclosing.startLine - 1, enclosing.endLine).some((l) => global.test(l))) continue;
+        }
         const key = keyOf(enclosing);
         if (seen.has(key)) continue;
         seen.add(key);
@@ -1025,19 +1111,27 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const nearChanged = (lineNo: number) =>
       own.has(lineNo) || lines.some((changed) => Math.abs(changed - lineNo) <= SIBLING_PROXIMITY_LINES);
     const calleeLines = new Map<string, number[]>();
+    // Python: the definition each settling call resolves to; only a call of that same one is its sibling.
+    const calleeKeys = new Map<string, string>();
     for (const ref of refsInFile.get(def.file) ?? []) {
       if (ref.kind !== "call" || !SETTLE_CALLEE.test(ref.name)) continue;
       if (ref.line < def.startLine || ref.line > def.endLine) continue;
       if (!nearChanged(ref.line)) continue;
       // Drop tautological self-wrappers (`DeleteX` delegating to `store.DeleteX`).
       if (ref.name === def.name) continue;
+      if (isPython(def.file)) {
+        const target = calleeOf(ref);
+        if (!target) continue;
+        calleeKeys.set(ref.name, keyOf(target));
+      }
       const list = calleeLines.get(ref.name) ?? [];
       list.push(ref.line);
       calleeLines.set(ref.name, list);
     }
     const selfText = linesOf(def.file) ?? [];
-    const predToken =
-      /\b(?:Has|Is|Can|Should|Check|Verify|Validate|Allow|Require)[A-Z]\w*|\b(?:has|is|can|should|check|verify|validate)[A-Z]\w*/g;
+    const predToken = isPython(def.file)
+      ? /\b(?:has|is|can|should|check|verify|validate|allow|require)_\w+/g
+      : /\b(?:Has|Is|Can|Should|Check|Verify|Validate|Allow|Require)[A-Z]\w*|\b(?:has|is|can|should|check|verify|validate)[A-Z]\w*/g;
     const guardsIn = (contextRows: readonly string[]) => {
       const before = contextRows.slice(0, -1);
       const hasGuard = before.some((l) => GUARD_LINE.test(l));
@@ -1051,10 +1145,13 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     for (const callee of [...calleeLines.keys()].sort()) {
       // Only compare siblings of repository-defined functions/methods; skip stdlib/external calls like `slices.DeleteFunc` or `timer.Reset`.
       const repoDefs = (index.defsByName.get(callee) ?? []).filter(
-        (d) => !isTestFile(d.file) && (d.kind === "function" || d.kind === "method" || d.kind === "interface_method"),
+        (d) =>
+          sameFamily(d.file, def.file) &&
+          !isTestFile(d.file) &&
+          (d.kind === "function" || d.kind === "method" || d.kind === "interface_method"),
       );
       if (repoDefs.length === 0) continue;
-      const all = index.refsByName.get(callee) ?? [];
+      const all = (index.refsByName.get(callee) ?? []).filter((r) => sameFamily(r.file, def.file));
       if (all.length >= caps.commonRefs) continue;
       const defPkgs = new Set(repoDefs.map((d) => dirOf(d.file)));
       const samePkgOnly = defPkgs.size > 1;
@@ -1087,6 +1184,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
             !isTestFile(r.file) &&
             !(r.file === def.file && r.line >= def.startLine && r.line <= def.endLine) &&
             r.enclosing?.name !== callee &&
+            (!isPython(def.file) || (calleeOf(r) !== null && keyOf(calleeOf(r)!) === calleeKeys.get(callee))) &&
             (!samePkgOnly || near(r) <= 1),
         )
         .map((r) => {
@@ -1119,7 +1217,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
   function receiverFor(def: Def): ReceiverFact | null {
     const name = def.container;
     if (!name) return null;
-    const candidates = (index.defsByName.get(name) ?? []).filter((d) => RECEIVER_KINDS.has(d.kind));
+    const candidates = (index.defsByName.get(name) ?? []).filter((d) => RECEIVER_KINDS.has(d.kind) && sameFamily(d.file, def.file));
     const samePackage = (d: Def) => (index.packageByFile.get(d.file) ?? "") === (index.packageByFile.get(def.file) ?? "");
     const recv = candidates.find((d) => d.file === def.file) ?? candidates.find(samePackage) ?? candidates[0];
     if (!recv) return null;
@@ -1187,19 +1285,67 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     return { heldBy, changedHolds, changedUses, provenance: "ast" };
   }
 
-  function callersFor(def: Def): { callers: SymbolFact["callers"]; tests: TestFact[] } {
-    const all = index.refsByName.get(def.name) ?? [];
-    if (all.length >= caps.commonRefs) return { callers: { total: 0, shown: [], commonName: all.length }, tests: [] };
-    const found: { ref: Ref; test: boolean }[] = [];
-    for (const ref of all) {
-      if (ref.file === def.file && ref.line >= def.startLine && ref.line <= def.endLine) continue;
-      const resolved = resolveName(index, ref.name, ref.qualifier, ref.file, { line: ref.line });
-      if (!resolved) continue;
-      const hit = "def" in resolved ? keyOf(resolved.def) === keyOf(def) : resolved.ambiguous.some((d) => keyOf(d) === keyOf(def));
-      if (hit) found.push({ ref, test: isTestFile(ref.file) });
+  /** The names other Python files import `name` under (`from m import name as other`), re-exports followed once more. */
+  function pythonAliases(name: string): string[] {
+    const names = new Set([name]);
+    const bindings = [...index.importsByFile].flatMap(([file, imports]) => (isPython(file) ? imports.flatMap((i) => i.bindings) : []));
+    for (let pass = 0; pass < 2; pass++) {
+      for (const b of bindings) if (names.has(b.imported)) names.add(b.local);
     }
-    const order = (a: { ref: Ref; test: boolean }, b: { ref: Ref; test: boolean }) =>
-      Number(a.test) - Number(b.test) || byPlace(a.ref, b.ref);
+    return [...names];
+  }
+
+  function callersFor(def: Def): { callers: SymbolFact["callers"]; tests: TestFact[] } {
+    const none = { total: 0, shown: [], commonName: null };
+    if (isConstructorName(def.name, def.file)) return { callers: { ...none, unmatched: "constructor" }, tests: [] };
+    const python = isPython(def.file);
+    const found: { ref: Ref; test: boolean; type?: boolean }[] = [];
+    const outside = (ref: Ref) => !(ref.file === def.file && ref.line >= def.startLine && ref.line <= def.endLine);
+    let unknownReceivers = 0;
+
+    const targets = [def];
+    // `Foo(...)` runs `Foo.__init__`.
+    if (python && def.name === "__init__") {
+      const cls = (index.defsByFile.get(def.file) ?? []).find(
+        (d) => d.kind === "class" && d.name === def.container && d.startLine <= def.startLine && d.endLine >= def.endLine,
+      );
+      if (cls) targets.push(cls);
+    }
+    for (const target of targets) {
+      for (const name of python ? pythonAliases(target.name) : [target.name]) {
+        const all = (index.refsByName.get(name) ?? []).filter((r) => sameFamily(r.file, def.file));
+        // Python callers are only ever resolved, never matched by name, so a common name costs nothing there.
+        if (!python && all.length >= caps.commonRefs) {
+          return { callers: { total: 0, shown: [], commonName: all.length }, tests: [] };
+        }
+        for (const ref of all) {
+          // The class stands for its `__init__` only where it is called: an annotation constructs nothing.
+          if (!outside(ref) || (target !== def && ref.kind !== "call")) continue;
+          const resolved = resolve(ref, { line: ref.line });
+          if (!resolved) continue;
+          const hit =
+            "def" in resolved ? keyOf(resolved.def) === keyOf(target) : resolved.ambiguous.some((d) => keyOf(d) === keyOf(target));
+          // A Python receiver nothing types is counted, never listed.
+          if (hit && python && !("def" in resolved)) unknownReceivers++;
+          else if (hit) found.push({ ref, test: isTestFile(ref.file) });
+        }
+      }
+    }
+    // A class, interface or type alias is mostly used by naming it (`plus`): one row per line.
+    if (plus && !python && (def.kind === "class" || def.kind === "interface" || def.kind === "type")) {
+      const lines = new Set(found.map(({ ref }) => `${ref.file}\0${ref.line}`));
+      for (const ref of index.typeRefsByName.get(def.name) ?? []) {
+        const at = `${ref.file}\0${ref.line}`;
+        if (!outside(ref) || lines.has(at)) continue;
+        const target = resolveTypeName(index, ref.name, ref.qualifier, ref.file);
+        if (!target || keyOf(target) !== keyOf(def)) continue;
+        lines.add(at);
+        found.push({ ref, test: isTestFile(ref.file), type: true });
+      }
+    }
+    // Production before tests, and calls before places that only name the type.
+    const order = (a: (typeof found)[number], b: (typeof found)[number]) =>
+      Number(a.test) - Number(b.test) || Number(a.type ?? false) - Number(b.type ?? false) || byPlace(a.ref, b.ref);
     found.sort(order);
     const shown: CallerFact[] = found.slice(0, caps.callers).map(({ ref, test }) => ({
       file: ref.file,
@@ -1215,8 +1361,15 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       const key = `${ref.file}\0${name}`;
       if (!tests.has(key)) tests.set(key, { name, file: ref.file, line: ref.enclosing?.startLine ?? ref.line, provenance: "ast" });
     }
+    const implicit = python && found.length === 0 && /^__\w+__$/.test(def.name);
     return {
-      callers: { total: found.length, shown, commonName: null },
+      callers: {
+        total: found.length,
+        shown,
+        commonName: null,
+        ...(implicit ? { unmatched: "implicit" as const } : {}),
+        ...(unknownReceivers > 0 ? { unknownReceivers } : {}),
+      },
       tests: [...tests.values()].sort(byPlace).slice(0, caps.tests),
     };
   }

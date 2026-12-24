@@ -44,7 +44,7 @@ describe("vendored tree-sitter manifest", () => {
   test("pins the versions approved in docs/features/runtime-and-dependencies.md and ships a licence per package", () => {
     const rows: Row[] = JSON.parse(readFileSync(join(VENDOR, "MANIFEST.json"), "utf8"));
     const versions = Object.fromEntries(rows.map((r) => [r.name, r.version]));
-    expect(versions).toEqual({ "web-tree-sitter": "0.25.10", "tree-sitter-typescript": "0.23.2", "tree-sitter-go": "0.25.0" });
+    expect(versions).toEqual({ "web-tree-sitter": "0.25.10", "tree-sitter-typescript": "0.23.2", "tree-sitter-go": "0.25.0", "tree-sitter-python": "0.25.0" });
     for (const name of Object.keys(versions)) expect(rows.some((r) => r.file === `LICENSE-${name}`)).toBe(true);
   });
 

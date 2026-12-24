@@ -273,6 +273,12 @@ const DEFAULT_QUESTION_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
     "round-trip",
     "round-trips",
   ],
+  "state-write-ordering": ["stale", "partial", "half", "concurrent", "race", "overwrite", "overwritten", "ordering", "retry", "rollback"],
+  "async-lifecycle": ["leak", "leaks", "cancel", "abort", "deadlock", "unsubscribe", "goroutine", "cleanup", "release", "unhandled"],
+  "contract-sibling": ["consumer", "caller", "callers", "sibling", "contract", "signature", "outdated", "enum", "schema"],
+  "route-auth-sibling": ["authentication", "authorization", "permission", "unauthenticated", "tenant", "ownership", "middleware"],
+  "hook-dependencies": ["dependency", "dependencies", "stale", "closure", "re-render", "useeffect", "usecallback", "usememo"],
+  "identical-branches": ["identical", "same branch", "both branches", "itself", "duplicate condition", "unreachable"],
   "destructive-step": [
     "delete",
     "deletes",

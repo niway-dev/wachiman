@@ -10,12 +10,16 @@ export type PreviewInput = {
   lsp: "auto" | "on" | "off";
   budgetBytes: number;
   git?: GitRunner;
+  /** `WACHIMAN_EXP_GRAPH_PLUS`. */
+  plus?: boolean;
 };
 
 export type Preview = {
   /** The reviewable files the graph was built for, as the review would keep them. */
   files: string[];
   line: string;
+  /** Why the outline is empty or cut. */
+  reasons: string[];
   block: string;
   /** What `context-graph.json` would hold; absent when the graph was skipped. */
   json?: string;
@@ -51,10 +55,11 @@ export async function previewContextGraph(input: PreviewInput): Promise<Preview>
       // A developer's tool on a clone they chose, like `wachiman local`.
       local: true,
       git,
+      ...(input.plus ? { plus: true } : {}),
     });
     const names = reviewable.map((f) => f.filename);
-    if ("skipped" in built) return { files: names, line: `context graph: skipped: ${built.skipped}`, block: "" };
-    return { files: names, line: built.line, block: built.block, json: built.json };
+    if ("skipped" in built) return { files: names, line: `context graph: skipped: ${built.skipped}`, reasons: [], block: "" };
+    return { files: names, line: built.line, reasons: built.reasons, block: built.block, json: built.json };
   } finally {
     removeSnapshot(snapshot.dir);
   }

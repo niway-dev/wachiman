@@ -32,6 +32,8 @@ import { fileAffinity } from "./context-graph/affinity";
 import type { ContextGraph } from "./context-graph/build";
 import { runContextGraph } from "./context-graph/run";
 import { dumpPrompt, dumpSplitPrompt } from "./prompt-dump";
+import { buildPreload } from "./preload";
+import { pruneInstructions } from "./prune-instructions";
 import { rankerRunLine } from "./ranker/line";
 import { RANKER_MODEL } from "./ranker/prompt";
 import { readerForChange } from "./ranker/read";
@@ -177,6 +179,7 @@ import {
 import {
   EVIDENCE_CAPS,
   addedLinesOf,
+  removedLinesOf,
   collectEvidence,
   defaultEvidenceIo,
   gitSymbolSearch,
@@ -185,6 +188,8 @@ import {
   fitEvidence,
   planEvidence,
   renderEvidenceSlice,
+  type EvidenceDoc,
+  readHeadLines,
   type GitRunner,
   type SymbolSearch,
 } from "./evidence";
@@ -222,6 +227,7 @@ import { renderReviewBody } from "./review-format/render";
 import { buildView, refusedView, type OwnPromptNotice, type ReviewView } from "./review-format/view";
 import { batchDistributed, distributedResultFields, plainText, verifierDistributed, type DistributedContext } from "./distributed";
 import { gatherVerifyEvidence, type VerifyEvidence } from "./verify-evidence";
+import { gatherVerifierPack, type VerifierPack } from "./verify-pack";
 import { isCheckedLockfile, lockfileCheckOf } from "./lockfile-check";
 import { resolveLocalDeps } from "./deps/resolve-local";
 import { countable, settleModelText } from "./sibling-references";
@@ -229,6 +235,7 @@ import { armFor, priorityOf, PRIORITY_GLOSS, PRIORITY_WORD, TRACK_RECORD, type A
 import {
   annotateUnverified,
   applyVerdicts,
+  buildSplitVerifyPrompt,
   buildVerifyPrompt,
   coverageOf,
   selectCandidates,
@@ -4344,6 +4351,8 @@ export interface ReviewOptions {
     bytes: number;
     lsp: ContextLspSetting;
     /** The local review: `auto` starts a language server only then. */ local: boolean;
+    /** `WACHIMAN_EXP_GRAPH_PLUS`. Absent: the graph is what it was. */
+    plus?: boolean;
   };
   /** `WACHIMAN_DUMP_PROMPTS`: where every prompt sent to a provider is also written. Absent: nowhere. */
   dumpPrompts?: string;
@@ -4379,6 +4388,14 @@ export interface ReviewOptions {
    * `auth-trust-boundary` and `per-item-work` data-path questions. Absent: off, and every prompt is what it was.
    */
   dataPathQuestions?: boolean;
+  /** `WACHIMAN_EXP_PRELOAD`: each patrol call carries the code around its changes and pruned instructions. */
+  preload?: boolean;
+  /**
+   * `WACHIMAN_EXP_VERIFIER_PACK` (experimental, operator environment): the verifier's prompt carries an evidence pack read
+   * from the head (`verify-pack.ts`), and on claude-code its rules go in a static system prompt. Absent: off, and every
+   * prompt is what it was.
+   */
+  verifierPack?: boolean;
   /**
    * `WACHIMAN_EXP_CONTRACT_TRACE` (experimental, operator environment): the Patrol v2 prompt adds three bounded rules (trace one value from
    * writer to reader, check a mock cast against the real declaration, anchor on code and list sibling callers). Absent: off, and every
@@ -4391,6 +4408,11 @@ export interface ReviewOptions {
    * obligations and two more claim rules, and the verifier gets two more rules. Absent: off, and every prompt is what it was.
    */
   obligations?: boolean;
+  /**
+   * `WACHIMAN_EXP_STATE_QUESTIONS` (experimental, operator environment): the batches and the squad gate also select up to
+   * three of the state, async and contract questions. Absent: off, and every prompt is what it was.
+   */
+  stateQuestions?: boolean;
   /**
    * `WACHIMAN_READ_DEPS` (repository-settings opt-in rule), `wachiman local` only: the installed packages the diff imports are read from the
    * checkout's `node_modules` and the Go module cache, read-only. Absent: no package is read and the prompt is unchanged.
@@ -4435,13 +4457,25 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
         }
       : {}),
     ...(config.ranker === "jev" ? { ranker: "jev" as const } : {}),
-    ...(config.contextGraph ? { contextGraph: { bytes: config.contextGraphBytes, lsp: config.contextLsp, local } } : {}),
+    ...(config.contextGraph
+      ? {
+          contextGraph: {
+            bytes: config.contextGraphBytes,
+            lsp: config.contextLsp,
+            local,
+            ...(config.expGraphPlus ? { plus: true } : {}),
+          },
+        }
+      : {}),
     ...(config.k9Coverage ? { k9Coverage: true } : {}),
     ...(config.expContractHints ? { contractHints: true } : {}),
     ...(config.expVerifyEvidence ? { verifyEvidence: true } : {}),
     ...(config.expQuestions ? { dataPathQuestions: true } : {}),
+    ...(config.expVerifierPack ? { verifierPack: true } : {}),
+    ...(config.expPreload ? { preload: true } : {}),
     ...(config.expContractTrace ? { contractTrace: true } : {}),
     ...(config.expObligations ? { obligations: true } : {}),
+    ...(config.expStateQuestions ? { stateQuestions: true } : {}),
     ...(config.dumpPrompts ? { dumpPrompts: config.dumpPrompts } : {}),
     ...(local && config.provider === "claude-code" && config.expStaticSystemPrompt ? { staticSystemPrompt: true } : {}),
     ...(config.expPrompt === "v1" ? {} : { expPrompt: "v2" as const, patrolV2: true as const }),
@@ -4556,11 +4590,13 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       budgetBytes: options.contextGraph.bytes,
       lsp: options.contextGraph.lsp,
       local: options.contextGraph.local,
+      ...(options.contextGraph.plus ? { plus: true } : {}),
       ...(deps.git ? { git: deps.git } : {}),
     }).catch((error) => ({ skipped: String(error) }));
     if ("skipped" in built) core.log(`context graph: skipped: ${built.skipped}`);
     else {
       core.log(built.line);
+      for (const reason of built.reasons) core.log(`context graph: ${reason}`);
       if (built.block) contextGraph = { block: built.block, json: built.json, coveredFiles: built.coveredFiles };
       graphFacts = built.graph;
       affinity = fileAffinity(
@@ -4615,6 +4651,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     );
     if (resolved.dirs.length > 0) readDeps = { dirs: resolved.dirs, note: resolved.note };
   }
+  const keptPaths = kept.map((f) => f.filename);
+  const memorySections = renderInvariants(options.memory, keptPaths) + renderConventions(options.memory, keptPaths);
   const context: ReviewContext = {
     evidenceRun,
     ...(contextGraph ? { contextGraph } : {}),
@@ -4632,16 +4670,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     changedFiles: new Set([...touchedPathsOf(input.files), ...(options.changedPaths ?? [])]),
     meta: { title: change.title, body: change.description, author: change.author },
     // The hand-written files first, then the invariants and the learned conventions, which they outrank (docs/features/repository-memory.md). No exception is ever here.
-    instructions:
-      renderInstructions(input.instructions) +
-      renderInvariants(
-        options.memory,
-        kept.map((f) => f.filename),
-      ) +
-      renderConventions(
-        options.memory,
-        kept.map((f) => f.filename),
-      ),
+    instructions: renderInstructions(input.instructions) + memorySections,
+    ...(options.preload ? { preload: { instructions: input.instructions, tail: memorySections } } : {}),
     ...(input.pathRules?.length ? { pathRules: input.pathRules } : {}),
     ...(input.commentsPointToDocs ? { commentsPointToDocs: true as const } : {}),
     ...(input.siblingConventions ? { siblingConventions: true as const } : {}),
@@ -4653,8 +4683,10 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ...(options.contractHints ? { contractHints: true as const } : {}),
     ...(options.verifyEvidence ? { verifyEvidence: true as const } : {}),
     ...(options.dataPathQuestions ? { dataPathQuestions: true as const } : {}),
+    ...(options.verifierPack && options.verify ? { verifierPack: { graph: graphFacts, evidence: [] } } : {}),
     ...(options.contractTrace ? { contractTrace: true as const } : {}),
     ...(options.obligations ? { obligations: true as const } : {}),
+    ...(options.stateQuestions ? { stateQuestions: true as const } : {}),
     ...(options.exec ? { exec: true as const } : {}),
     ...(input.ownPrompt ? { ownPrompt: input.ownPrompt } : {}),
     ...(options.patrolV2 ? { patrolV2: true as const } : {}),
@@ -5491,7 +5523,7 @@ async function adaptiveSquadStep(
     files: kept,
     graph,
     patrol,
-    questions: selectQuestions(kept, options.dataPathQuestions === true, options.obligations === true),
+    questions: selectQuestions(kept, options.dataPathQuestions === true, options.obligations === true, options.stateQuestions === true),
     kindOf: fileKind,
     pathRules,
     unproven,
@@ -5740,18 +5772,26 @@ async function verifyFindings(
     const siblings = verifierDistributed(options.distributed);
     // `WACHIMAN_EXP_VERIFY_EVIDENCE`: the snippets a promoted question's unchecked text names, resolved from the head and bounded.
     const evidence = options.verifyEvidence ? verifyEvidenceOf(deps, ctx.headDir, candidates) : undefined;
-    const prompt =
-      buildVerifyPrompt({
-        describe: ctx.describe,
-        headSha: ctx.headSha,
-        headDir: ctx.headDir,
-        baseDir: baseSnap?.dir,
-        candidates,
-        files,
-        contextGraph: ctx.contextGraph?.block,
-        ...(evidence ? { evidence } : {}),
-        ...(options.obligations ? { obligations: true } : {}),
-      }) + siblings.section;
+    const pack = options.verifierPack ? await verifierPackOf(deps, ctx, candidates) : undefined;
+    const input = {
+      describe: ctx.describe,
+      headSha: ctx.headSha,
+      headDir: ctx.headDir,
+      baseDir: baseSnap?.dir,
+      candidates,
+      files,
+      contextGraph: ctx.contextGraph?.block,
+      ...(evidence ? { evidence } : {}),
+      ...(options.obligations ? { obligations: true } : {}),
+      ...(pack ? { pack } : {}),
+    };
+    // Chosen per adapter, since a failed verifier can fall back to the patrol's: only claude-code has the system prompt
+    // channel the split form uses (docs/features/static-system-prompt.md).
+    const promptFor = (adapter: ProviderAdapter) => {
+      if (!options.verifierPack || adapter.name !== "claude-code") return buildVerifyPrompt(input) + siblings.section;
+      const split = buildSplitVerifyPrompt(input);
+      return { ...split, taskSuffix: split.taskSuffix + siblings.section };
+    };
     dir = mkdtempSync(join(tmpdir(), "agent-verify-"));
     const runDir = dir;
     // Best effort, as in `reviewBatch`: the file is for whoever reads the run directory, the prompt already carries the block.
@@ -5775,7 +5815,7 @@ async function verifyFindings(
             },
             ctx.headDir,
             { operation: "verify", label: "verifier", ...ctx.costTags },
-            prompt,
+            promptFor(adapter),
             runDir,
             attemptBudget,
             schema,
@@ -5849,6 +5889,24 @@ async function verifyFindings(
 
 /** The most the matching call may spend (docs/features/repository-memory.md): a small call, since it compares a few findings with a few entries. */
 export const MEMORY_MATCH_BUDGET_USD = 0.25;
+
+/** The `WACHIMAN_EXP_VERIFIER_PACK` evidence pack. Help, never a condition: a failure is one warning and the call goes without it. */
+async function verifierPackOf(deps: CoreDeps, ctx: ReviewContext, candidates: VerifyCandidate[]): Promise<VerifierPack | undefined> {
+  try {
+    const pack = await gatherVerifierPack({
+      headDir: ctx.headDir,
+      candidates,
+      graph: ctx.verifierPack?.graph,
+      evidence: ctx.verifierPack?.evidence,
+      ...(deps.git ? { io: { git: deps.git } } : {}),
+    });
+    deps.log(`Verifier pack: ${pack.excerpts} excerpt(s), ${Buffer.byteLength(pack.block)} bytes, ${pack.notes} note(s).`);
+    return pack;
+  } catch (error) {
+    deps.warn(`Verifier pack skipped: ${oneLine(String(error), 160)}`);
+    return undefined;
+  }
+}
 
 /** The snippets for the promoted questions among the verifier's candidates, with one log line; a failure costs only the snippets. */
 function verifyEvidenceOf(deps: CoreDeps, headDir: string, candidates: VerifyCandidate[]): VerifyEvidence | undefined {
@@ -7206,10 +7264,22 @@ export interface ReviewContext {
   verifyEvidence?: true;
   /** `WACHIMAN_EXP_QUESTIONS`: the batch selects the `auth-trust-boundary` and `per-item-work` questions too. Absent: it does not. */
   dataPathQuestions?: true;
+  /**
+   * `WACHIMAN_EXP_VERIFIER_PACK` with verification on: what the verifier's evidence pack reads call sites from. The
+   * graph of the change, and every batch call's evidence as it is gathered. Absent: nothing is kept.
+   */
+  verifierPack?: { graph?: ContextGraph; evidence: EvidenceDoc[] };
   /** `WACHIMAN_EXP_CONTRACT_TRACE`: the Patrol v2 task and flow questions add the contract-trace rules. Absent: they do not. */
   contractTrace?: true;
+  /**
+   * `WACHIMAN_EXP_PRELOAD`: the patrol call gets the code around its changes and only the instruction sections its
+   * files touch, so it needs the unrendered instructions and the text that follows them. Absent: neither.
+   */
+  preload?: { instructions: BaseInstructions; tail: string };
   /** `WACHIMAN_EXP_OBLIGATIONS`: the obligation questions, split obligations, and the extra ledger rules. Absent: none of them. */
   obligations?: true;
+  /** `WACHIMAN_EXP_STATE_QUESTIONS`: the batch selects the state questions too. Absent: it does not. */
+  stateQuestions?: true;
   /** `local --exec`: the `repro` unit's call gets the bounded shell; no other call does. */
   exec?: true;
   ownPrompt?: OwnPrompt;
@@ -7502,7 +7572,12 @@ export function buildBatchTaskSuffix(
   part: { index: number; total: number; retry?: boolean },
   dir: string,
   evidence = "",
-  questions: readonly DataPathQuestion[] = selectQuestions(files, ctx.dataPathQuestions === true, ctx.obligations === true),
+  questions: readonly DataPathQuestion[] = selectQuestions(
+    files,
+    ctx.dataPathQuestions === true,
+    ctx.obligations === true,
+    ctx.stateQuestions === true,
+  ),
   /** The `<manifest-hints>` block (`WACHIMAN_EXP_CONTRACT_HINTS`), or empty: nothing is added. */
   manifestHints = "",
 ): string {
@@ -7599,11 +7674,18 @@ export function buildBatchPrompt(
   dir: string,
   instructions: string,
   evidence = "",
-  questions: readonly DataPathQuestion[] = selectQuestions(files, ctx.dataPathQuestions === true, ctx.obligations === true),
+  questions: readonly DataPathQuestion[] = selectQuestions(
+    files,
+    ctx.dataPathQuestions === true,
+    ctx.obligations === true,
+    ctx.stateQuestions === true,
+  ),
   /** The rendered context graph of the whole change, or empty: the same text goes before every part's blocks. */
   graph = "",
   /** The `<manifest-hints>` block (`WACHIMAN_EXP_CONTRACT_HINTS`), or empty: nothing is added. */
   manifestHints = "",
+  /** The "Code around the changes" section (`WACHIMAN_EXP_PRELOAD`), right before the diff, or empty: nothing is added. */
+  preload = "",
 ) {
   if (ctx.expPrompt === "v2") {
     // Why: docs/features/patrol.md. Also works with an own prompt that runs instead: the ledger is engine tooling, not patrol's task.
@@ -7622,6 +7704,7 @@ export function buildBatchPrompt(
       `${withAdrDirs(RULES_V2, ctx.adrDirs)}${instructions}`,
       ...(graph ? [CONTEXT_GRAPH_PARAGRAPH_V2, graph.trimEnd()] : []),
       body,
+      ...(preload ? [preload] : []),
       `${UNTRUSTED_DIFF_NOTICE_V2}\n\n<diff>\n${defuseDiffTags(annotateDiff(files))}\n</diff>`,
     ].join("\n\n");
   }
@@ -7691,7 +7774,7 @@ finding that already has an open thread.
   }
 ${promptSections}`;
   const rules = `${withAdrDirs(RULES, ctx.adrDirs)}${instructions}`;
-  const diff = `<diff>
+  const diff = `${preload ? `${preload}\n\n` : ""}<diff>
 ${annotateDiff(files)}
 </diff>`;
   if (graph) return [framing, everyFile, rules, CONTEXT_GRAPH_PARAGRAPH, graph.trimEnd(), `${meta}\n${partBody}`, diff].join("\n\n");
@@ -7830,7 +7913,7 @@ async function gatherEvidence(
   channelOnly?: (filename: string) => boolean,
   /** `WACHIMAN_EXP_CONTRACT_HINTS`: bridge and channel names in the slice, and the `<manifest-hints>` block. */
   contractHints?: boolean,
-): Promise<{ slice: string; trace: EvidenceTrace; manifestHints: string }> {
+): Promise<{ slice: string; trace: EvidenceTrace; manifestHints: string; doc?: EvidenceDoc }> {
   const batchFiles = files.map((f) => f.filename);
   const now = deps.now ?? Date.now;
   const started = now();
@@ -7878,7 +7961,7 @@ async function gatherEvidence(
     const text = fitEvidence(doc, EVIDENCE_CAPS.fileBytes);
     writeFileSync(join(dir, "evidence.json"), text);
     deps.log(evidenceLogLine(plan, doc, Buffer.byteLength(text), now() - started));
-    return { slice: renderEvidenceSlice(doc, dir), trace: buildEvidenceTrace(batchLabel, plan, doc, { collected }), manifestHints };
+    return { slice: renderEvidenceSlice(doc, dir), trace: buildEvidenceTrace(batchLabel, plan, doc, { collected }), manifestHints, doc };
   } catch (error) {
     deps.warn(`Call-site evidence skipped: ${error}`);
     const failedDoc = emptyEvidence(batchFiles, `Evidence failed: ${error}`);
@@ -7915,6 +7998,40 @@ function gatherManifestHints(deps: CoreDeps, headDir: string, files: ReviewFile[
 
 /** What `patrol-v2` checked in one batch call: the hunks it listed, the ledger check, and how many unproven claims became questions. */
 type LedgerBatch = { expectedHunks: HunkRef[]; check: HunkLedgerCheckResult; promoted: number };
+
+/** The base commit's instructions with the sections `changed` does not touch replaced by their headings. */
+function prunedInstructions(headDir: string, base: BaseInstructions, changed: readonly string[]): BaseInstructions {
+  const rulesFiles = new Set<string>([FOCUS_PATH, ...OLD_FOCUS_PATHS]);
+  return {
+    ...base,
+    files: base.files.map((f) => {
+      // The focus file is review rules from end to end, and a note cannot send the model to a head copy that differs.
+      if (f.truncated || rulesFiles.has(f.path) || readHeadLines(headDir, f.path)?.join("\n") !== f.content) return f;
+      return { ...f, content: pruneInstructions(f.content, f.path, changed) };
+    }),
+  };
+}
+
+/** What `WACHIMAN_EXP_PRELOAD` changes in one batch's patrol prompt. It is a help: a failure leaves the prompt as it was. */
+async function preloadOf(deps: CoreDeps, ctx: ReviewContext, files: ReviewFile[], label: string) {
+  const { instructions: base, tail } = ctx.preload!;
+  try {
+    const changed = files.flatMap((f) => (f.previous_filename ? [f.filename, f.previous_filename] : [f.filename]));
+    const instructions = renderInstructions(prunedInstructions(ctx.headDir, base, changed)) + tail;
+    const score = (f: ReviewFile) => riskScore(f.filename, ctx.pathRules, f.previous_filename ?? undefined);
+    const preload = await buildPreload(
+      ctx.headDir,
+      [...files].sort((a, b) => score(b) - score(a)),
+    );
+    deps.log(
+      `preload: ${label}: ${preload.files} file(s), ${preload.lines} line(s), ${Buffer.byteLength(preload.section)} bytes, ${preload.cut.length} cut; repository instructions ${Buffer.byteLength(ctx.instructions)} -> ${Buffer.byteLength(instructions)} bytes`,
+    );
+    return { instructions, section: preload.section };
+  } catch (error) {
+    deps.warn(`preload failed: ${error instanceof Error ? error.message : String(error)}`);
+    return undefined;
+  }
+}
 
 /**
  * The files of a batch call that need another pass: the files the model left unaccounted for, plus (in `patrol-v2`)
@@ -7959,6 +8076,7 @@ async function reviewBatch(
       slice: evidence,
       trace: evidenceTrace,
       manifestHints,
+      doc: evidenceDoc,
     } = await gatherEvidence(
       deps,
       ctx.headDir,
@@ -7969,13 +8087,16 @@ async function reviewBatch(
       ctx.contextGraph ? graphCoversCalls(ctx.contextGraph) : undefined,
       ctx.contractHints,
     );
-    const questions = selectQuestions(files, ctx.dataPathQuestions === true, ctx.obligations === true);
+    if (evidenceDoc) ctx.verifierPack?.evidence.push(evidenceDoc);
+    const questions = selectQuestions(files, ctx.dataPathQuestions === true, ctx.obligations === true, ctx.stateQuestions === true);
     const obligations = resolveObligations(questions, files, ctx.obligations === true);
     const obligationInputs = obligations.map((ob) => {
       const question = questions.find((q) => q.id === ob.questionId);
       const locations =
         ob.locations ??
-        (question ? files.filter((f) => question.applies(addedLinesOf(f.patch), f.filename)).map((f) => f.filename) : undefined);
+        (question
+          ? files.filter((f) => question.applies(addedLinesOf(f.patch), f.filename, removedLinesOf(f.patch))).map((f) => f.filename)
+          : undefined);
       return {
         questionId: ob.questionId,
         obligationId: ob.id,
@@ -8009,14 +8130,20 @@ async function reviewBatch(
       ctx.ownPrompt?.runs === "beside" && ownPromptRunsOn(ctx.ownPrompt, files) && !part.retry && !part.skipK9 && carriedOwn === undefined;
     const fileList = files.map((f) => `${fileListEntry(f)}${carriedFiles.has(f.filename) ? NOT_REACHED_MARK : ""}`).join("\n");
     const splitMode = ctx.staticSystemPrompt === true;
+    // `WACHIMAN_EXP_PRELOAD`: for the patrol call only; the K9 and own-prompt calls keep what they had.
+    const preloaded = ctx.preload ? await preloadOf(deps, ctx, files, label) : undefined;
+    const patrolCtx = preloaded ? { ...ctx, instructions: preloaded.instructions } : ctx;
+    const preloadSection = preloaded?.section ?? "";
     const webSection = ctx.allowWebFetch ? `\n\n${WEB_FETCH_PARAGRAPH}` : "";
-    const sharedPrefix = splitMode ? buildBatchSharedPrefix(ctx, files, ctx.contextGraph?.block ?? "") : "";
+    // In split mode the prefix is one for the batch's calls, so they all read the pruned instructions.
+    const sharedPrefix = splitMode ? buildBatchSharedPrefix(patrolCtx, files, ctx.contextGraph?.block ?? "") : "";
     const patrolPrompt: string | SplitPromptRequest = splitMode
       ? {
           systemPrompt: STATIC_REVIEW_SYSTEM_PROMPT,
           sharedPrefix,
           taskSuffix:
             buildBatchTaskSuffix(ctx, files, threads.length > 0, part, dir, evidence, questions, manifestHints) +
+            (preloadSection ? `\n\n${preloadSection}` : "") +
             siblings.section +
             readNote +
             webSection,
@@ -8027,11 +8154,12 @@ async function reviewBatch(
           threads.length > 0,
           part,
           dir,
-          ctx.instructions,
+          patrolCtx.instructions,
           evidence,
           questions,
           ctx.contextGraph?.block,
           manifestHints,
+          preloadSection,
         ) +
         siblings.section +
         readNote +
