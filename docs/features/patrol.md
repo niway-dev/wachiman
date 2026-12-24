@@ -78,6 +78,17 @@ A doubt is cleared only by the line that prevents the failure. If the reader doe
 the doubt with low or medium confidence. The four passes ask for the same proof, but they name the shapes to look
 for; the five questions do not, so they also cover defects nobody listed.
 
+Measured on the same 40 Validation Bench pull requests, engine as shipped, Sonnet 5.6 at high, one pass each:
+
+| Task | Severe bugs found | All bugs | Comments | Comments that match a bug | $ per review |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Four passes (`1`) | 37 of 50 | 126 of 269 | 248 | 59% | 1.46 |
+| Five questions (`finder`) | 41 of 50 | 139 of 269 | 323 | 47% | 1.66 |
+
+The difference in severe bugs is 5 found only by `finder` and 1 only by the four passes, so it can still be chance.
+Sonnet 5.6 may have seen these pull requests in training, and the questions were written after reading what the
+engine missed on them.
+
 ## Modes & flags
 
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
@@ -126,6 +137,13 @@ for; the five questions do not, so they also cover defects nobody listed.
   cause. It goes against the ledger decision above, which stands as the default meanwhile. *Rejected:* replacing
   the squad too (12 of the 97 severe bugs found came only from it); parallel readers (each pays again to read the
   change). *Reopen when:* the trial's result is in: adopt it and retire the ledger decision, or delete the switch.
+- **The finder asks five open questions, with no code clues and no list of shapes.** It found 4 more severe bugs
+  than the four passes, for 12 points less precision. *Rejected:* giving it the removed calls and the outside users
+  found by a script (no gain: 43 severe bugs without them, 41 and 42 with them); asking it to insist for two more
+  rounds (1 more severe bug, 167 more comments); two or three finders in parallel (on 40 other pull requests, 45 of 54
+  severe bugs with three, 42 to 44 with one); a verifier over all its candidates (it dropped 39 right ones).
+  *Reopen when:* a run on pull requests newer than the model's training contradicts it, or the lost precision
+  makes readers ignore the comment.
 - **The mode is read like `model` and `effort`, with a workflow input and `WACHIMAN_MODE`.** It changes cost
   as they do, so it is not only a settings-file key. *Rejected:* one boolean per lens, or a higher `effort`
   in place of a mode ([record](../research/2026-12-12-k9-units-record.md#alternatives-rejected-for-the-mode-setting)).
@@ -146,6 +164,8 @@ for; the five questions do not, so they also cover defects nobody listed.
   on purpose with no measurement to base new ones on.
 - With the one reader, the estimate is too low for a large change: it still uses the mean cost of an ordinary
   batch, and there is no measurement of a larger one.
+- With `finder`, 14 of 43 batches were read twice, 17% of the cost, because the reader did not account for every
+  file. The squad cost 16% and was the only source of 1 of the 41 severe bugs. Neither is fixed yet.
 - A batch retry runs no K9, nor does a batch launched with room for its review call only (`skipK9`);
   units already settled are not re-run, and K9 never marks a file reviewed. When a batch's review call fails, the K9 findings already paid for are posted and the batch's
   files are carried to the next review.
