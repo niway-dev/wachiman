@@ -292,6 +292,14 @@ export function addedLinesOf(patch: string | undefined): string[] {
   return out;
 }
 
+/** The `-` rows of a patch, without the marker. */
+export function removedLinesOf(patch: string | undefined): string[] {
+  if (!patch) return [];
+  const out: string[] = [];
+  for (const row of patch.split("\n")) if (row.startsWith("-")) out.push(row.slice(1));
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Step 2: the plan
 // ---------------------------------------------------------------------------------------------

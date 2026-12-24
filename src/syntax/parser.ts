@@ -9,7 +9,7 @@
 import { join } from "node:path";
 import type { Language, Parser, Query, Tree } from "web-tree-sitter";
 
-export type LanguageName = "typescript" | "tsx" | "go";
+export type LanguageName = "typescript" | "tsx" | "go" | "python";
 
 const DEFAULT_VENDOR_DIR = join(import.meta.dir, "..", "vendor", "tree-sitter");
 // A constant: the vendored `.d.ts` is an ambient module, which cannot type a relative `.js` import.
@@ -18,6 +18,7 @@ const GRAMMAR_FILE: Record<LanguageName, string> = {
   typescript: "tree-sitter-typescript.wasm",
   tsx: "tree-sitter-tsx.wasm",
   go: "tree-sitter-go.wasm",
+  python: "tree-sitter-python.wasm",
 };
 const MAX_RECORDED_FAILURES = 50;
 
@@ -33,11 +34,16 @@ const EXTENSION_LANGUAGE: Record<string, LanguageName> = {
   go: "go",
 };
 
-/** The grammar that parses `path`, by extension, or `null`. JavaScript goes through the TSX grammar, which accepts it. */
-export function languageFor(path: string): LanguageName | null {
+/**
+ * The grammar that parses `path`, by extension, or `null`. JavaScript goes through the TSX grammar, which accepts it.
+ * Python (`.py`) is asked for by name: it is behind `WACHIMAN_EXP_GRAPH_PLUS`.
+ */
+export function languageFor(path: string, python = false): LanguageName | null {
   const dot = path.lastIndexOf(".");
   if (dot < 0 || path.lastIndexOf("/") > dot) return null;
-  return EXTENSION_LANGUAGE[path.slice(dot + 1)] ?? null;
+  const extension = path.slice(dot + 1);
+  if (python && extension === "py") return "python";
+  return EXTENSION_LANGUAGE[extension] ?? null;
 }
 
 type Runtime = typeof import("web-tree-sitter");
@@ -136,8 +142,8 @@ export type Parsed = {
 };
 
 /** Parses `source` with the grammar for `path`'s extension. `null` for an unsupported path or any failure. */
-export async function parse(path: string, source: string): Promise<Parsed | null> {
-  const language = languageFor(path);
+export async function parse(path: string, source: string, python = false): Promise<Parsed | null> {
+  const language = languageFor(path, python);
   if (!language) return null;
   const entry = await loadEntry(language);
   if (!entry) return null;

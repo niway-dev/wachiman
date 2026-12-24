@@ -205,10 +205,15 @@ function symbolLines(symbol: SymbolFact, shape: Shape, printed: Printed, positio
   if (shape.callers) {
     const { callers } = symbol;
     if (callers.commonName !== null) out.push(`  callers: not listed, the name has ${callers.commonName} references`);
+    else if (callers.unmatched === "constructor") out.push("  callers: not listed (a constructor cannot be matched by name)");
+    else if (callers.total === 0 && callers.unknownReceivers) {
+      out.push(`  callers: none resolved; ${callers.unknownReceivers} call(s) of this name on receivers of unknown type`);
+    } else if (callers.unmatched === "implicit") out.push("  callers: not listed (Python calls this method implicitly)");
     else if (callers.total === 0) out.push("  callers: none found");
     else {
       out.push(`  callers (${callers.shown.length} of ${callers.total}):`);
       for (const c of callers.shown) out.push(`    ${c.file}:${c.line}  ${c.snippet}${c.test ? "  (test)" : ""}${tag(c.provenance)}`);
+      if (callers.unknownReceivers) out.push(`    plus ${callers.unknownReceivers} call(s) of this name on receivers of unknown type`);
     }
   }
   if (shape.tests && symbol.tests.length > 0) {
@@ -267,6 +272,13 @@ const STEPS: { shape: Partial<Shape>; says: string }[] = [
   { shape: { receiver: false }, says: "receivers" },
 ];
 
+/**
+ * `WACHIMAN_EXP_GRAPH_PLUS`: who calls a changed definition is what a diff cannot show, so the used bodies are cut before a
+ * changed symbol is dropped with its callers, and the rest of the outline is given up before the callers.
+ */
+const CALLERS_LAST: typeof STEPS = [...STEPS.filter((s) => s.says !== "callers"), ...STEPS.filter((s) => s.says === "callers")];
+const BODIES_FIRST: typeof STEPS = STEPS.filter((s) => (s.shape.bodyLines ?? 0) >= 5);
+
 const FAMILIES = ["used bodies", "second hops and state writers"];
 
 /**
@@ -291,7 +303,11 @@ export function renderContextGraph(graph: ContextGraph, budgetBytes: number = DE
   return renderContextGraphWithMeta(graph, budgetBytes).text;
 }
 
-export function renderContextGraphWithMeta(graph: ContextGraph, budgetBytes: number = DEFAULT_BUDGET_BYTES): RenderedContextGraph {
+export function renderContextGraphWithMeta(
+  graph: ContextGraph,
+  budgetBytes: number = DEFAULT_BUDGET_BYTES,
+  opts: { callersLast?: boolean } = {},
+): RenderedContextGraph {
   let shape: Shape = { ...FULL };
   const dropped: string[] = [];
   const note = () => `(trimmed to fit ${budgetBytes} bytes: dropped ${dropped.join(", ")})`;
@@ -305,27 +321,31 @@ export function renderContextGraphWithMeta(graph: ContextGraph, budgetBytes: num
       text = render(graph, shape, note());
     }
   }
+  const give = (steps: typeof STEPS) => {
+    for (const step of steps) {
+      if (bytesOf(text) <= budgetBytes) return;
+      const next = { ...shape, ...step.shape };
+      // A step that removes nothing from this graph is not noted: the note says only what was given up.
+      const same = render(graph, next, "") === render(graph, shape, "");
+      shape = next;
+      if (same) continue;
+      // A deeper cut of the same thing replaces the note of the lighter one.
+      const family = FAMILIES.find((f) => step.says.startsWith(f));
+      if (family) {
+        const at = dropped.findIndex((d) => d.startsWith(family));
+        if (at >= 0) dropped.splice(at, 1);
+      }
+      dropped.push(step.says);
+      text = render(graph, shape, note());
+    }
+  };
+  if (opts.callersLast) give(BODIES_FIRST);
   while (bytesOf(text) > budgetBytes && shownSymbols(graph, shape).length > FULL_DETAIL_SYMBOLS) {
     shape = { ...shape, symbols: nextSymbolLimit(graph, shape) };
     if (!dropped.includes("trailing symbols")) dropped.push("trailing symbols");
     text = render(graph, shape, note());
   }
-  for (const step of STEPS) {
-    if (bytesOf(text) <= budgetBytes) return result();
-    const next = { ...shape, ...step.shape };
-    // A step that removes nothing from this graph is not noted: the note says only what was given up.
-    const same = render(graph, next, "") === render(graph, shape, "");
-    shape = next;
-    if (same) continue;
-    // A deeper cut of the same thing replaces the note of the lighter one.
-    const family = FAMILIES.find((f) => step.says.startsWith(f));
-    if (family) {
-      const at = dropped.findIndex((d) => d.startsWith(family));
-      if (at >= 0) dropped.splice(at, 1);
-    }
-    dropped.push(step.says);
-    text = render(graph, shape, note());
-  }
+  give(opts.callersLast ? CALLERS_LAST.filter((s) => !BODIES_FIRST.includes(s)) : STEPS);
   while (bytesOf(text) > budgetBytes && Math.min(shape.removed, graph.removed.length) > 0) {
     shape = { ...shape, removed: Math.min(shape.removed, graph.removed.length) - 1 };
     text = render(graph, shape, note());

@@ -1,4 +1,4 @@
-// Usage:
+// Usage (WACHIMAN_EXP_GRAPH_PLUS=1 in the environment builds the experimental graph):
 //   bun scripts/context-graph-preview.ts --repo <dir> --base <ref> --head <ref> [--lsp auto|on|off] [--bytes N] [--out file.json]
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -35,8 +35,10 @@ try {
     head: args.get("--head")!,
     lsp: lsp as "auto" | "on" | "off",
     budgetBytes: bytes,
+    plus: ["1", "true"].includes(process.env.WACHIMAN_EXP_GRAPH_PLUS?.trim() ?? ""),
   });
   console.log(out.line);
+  for (const reason of out.reasons) console.log(`context graph: ${reason}`);
   console.log(out.block || "(no block: the change touches no symbol the index knows)");
   if (args.has("--out") && out.json) writeFileSync(resolve(args.get("--out")!), out.json);
 } catch (error) {

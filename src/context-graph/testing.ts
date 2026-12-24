@@ -130,3 +130,105 @@ export const TS_DIFF = [
   "+    this.total += double(n);",
   "     return this.total;",
 ].join("\n");
+
+/**
+ * A TypeScript and Python repository for `WACHIMAN_EXP_GRAPH_PLUS`: a changed interface used only as a type, a class
+ * whose changed constructor shares its name with every other one, and a Python package with an aliased import, a
+ * relative import, a method called on `self` and the same function name in two modules.
+ */
+export const PLUS_FILES: Record<string, string> = {
+  "src/shapes.ts": lines([
+    "export interface Shape {",
+    "  sides: number;",
+    "  label: string;",
+    "}",
+    "",
+    "export class Box {",
+    "  constructor(readonly shape: Shape) {",
+    "    this.check();",
+    "  }",
+    "  check() {",
+    "    return this.shape.sides;",
+    "  }",
+    "}",
+    "",
+    "export class Other {",
+    "  constructor() {",
+    "    this.ready = true;",
+    "  }",
+    "}",
+  ]),
+  "src/draw.ts": lines([
+    'import { Box, type Shape } from "./shapes";',
+    "",
+    "export function draw(shape: Shape): string {",
+    "  const box = new Box(shape);",
+    "  return box.check() + shape.label;",
+    "}",
+  ]),
+  "src/names.ts": lines(["export function nameOf(value: object): string {", "  return value.constructor.name;", "}"]),
+  "app/__init__.py": "",
+  "app/billing/__init__.py": lines(["from .invoice import total as invoice_total"]),
+  "app/billing/invoice.py": lines([
+    "from app.money import round_cents as cents",
+    "from . import tax",
+    "",
+    "",
+    "def total(lines):",
+    "    amount = sum(line.price for line in lines)",
+    "    return cents(amount + tax.apply(amount))",
+    "",
+    "",
+    "class Invoice:",
+    "    currency: str = 'usd'",
+    "",
+    "    def __init__(self, lines):",
+    "        self.lines = lines",
+    "",
+    "    def render(self):",
+    "        return self.summary()",
+    "",
+    "    def summary(self):",
+    "        return str(total(self.lines))",
+  ]),
+  "app/billing/tax.py": lines(["def apply(amount):", "    return amount * 0.1"]),
+  "app/money.py": lines(["def round_cents(value):", "    return round(value, 2)"]),
+  "app/reports.py": lines([
+    "from app.billing import invoice_total",
+    "from app.billing.invoice import Invoice",
+    "",
+    "",
+    "def monthly(lines):",
+    "    invoice = Invoice(lines)",
+    "    invoice.render()",
+    "    return invoice_total(lines)",
+  ]),
+  "app/audit.py": lines([
+    "def apply(entry):",
+    "    return entry",
+    "",
+    "",
+    "def review(entry, handler):",
+    "    return handler.apply(entry)",
+  ]),
+};
+
+const patchOf = (file: string, first: number, count: number) => ({
+  filename: file,
+  patch: [
+    `@@ -${first},${count} +${first},${count} @@`,
+    ...PLUS_FILES[file]!.split("\n")
+      .slice(first - 1, first - 1 + count)
+      .flatMap((l) => [`-${l} `, `+${l}`]),
+  ].join("\n"),
+});
+
+/** The changed files of `PLUS_FILES`: each patch rewrites the lines it names. */
+export const PLUS_CHANGE = [
+  patchOf("src/shapes.ts", 1, 4),
+  patchOf("src/shapes.ts", 7, 2),
+  patchOf("src/draw.ts", 3, 3),
+  patchOf("app/billing/invoice.py", 5, 3),
+  patchOf("app/billing/invoice.py", 19, 2),
+  patchOf("app/billing/tax.py", 1, 2),
+];

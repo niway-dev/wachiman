@@ -35,8 +35,16 @@ export interface DataPathQuestion {
   title: string;
   /** The question itself: at most 120 words, plain prose, no markdown heading. */
   text: string;
-  /** True when this batch's added lines (without the leading "+") in `filename` show the pattern. */
-  applies(addedLines: string[], filename: string): boolean;
+  /**
+   * True when this batch's added lines (without the leading "+") in `filename` show the pattern. `removedLines`
+   * (without the leading "-") is read only by the questions behind `WACHIMAN_EXP_STATE_QUESTIONS`.
+   */
+  applies(addedLines: string[], filename: string, removedLines?: string[]): boolean;
+  /**
+   * Optional: the indices into `addedLines` where the pattern shows. Read only with `WACHIMAN_EXP_STATE_QUESTIONS`,
+   * which names those places (`path:line`) under the question.
+   */
+  locate?(addedLines: string[], filename: string): number[];
   /**
    * Optional: split this question into independently checkable obligations for the batch's files. Read only with
    * `WACHIMAN_EXP_OBLIGATIONS`; `[]` keeps the whole `text`. Only applicable obligations are rendered, each with

@@ -68,9 +68,34 @@ function wholeDefinitions(removed: string[]): string[] {
   return sawCode && depth === 0 ? names : [];
 }
 
+const PYTHON_START = /^(?:(?:async\s+)?def|class)\s+([A-Za-z_]\w*)/;
+
+/**
+ * The same for Python, where indentation is the bracket: every unindented line of code of the run is a `def`, a `class`,
+ * a decorator or the bracket that closes a signature, and each definition has an indented body (or one on its line).
+ */
+function wholePythonDefinitions(removed: string[]): string[] {
+  const names: string[] = [];
+  let body = true;
+  for (const raw of removed) {
+    if (/^\s*(?:#.*)?$/.test(raw)) continue;
+    if (/^\s/.test(raw)) {
+      if (names.length === 0) return [];
+      body = true;
+      continue;
+    }
+    if (/^[)\]}]/.test(raw) || raw.startsWith("@")) continue;
+    const name = PYTHON_START.exec(raw)?.[1];
+    if (!name || !body) return [];
+    names.push(name);
+    body = /:\s*[^\s#]/.test(raw.replace(NOT_CODE, "").replace(/^[^(:]*\([^)]*\)/, ""));
+  }
+  return body ? names : [];
+}
+
 const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
-function parsePatch(file: string | null, lines: string[], start: number, into: Map<string, FileChange>): number {
+function parsePatch(file: string | null, lines: string[], start: number, into: Map<string, FileChange>, python: boolean): number {
   let i = start;
   while (i < lines.length) {
     const header = HUNK.exec(lines[i]!);
@@ -110,7 +135,7 @@ function parsePatch(file: string | null, lines: string[], start: number, into: M
     }
     if (!file) continue;
     for (const run of runs) {
-      const names = hunkAdds ? [] : wholeDefinitions(run.text);
+      const names = hunkAdds ? [] : python && file.endsWith(".py") ? wholePythonDefinitions(run.text) : wholeDefinitions(run.text);
       if (names.length === 0) record(into, file).removedAt.push(run.at);
       else (record(into, file).removed ??= []).push(...names);
     }
@@ -125,10 +150,10 @@ function record(into: Map<string, FileChange>, file: string): FileChange {
 }
 
 /** Parses a unified diff (git style, with `+++ b/path` headers) or a list of per-file patches. */
-export function parseDiff(diff: DiffInput): FileChange[] {
+export function parseDiff(diff: DiffInput, python = false): FileChange[] {
   const into = new Map<string, FileChange>();
   if (typeof diff !== "string") {
-    for (const { file, patch } of diff) parsePatch(file, patch.split("\n"), 0, into);
+    for (const { file, patch } of diff) parsePatch(file, patch.split("\n"), 0, into, python);
   } else {
     const lines = diff.split("\n");
     let file: string | null = null;
@@ -143,7 +168,7 @@ export function parseDiff(diff: DiffInput): FileChange[] {
         file = null;
         i++;
       } else if (HUNK.test(row)) {
-        i = parsePatch(file, lines, i, into);
+        i = parsePatch(file, lines, i, into, python);
       } else i++;
     }
   }
@@ -155,14 +180,14 @@ export function parseDiff(diff: DiffInput): FileChange[] {
 }
 
 /** The definitions the diff deleted whole, in diff order. A removal inside a definition is not one. */
-export function removedSymbols(diff: DiffInput): RemovedSymbol[] {
-  return parseDiff(diff).flatMap((change) => (change.removed ?? []).map((name) => ({ file: change.file, name })));
+export function removedSymbols(diff: DiffInput, python = false): RemovedSymbol[] {
+  return parseDiff(diff, python).flatMap((change) => (change.removed ?? []).map((name) => ({ file: change.file, name })));
 }
 
 export const keyOf = (d: Def) => `${d.file}\0${d.kind}\0${d.name}\0${d.startLine}`;
 
 /** The definitions the diff changed, ordered by file then line. */
-export function changedSymbols(index: SyntaxIndex, diff: DiffInput): ChangedSymbol[] {
+export function changedSymbols(index: SyntaxIndex, diff: DiffInput, python = false): ChangedSymbol[] {
   const found = new Map<string, ChangedSymbol>();
   const touch = (def: Def, line: number, wholesale: boolean) => {
     const key = keyOf(def);
@@ -171,7 +196,7 @@ export function changedSymbols(index: SyntaxIndex, diff: DiffInput): ChangedSymb
     if (!symbol.lines.includes(line)) symbol.lines.push(line);
     if (wholesale) symbol.wholesale = true;
   };
-  for (const change of parseDiff(diff)) {
+  for (const change of parseDiff(diff, python)) {
     for (const line of change.added) {
       const def = index.enclosingDef(change.file, line);
       if (def) touch(def, line, false);

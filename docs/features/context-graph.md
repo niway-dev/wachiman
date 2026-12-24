@@ -70,7 +70,9 @@ the [record](../research/2026-12-12-context-graph-record.md).
 5. Render the outline: lines cut to 160 characters, bodies to 40 lines, the block to
    `WACHIMAN_CONTEXT_GRAPH_BYTES`, trimmed from the end in the order changed symbols, used bodies, receiver
    fields, callers, tests (`render.ts`). Caps: symbols 24, uses 8, callers 6, tests 5, fields 24, language
-   server questions 20, second hop 6 (`DEFAULT_GRAPH_CAPS`).
+   server questions 20, second hop 6 (`DEFAULT_GRAPH_CAPS`). The log says why the outline is empty or cut: no
+   grammar for a changed language, the index time budget (with the files left unread), the byte budget, the symbol
+   cap, a missing language server.
 6. The block goes before every per-part block of each prompt, and the prompt tells the reviewer to start from
    it and read by line range what it still needs, instead of every changed file in full. The verifier gets the
    same block after its diff. `context-graph.json` is written beside `evidence.json` with a provenance per
@@ -124,6 +126,7 @@ K9 are unchanged. A repository's own `instead` prompt replaces the review task, 
 | `WACHIMAN_CONTEXT_LSP` | `auto` | Environment; only with the graph on | See [context graph language server](context-graph-lsp.md) | Not planned |
 | `WACHIMAN_EXP_CONTRACT_HINTS` | off | Operator environment only, never `.wachiman.yml`; `1`/`true` on, any other value off. Both modes | The slice leads with unmatched bridges and channels, and the batch prompt gains `<manifest-hints>` | When a matched-base measurement promotes or rejects it |
 | `WACHIMAN_EXP_CONTRACT_TRACE` | off | Operator environment only, never `.wachiman.yml`; `1`/`true` on, any other value off. Patrol v2 prompt, both modes | The flow questions gain a trace of one value from writer to reader, and the review task gains the mock-cast and anchor-and-siblings rules | When a matched-base measurement promotes or rejects it |
+| `WACHIMAN_EXP_GRAPH_PLUS` | off | Operator environment only, never `.wachiman.yml`; `1`/`true` on, any other value off; only with the graph on. Both modes | Python is read too (`resolve-python.ts`); changed files are indexed whatever the time budget; a `constructor` is not matched by its bare name; type references count as uses and as callers of a changed class, interface or type (TypeScript); over the byte budget the used bodies are cut before a symbol is dropped, and the callers go last | When a matched-base measurement promotes or rejects it |
 | `WACHIMAN_DUMP_PROMPTS` | unset | Environment, both modes | Every prompt sent is written to the directory (`src/prompt-dump.ts`) | Not planned |
 
 ## Contracts
@@ -179,7 +182,14 @@ K9 are unchanged. A repository's own `instead` prompt replaces the review task, 
   default, not a condition for it, as for the [verifier](verify.md). *Reopen when:* the gate fails twice on
   different sets ([gate](../research/2026-12-12-context-graph-record.md#gate)).
 - **Out of scope:** type inference beyond a language server's answer, cross-repository resolution, persisting
-  the index between runs, languages other than TypeScript, TSX (with JavaScript) and Go.
+  the index between runs, languages other than TypeScript, TSX (with JavaScript) and Go (Python only behind
+  `WACHIMAN_EXP_GRAPH_PLUS`; Java and Ruby not at all).
+- **Python behind a switch, resolved only, never by a bare name.** A name is followed through the module's own
+  definitions, its imports, `self`, `super()` and annotated or constructed receivers; a method call on a receiver
+  nothing types is counted, not listed. *Rejected:* the unique-global-name fallback the other families use
+  (short method names repeat across Python classes, so it would invent callers); a Python language server
+  (one more binary per runner). Python files are never "covered", so `<evidence>` keeps searching their calls.
+  *Reopen when:* a matched-base measurement promotes or rejects the switch.
 
 ## Gotchas
 

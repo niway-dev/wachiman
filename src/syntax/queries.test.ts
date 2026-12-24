@@ -220,9 +220,9 @@ describe("TypeScript queries", () => {
 });
 
 describe("queries", () => {
-  const languages: LanguageName[] = ["typescript", "tsx", "go"];
+  const languages: LanguageName[] = ["typescript", "tsx", "go", "python"];
   const compiled = Promise.all(languages.map((l) => queryFor(l)));
   test("compile on every grammar", async () => {
-    expect((await compiled).map((q) => q !== null)).toEqual([true, true, true]);
+    expect((await compiled).map((q) => q !== null)).toEqual([true, true, true, true]);
   });
 });

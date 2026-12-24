@@ -65,12 +65,35 @@ and the frozen fixtures of the other switches).
    state, a secret regex that omits encoded punctuation); `supported` needs a changed anchor, a reachable trigger, an
    observable consequence and no upstream normalizer, outer handler, refresh or identity alias that defeats it.
 
+## State questions
+
+`WACHIMAN_EXP_STATE_QUESTIONS` (operator environment only, off by default) adds six questions about state, async work
+and contracts. Off, selection and every prompt are byte for byte what they were (`src/questions/state-switch.test.ts`).
+On, a batch is asked at most 3 of them, within 3,500 bytes, in the order of this table (`STATE_QUESTIONS`, most specific
+first). The last one kept names the ones left out. None escalates the squad gate on its own.
+
+| Question | Fires when the added lines | Fired on, per code file |
+| --- | --- | --- |
+| `identical-branches` | hold identical if/else or ternary branches, a self-comparison, or a condition repeated in one chain. The prompt names each place as `path:line` | 0 % |
+| `route-auth-sibling` | register an HTTP route or handler | 0 % |
+| `hook-dependencies` | hold a React effect, memo or callback with no dependency array, or one that omits a value it reads | 0 % |
+| `contract-sibling` | change or remove an exported declaration or schema field, add an enum or union member, replace a status code, drop an environment key, or drop, rename or retype in a migration. Also reads removed lines | 6.6 % |
+| `async-lifecycle` | add or remove a cancellation, subscription, lock, goroutine, thread or timer, or add a floating `void` promise. Also reads removed lines | 1.3 % |
+| `state-write-ordering` | write shared or persisted state within 15 lines of an await, error handler, retry or callback in the same function | 3.2 % |
+
+The rates are over 557 code files of 75 real changes (60 commits of this repository before this feature, 15 pull requests
+of public repositories), measured on 2026-12-23. The corpus is almost all TypeScript, with no Java or Ruby and only 3
+`.tsx` files, so the three zeros say the sample holds no routes or hooks, not that those triggers are quiet in a web app.
+They were checked instead on whole files of public repositories: `hook-dependencies` flagged 210 of 5,175 hook calls,
+`identical-branches` 15 places in 14,378 files.
+
 ## Modes & flags
 
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
 | --- | --- | --- | --- | --- |
 | `WACHIMAN_EXP_QUESTIONS` | off (unset) | Operator environment only; `.wachiman.yml` cannot set it. `1` or `true` turns it on, any other value leaves it off | `selectQuestions` also considers `auth-trust-boundary` and `per-item-work` (`EXPERIMENTAL_QUESTIONS`), after the registered questions (and after `OBLIGATION_QUESTIONS` when `WACHIMAN_EXP_OBLIGATIONS` is on). The batch prompts, the squad gate and the firing log see them like any other question | Remove the switch when the measurement report turns the questions on by default (then move them into `QUESTIONS`) or removes them |
 | `WACHIMAN_EXP_OBLIGATIONS` | off (unset) | Operator environment only; `.wachiman.yml` cannot set it. `1` or `true` turns it on, any other value leaves it off | The four layers under [Obligations](#obligations): `OBLIGATION_QUESTIONS` are selected, split questions render as obligations with witnesses, the Patrol v2 ledger lists them with two more claim rules, and the verifier gets two more rules. Independent of `WACHIMAN_EXP_QUESTIONS` | Remove the switch when the held-out measurement turns the layers on by default (then move the questions into `QUESTIONS`) or removes them |
+| `WACHIMAN_EXP_STATE_QUESTIONS` | off (unset) | Operator environment only; `.wachiman.yml` cannot set it. `1` or `true` turns it on, any other value leaves it off | `selectQuestions` adds at most 3 of the [state questions](#state-questions) after the other pools. Independent of the other switches | Remove the switch when a measurement turns the questions on by default (then move them into `QUESTIONS`) or removes them |
 | `WACHIMAN_EXP_CONTRACT_TRACE` | off (unset) | Operator environment only; `.wachiman.yml` cannot set it. `1` or `true` turns it on, any other value leaves it off | `v2` adds item 5 to the flow questions (`flowQuestionsV2`): follow one value from writer to reader and cite both ends. The review task gains the other two rules ([context graph](context-graph.md#contract-trace)). `v1` is unchanged | Remove the switch when the measurement report turns the rules on by default or removes them |
 | `WACHIMAN_EXP_PROMPT` | `v2` (unset) | Operator environment only; `.wachiman.yml` cannot set it | `v1` uses the older flow-question text and prompt layout. `v2` uses `FLOW_QUESTIONS_V2`. Both add the data-path section | No retirement rule is in code. Remove `v1` when no run still needs it for comparison |
 
@@ -98,6 +121,8 @@ and the frozen fixtures of the other switches).
   `WACHIMAN_EXP_OBLIGATIONS` goes to `OBLIGATION_QUESTIONS`. Two optional fields: `obligations(files)`
   splits the question into checks (read only with `WACHIMAN_EXP_OBLIGATIONS`; returning `[]` keeps the
   whole text), and `escalates: false` keeps a fired question from escalating the squad gate on its own.
+  One behind `WACHIMAN_EXP_STATE_QUESTIONS` goes to `STATE_QUESTIONS`: its `applies` may also read the
+  file's removed lines (a third argument), and an optional `locate` names the lines to show.
 
 ## Decisions
 
@@ -151,7 +176,23 @@ and the frozen fixtures of the other switches).
   (pass: turn them on by default; fail: remove the layers that found nothing), or a layer fires on over 20 %
   of UI, docs or CI files (`src/questions/data-path-firing.test.ts`).
 
+- **The state questions ship behind `WACHIMAN_EXP_STATE_QUESTIONS`, off, capped at 3 a batch.** Most important
+  bugs the model missed on public pull requests were async or state bugs, and the default questions seldom fired
+  there. The cap keeps a broad diff from filling the prompt with six checklists, and keeping the most specific
+  first drops the question most likely to be noise. They never escalate the squad gate, so the switch adds no model
+  call by selection (an `open` contract the model reports can still escalate, as for any question). *Rejected:*
+  turning them on by default on firing rates alone, which say nothing about bugs found; asking all six; a parser per
+  language instead of regexes, which costs dependencies for a hint. *Reopen when:* a measured run shows the
+  questions find no more real bugs (remove the ones that found none), a question fires on over 25 % of code files
+  (tighten it), or the cap often drops the question that would have matched a missed bug.
+
 ## Gotchas
+
+- The state questions read text, not syntax. `identical-branches` compares indented blocks, so it expects formatted
+  code, and it skips Rust. `hook-dependencies` cannot see a module value declared on an unchanged line and can report
+  it as a missing dependency; a hook whose closing parenthesis is not among the added lines is not read.
+  `contract-sibling` misses a change to a signature's later lines when the declaring line is unchanged.
+  `state-write-ordering` needs the write and the wait in the same added lines.
 
 - `applies` receives one file's added lines and nothing else. A pattern that spans unchanged code is
   invisible to every question (`selectQuestions`, `src/questions/index.ts`).

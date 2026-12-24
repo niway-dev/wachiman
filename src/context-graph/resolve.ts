@@ -7,6 +7,7 @@
 import { dirname, join, normalize } from "node:path";
 import type { Def, SyntaxIndex } from "../syntax/index.ts";
 import { aliasStems, packageFor } from "../syntax/modules.ts";
+import { isPython } from "./resolve-python.ts";
 
 /** A place in a file, 1-based line and 0-based column, as a language server reports it. */
 export type Loc = { file: string; line: number; col?: number };
@@ -99,7 +100,8 @@ const knownFilesCache = new WeakMap<SyntaxIndex, Set<string>>();
 function knownFiles(index: SyntaxIndex): Set<string> {
   let files = knownFilesCache.get(index);
   if (!files) {
-    files = new Set([...index.defsByFile.keys(), ...index.importsByFile.keys(), ...index.packageByFile.keys()]);
+    // Python files are another family: a TypeScript or Go name never resolves into one.
+    files = new Set([...index.defsByFile.keys(), ...index.importsByFile.keys(), ...index.packageByFile.keys()].filter((f) => !isPython(f)));
     knownFilesCache.set(index, files);
   }
   return files;
@@ -189,6 +191,39 @@ export function goDirsFor(index: SyntaxIndex, importPath: string): Set<string> {
   return dirs;
 }
 
+const TYPE_KINDS = new Set(["class", "interface", "type"]);
+
+/**
+ * The TypeScript class, interface or type alias a type annotation names (`WACHIMAN_EXP_GRAPH_PLUS`): declared in the
+ * file or imported into it. A name that is neither (a global, an ambient type) is nobody's.
+ */
+export function resolveTypeName(index: SyntaxIndex, name: string, qualifier: string | null, fromFile: string): Def | null {
+  const typesNamed = (wanted: string) => (index.defsByName.get(wanted) ?? []).filter((d) => TYPE_KINDS.has(d.kind) && !isPython(d.file));
+  const imports = index.importsByFile.get(fromFile) ?? [];
+  const only = (defs: Def[]) => (defs.length === 1 ? defs[0]! : null);
+  if (qualifier !== null) {
+    const namespace = imports.find((i) => i.bindings.some((b) => b.local === qualifier && b.imported === "*"));
+    if (!namespace) return null;
+    const files = new Set(resolveModuleFiles(index, fromFile, namespace.module));
+    return only(typesNamed(name).filter((d) => files.has(d.file)));
+  }
+  // Declaration merging gives one file several: the first stands for them.
+  const here = typesNamed(name).find((d) => d.file === fromFile);
+  if (here) return here;
+  for (const i of imports) {
+    for (const b of i.bindings) {
+      if (b.local !== name || b.imported === "*") continue;
+      if (isExternalModule(index, fromFile, i.module)) return null;
+      const candidates = typesNamed(b.imported === "default" ? name : b.imported);
+      const files = new Set(resolveModuleFiles(index, fromFile, i.module));
+      const scoped = candidates.filter((d) => files.has(d.file));
+      // A barrel file re-exports it from elsewhere: the one type of that name is it.
+      return scoped.length > 0 ? only(scoped) : only(candidates);
+    }
+  }
+  return null;
+}
+
 /** `*KeyStore`, `[]*KeyStore`, `pkg.KeyStore`, `Cache[K, V]` -> `KeyStore`, `Cache`. */
 export function typeNameOf(typeText: string | null): string | null {
   if (!typeText) return null;
@@ -197,7 +232,9 @@ export function typeNameOf(typeText: string | null): string | null {
 }
 
 function fieldTypeName(index: SyntaxIndex, variable: string, fromFile: string, container?: string): string | null {
-  const named = (index.defsByName.get(variable) ?? []).filter((d) => (d.kind === "field" || d.kind === "var") && d.typeText);
+  const named = (index.defsByName.get(variable) ?? []).filter(
+    (d) => (d.kind === "field" || d.kind === "var") && d.typeText && !isPython(d.file),
+  );
   const owned = container ? named.filter((d) => d.kind === "field" && d.container === container) : [];
   const pkg = index.packageByFile.get(fromFile) ?? dirname(fromFile);
   const ownedHere = owned.filter((d) => d.file === fromFile || (index.packageByFile.get(d.file) ?? dirname(d.file)) === pkg);
@@ -231,7 +268,10 @@ export function resolveName(
     if (imported) {
       const wanted = isGo ? goDirsFor(index, imported.module) : new Set(resolveModuleFiles(index, fromFile, imported.module));
       const scoped = (index.defsByName.get(name) ?? []).filter(
-        (d) => d.kind !== "field" && (isGo ? wanted.has(d.file.slice(0, d.file.lastIndexOf("/")) || ".") : wanted.has(d.file)),
+        (d) =>
+          d.kind !== "field" &&
+          !isPython(d.file) &&
+          (isGo ? wanted.has(d.file.slice(0, d.file.lastIndexOf("/")) || ".") : wanted.has(d.file)),
       );
       return decide(scoped) ?? null;
     }
@@ -256,6 +296,7 @@ export function resolveName(
   }
 
   let all = (index.defsByName.get(lookup) ?? []).filter((d) => {
+    if (isPython(d.file)) return false;
     if (opts.excludeFields && d.kind === "field") return false;
     return qualifier ? true : d.kind !== "method" && d.kind !== "interface_method" && d.kind !== "field";
   });

@@ -32,6 +32,10 @@ export type ContextGraphRunInput = {
   local?: boolean;
   git?: GitRunner;
   now?: () => number;
+  /** `WACHIMAN_EXP_GRAPH_PLUS` (docs/features/context-graph.md). */
+  plus?: boolean;
+  /** The syntax index's time budget, for tests. */
+  indexBudgetMs?: number;
   /** Swapped in tests. */
   startServer?: (language: LspLanguage, root: string, touchedFiles: readonly string[]) => Promise<StartResult>;
 };
@@ -48,6 +52,8 @@ export type ContextGraphRun =
       coveredFiles: ReadonlySet<string>;
       /** The one log line. */
       line: string;
+      /** Why the outline is empty or cut, one log line each. For the log only: nothing here reaches a prompt. */
+      reasons: string[];
     }
   | { skipped: string };
 
@@ -63,11 +69,47 @@ const LANGUAGE_OF: Record<string, LspLanguage> = {
   ".cjs": "typescript",
 };
 
-/** The grammar family of a file: TypeScript, TSX and JavaScript share one, Go is its own. `null` when no grammar parses it. */
-const familyOf = (file: string): "go" | "typescript" | null => {
-  const name = languageFor(file);
-  return name === null ? null : name === "go" ? "go" : "typescript";
+type Family = "go" | "typescript" | "python";
+
+/** The grammar family of a file: TypeScript, TSX and JavaScript share one, Go and Python are their own. `null` when no grammar parses it. */
+const familyOf = (file: string, python: boolean): Family | null => {
+  const name = languageFor(file, python);
+  return name === null ? null : name === "go" || name === "python" ? name : "typescript";
 };
+
+/** Generated protobuf code, the Python counterpart of the generated files `indexable.ts` leaves out. */
+const GENERATED_PYTHON = /_pb2(?:_grpc)?\.py$/;
+
+/** Code the graph cannot read, named in the log so an empty outline is not mistaken for a clean one. */
+const UNSUPPORTED: Record<string, string> = {
+  ".py": "Python",
+  ".java": "Java",
+  ".rb": "Ruby",
+  ".rs": "Rust",
+  ".kt": "Kotlin",
+  ".c": "C",
+  ".h": "C/C++",
+  ".cpp": "C++",
+  ".cc": "C++",
+  ".cs": "C#",
+  ".php": "PHP",
+  ".swift": "Swift",
+  ".scala": "Scala",
+  ".ex": "Elixir",
+  ".exs": "Elixir",
+  ".vue": "Vue",
+  ".svelte": "Svelte",
+};
+
+/** `.java (Java, 3 files)` for each changed language no grammar here parses. */
+function unsupportedIn(files: readonly string[], python: boolean): string[] {
+  const counts = new Map<string, number>();
+  for (const file of files) {
+    const extension = extname(file).toLowerCase();
+    if (UNSUPPORTED[extension] && familyOf(file, python) === null) counts.set(extension, (counts.get(extension) ?? 0) + 1);
+  }
+  return [...counts].sort().map(([extension, n]) => `${extension} (${UNSUPPORTED[extension]}, ${n} file${n === 1 ? "" : "s"})`);
+}
 
 const languageOfFile = (file: string): LspLanguage | undefined => LANGUAGE_OF[extname(file).toLowerCase()];
 
@@ -125,8 +167,14 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
     const listed = trackedFiles(input.repoDir, input.git ?? spawnGit);
     if ("failed" in listed) return { skipped: listed.failed };
 
-    const families = new Set(input.files.map((f) => familyOf(f.filename)).filter((f): f is "go" | "typescript" => f !== null));
+    const plus = input.plus === true;
+    const changedFiles = input.files.map((f) => f.filename);
+    const families = new Set(changedFiles.map((f) => familyOf(f, plus)).filter((f): f is Family => f !== null));
+    const reasons: string[] = [];
+    const unsupported = unsupportedIn(changedFiles, plus);
+    if (unsupported.length > 0) reasons.push(`no grammar for ${unsupported.join(", ")}: nothing of these files is in the outline`);
     if (families.size === 0) {
+      reasons.push("empty: no changed file is in a supported language");
       const empty: ContextGraph = {
         head: input.head,
         pr: input.pr ?? null,
@@ -157,34 +205,39 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
         line: "context graph: 0 symbol(s), index 0 ms (0 files), graph 0 ms, lsp off, 0 bytes",
         graph: empty,
         coveredFiles: new Set(),
+        reasons,
       };
     }
     const indexStarted = now();
-    const index = await buildIndex(
-      input.repoDir,
-      indexableFiles(
-        listed.files,
-        input.files.map((f) => f.filename),
-      ).filter((file) => (families.has("typescript") && isModuleConfig(file)) || families.has(familyOf(file)!)),
-      { now },
-    );
+    const changedSet = new Set(changedFiles);
+    const candidates = indexableFiles(listed.files, changedFiles).filter((file) => {
+      if (families.has("typescript") && isModuleConfig(file)) return true;
+      const family = familyOf(file, plus);
+      return family !== null && families.has(family) && (changedSet.has(file) || !(family === "python" && GENERATED_PYTHON.test(file)));
+    });
+    // `plus`: the change's own files are read first and whatever the clock says, since its symbols come from them.
+    if (plus) candidates.sort((a, b) => Number(changedSet.has(b)) - Number(changedSet.has(a)));
+    const index = await buildIndex(input.repoDir, candidates, {
+      now,
+      ...(input.indexBudgetMs !== undefined ? { timeBudgetMs: input.indexBudgetMs } : {}),
+      ...(plus ? { python: true, typeRefs: true, keep: changedSet } : {}),
+    });
     const indexMs = now() - indexStarted;
     if (index.failures.length > 0 && index.parsed === 0) return { skipped: `the syntax index failed: ${index.failures[0]}` };
 
-    const wanted = new Set<LspLanguage>();
+    const wantedFiles = new Map<LspLanguage, number>();
     const serversAllowed = input.lsp === "on" || (input.lsp === "auto" && input.local === true);
-    if (serversAllowed) {
-      for (const f of input.files) {
-        const language = f.patch ? languageOfFile(f.filename) : undefined;
-        if (language) wanted.add(language);
-      }
+    for (const f of input.files) {
+      const language = f.patch ? languageOfFile(f.filename) : undefined;
+      if (language) wantedFiles.set(language, (wantedFiles.get(language) ?? 0) + 1);
     }
+    const wanted = serversAllowed ? [...wantedFiles.keys()] : [];
     const start = input.startServer ?? ((language, root, touchedFiles) => startLanguageServer({ language, root, touchedFiles }));
     const touchedFiles = input.files.map((f) => f.filename);
     const lspNotes: string[] = [];
     const tally = new Map<LspLanguage, ResolverTally>();
     await Promise.all(
-      [...wanted].map(async (language) => {
+      wanted.map(async (language) => {
         const result = await start(language, input.repoDir, touchedFiles).catch(
           (error) => ({ client: null, reason: String(error) }) as StartResult,
         );
@@ -199,6 +252,7 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
     const graphStarted = now();
     const graph = await buildContextGraph({
       index,
+      ...(plus ? { plus } : {}),
       diff: input.files.filter((f) => f.patch).map((f) => ({ file: f.filename, patch: f.patch! })),
       readFile: (file) => readHeadLines(input.repoDir, file),
       ...(clients.size > 0 ? { resolver: resolverOf(clients, tally) } : {}),
@@ -223,9 +277,11 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
 
     const rendered =
       graph.symbols.length + graph.removed.length > 0
-        ? renderContextGraphWithMeta(graph, input.budgetBytes)
+        ? renderContextGraphWithMeta(graph, input.budgetBytes, { callersLast: plus })
         : { text: "", coveredFiles: new Set<string>() };
     const block = rendered.text;
+    // A Python caller the outline does not resolve is one the evidence search can still find, so it keeps searching.
+    const coveredFiles = plus ? new Set([...rendered.coveredFiles].filter((f) => !f.endsWith(".py"))) : rendered.coveredFiles;
     const bytes = Buffer.byteLength(block);
     const truncated = block.includes("(trimmed to fit ");
     const json = JSON.stringify(
@@ -234,7 +290,22 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
       2,
     );
     const line = `context graph: ${graph.symbols.length} symbol(s), index ${indexMs} ms (${index.parsed} files), graph ${graphMs} ms, lsp ${lspText}, ${bytes} bytes${truncated ? ", truncated" : ""}`;
-    return { block, json, line, graph, coveredFiles: rendered.coveredFiles };
+    if (index.truncated) {
+      reasons.push(
+        `cut: the index time budget was reached with ${index.unindexed} file(s) left unread; callers and definitions in them are missing`,
+      );
+    }
+    const notRead = index.skipped.filter((s) => changedSet.has(s.file));
+    if (notRead.length > 0) reasons.push(`changed file(s) not indexed: ${notRead.map((s) => `${s.file} (${s.reason})`).join(", ")}`);
+    if (families.size > 0 && block === "") reasons.push("empty: no changed line is inside a definition");
+    const note = /^\(trimmed to fit .*\)$/m.exec(block)?.[0];
+    if (note) reasons.push(`cut: the outline was ${note.slice(1, -1)}`);
+    if (graph.symbolsOmitted > 0) reasons.push(`cut: ${graph.symbolsOmitted} changed symbol(s) past the symbol cap`);
+    for (const [language, files] of [...wantedFiles]) {
+      if (!clients.has(language) && serversAllowed)
+        reasons.push(`no ${language} language server: ambiguous names in ${files} changed file(s) stay ambiguous`);
+    }
+    return { block, json, line, graph, coveredFiles, reasons };
   } catch (error) {
     return { skipped: String((error as Error)?.message ?? error) };
   } finally {
