@@ -48,7 +48,7 @@ lead and specialists on a risky change. The user reference is in
 
 ### One reader
 
-Behind `WACHIMAN_EXP_ONE_READER` (off by default, not measured yet), one call reads the whole change instead of
+Behind `WACHIMAN_EXP_ONE_READER` (off by default, first figures below), one call reads the whole change instead of
 one call per 1,000 lines, and the ledger is not asked for.
 
 1. The task is `oneReaderTask` (`src/prompt-v2.ts`): four passes in one conversation, over all the files each
@@ -78,7 +78,7 @@ A doubt is cleared only by the line that prevents the failure. If the reader doe
 the doubt with low or medium confidence. The four passes ask for the same proof, but they name the shapes to look
 for; the five questions do not, so they also cover defects nobody listed.
 
-Measured on the same 40 Validation Bench pull requests, engine as shipped, Sonnet 5.6 at high, one pass each:
+Measured on the same 40 Validation Bench pull requests, inside this engine, Sonnet 5.6 at high, one pass each:
 
 | Task | Severe bugs found | All bugs | Comments | Comments that match a bug | $ per review |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -138,7 +138,8 @@ engine missed on them.
   the squad too (12 of the 97 severe bugs found came only from it); parallel readers (each pays again to read the
   change). *Reopen when:* the trial's result is in: adopt it and retire the ledger decision, or delete the switch.
 - **The finder asks five open questions, with no code clues and no list of shapes.** It found 4 more severe bugs
-  than the four passes, for 12 points less precision. *Rejected:* giving it the removed calls and the outside users
+  than the four passes, for 12 points less precision. *Rejected*, each in a trial of the
+  questions outside the engine: giving it the removed calls and the outside users
   found by a script (no gain: 43 severe bugs without them, 41 and 42 with them); asking it to insist for two more
   rounds (1 more severe bug, 167 more comments); two or three finders in parallel (on 40 other pull requests, 45 of 54
   severe bugs with three, 42 to 44 with one); a verifier over all its candidates (it dropped 39 right ones).
