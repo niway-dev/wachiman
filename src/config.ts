@@ -306,6 +306,13 @@ export interface EngineConfig {
    */
   expContractTrace: boolean;
   /**
+   * `WACHIMAN_EXP_ONE_READER` (`1`, `true`, `0`, `false`; unset means off): experimental. One call reads the whole change in four passes
+   * and reports its doubts with their confidence, in place of 1,000-line batches with a hunk ledger. The squad and the verifier stay
+   * (docs/features/patrol.md). It also raises the defaults in `ONE_READER_DEFAULTS`; an explicit value of any of them wins.
+   * Operator environment only; never read from `.wachiman.yml`. Any other value leaves it off, and so does `WACHIMAN_EXP_PROMPT=v1`.
+   */
+  expOneReader: boolean;
+  /**
    * `WACHIMAN_EXP_OBLIGATIONS` (`1`, `true`, `0`, `false`; unset means off): experimental. Four more data-path questions
    * (`effective-configuration`, `outcome-accounting`, `snapshot-freshness`, `error-channel-preservation`) that never escalate
    * the squad gate on their own, the `secret-redaction` question split into obligations with synthetic boundary witnesses,
@@ -371,6 +378,11 @@ export const DEFAULT_CONTEXT_GRAPH_BYTES = 24 * 1024;
 export const DEFAULT_BUDGET_USD = 10;
 export const DEFAULT_AUTO_BUDGET_USD = 20;
 export const DEFAULT_BATCH_BUDGET_USD = 1.5;
+/**
+ * The defaults `WACHIMAN_EXP_ONE_READER` raises, so that one call can hold a large change and finish it. Of the 168 pull requests of the
+ * Validation Bench, 158 fit whole in these limits and 134 in the ordinary ones. The timeout stays under the job's 30 minutes.
+ */
+export const ONE_READER_DEFAULTS = { batchLines: 5000, batchChars: 400000, batchBudgetUsd: 5, maxTurns: 80, callTimeoutS: 1500 } as const;
 /** Automatic review runs of one repository per UTC day; `0` is unlimited. */
 export const DEFAULT_MAX_DAILY_RUNS = 20;
 
@@ -727,6 +739,7 @@ export function loadConfig(
   const expVerifyEvidenceRaw = env.WACHIMAN_EXP_VERIFY_EVIDENCE?.trim();
   const expQuestionsRaw = env.WACHIMAN_EXP_QUESTIONS?.trim();
   const expContractTraceRaw = env.WACHIMAN_EXP_CONTRACT_TRACE?.trim();
+  const expOneReaderRaw = env.WACHIMAN_EXP_ONE_READER?.trim();
   const expObligationsRaw = env.WACHIMAN_EXP_OBLIGATIONS?.trim();
   const adaptiveSquadRaw = get("ADAPTIVE_SQUAD");
   if (adaptiveSquadRaw !== undefined && !["0", "1", "true", "false"].includes(adaptiveSquadRaw)) {
@@ -748,6 +761,8 @@ export function loadConfig(
   if (expPromptRaw && !(EXP_PROMPT_VERSIONS as readonly string[]).includes(expPromptRaw)) {
     throw new UsageError(`WACHIMAN_EXP_PROMPT must be v1 or v2 (unset means v2), got "${expPromptRaw}".`);
   }
+  // The passes belong to the v2 prompt: with the rollback prompt there is nothing to switch, limits included.
+  const expOneReader = (expOneReaderRaw === "1" || expOneReaderRaw === "true") && expPromptRaw !== "v1";
   const confidenceRaw = get("CONFIDENCE");
   if (confidenceRaw !== undefined && !["0", "1", "true", "false"].includes(confidenceRaw)) {
     throw new UsageError(`WACHIMAN_CONFIDENCE must be 1, true, 0 or false (unset means off), got "${confidenceRaw}".`);
@@ -797,10 +812,10 @@ export function loadConfig(
     approveMaxUsd: number("APPROVE_MAX_USD", 20),
     threadsBudgetUsd: number("THREADS_BUDGET_USD", 0.25),
     trigger: trigger || undefined,
-    batchBudgetUsd: number("BATCH_BUDGET_USD", DEFAULT_BATCH_BUDGET_USD),
+    batchBudgetUsd: number("BATCH_BUDGET_USD", expOneReader ? ONE_READER_DEFAULTS.batchBudgetUsd : DEFAULT_BATCH_BUDGET_USD),
     answerBudgetUsd: number("ANSWER_BUDGET_USD", 1),
-    batchLines: number("BATCH_LINES", 1000, true),
-    batchChars: number("BATCH_CHARS", 140000, true),
+    batchLines: number("BATCH_LINES", expOneReader ? ONE_READER_DEFAULTS.batchLines : 1000, true),
+    batchChars: number("BATCH_CHARS", expOneReader ? ONE_READER_DEFAULTS.batchChars : 140000, true),
     dryRun,
     fullReview,
     expectedHead: get("EXPECTED_HEAD"),
@@ -814,10 +829,13 @@ export function loadConfig(
     mode: mode.value,
     ...(get("LENSES") !== undefined ? { lenses: get("LENSES")! } : {}),
     modeSource: mode.source,
-    maxTurns: number("MAX_TURNS", DEFAULT_MAX_TURNS, true),
+    maxTurns: number("MAX_TURNS", expOneReader ? ONE_READER_DEFAULTS.maxTurns : DEFAULT_MAX_TURNS, true),
     callTimeoutS: number(
       "CALL_TIMEOUT_S",
-      DEFAULT_CALL_TIMEOUTS_S[provider as keyof typeof DEFAULT_CALL_TIMEOUTS_S] ?? DEFAULT_CALL_TIMEOUT_S,
+      Math.max(
+        DEFAULT_CALL_TIMEOUTS_S[provider as keyof typeof DEFAULT_CALL_TIMEOUTS_S] ?? DEFAULT_CALL_TIMEOUT_S,
+        expOneReader ? ONE_READER_DEFAULTS.callTimeoutS : 0,
+      ),
       true,
     ),
     ...(get("CALL_TIMEOUT_S") !== undefined ? { callTimeoutExplicit: true as const } : {}),
@@ -857,6 +875,7 @@ export function loadConfig(
     expVerifyEvidence: expVerifyEvidenceRaw === "1" || expVerifyEvidenceRaw === "true",
     expQuestions: expQuestionsRaw === "1" || expQuestionsRaw === "true",
     expContractTrace: expContractTraceRaw === "1" || expContractTraceRaw === "true",
+    expOneReader,
     expObligations: expObligationsRaw === "1" || expObligationsRaw === "true",
     ...(expPromptRaw ? { expPrompt: expPromptRaw as ExpPromptVersion } : {}),
     ledgerUrl,

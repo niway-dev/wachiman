@@ -113,3 +113,31 @@ export const FLOW_QUESTIONS_V2 = flowQuestionsV2();
 /** The thread paragraph, when threads wait for an answer on this part's files. */
 export const threadsParagraphV2 = (dir: string) =>
   `${dir}/threads.json lists the review threads on this part's files that wait for an answer (the owner wrote last). wachi_replies is how many replies Wachiman already wrote in a thread; at 1 this is the last reply allowed there, so end it with what Wachiman waits for from the owner. For each listed thread, decide whether the current code addresses it and add a thread_replies entry with a short reply. Answer no thread outside that file, and do not repeat a finding that already has an open thread.`;
+
+/** What the one reader does with a candidate: it reports its doubts with their confidence, where `PROOF_DISCIPLINE_V2` lets it stay silent. */
+export const ONE_READER_CANDIDATES = `Report every candidate whose failure you can name: the input, state or order of events that sets it off, and the wrong result it gives. You do not have to prove it first. Set its confidence by what you read ("high", "medium" or "low"), and say in its body which premise you could not confirm. Drop a candidate only when you read the line that disproves it; "it is probably handled elsewhere" is not a reason until you have read where. A doubt you keep to yourself is a defect nobody else will look for. If you cannot name a failure, there is no candidate.`;
+
+/**
+ * The review task of the one reader (`WACHIMAN_EXP_ONE_READER`, docs/features/patrol.md): the same agent goes over the whole change
+ * several times in one conversation, each time looking for one thing, instead of once over a part. It replaces `reviewTaskV2`.
+ */
+export function oneReaderTask(graph: boolean, contractTrace = false): string {
+  const map = graph
+    ? " Use the <context-graph> as a shortcut to callers and callees, never as the full list: where it does not cover a symbol, search for it."
+    : "";
+  return `Review the files of this part yourself, in four passes over all of them, one pass after the other. Each pass looks for one thing, so go back to the first file when you start the next one, and do not end the review because an earlier pass already found something.
+
+1. Changed lines. Go hunk by hunk, and read the whole function or block around each one, unchanged lines included. For every changed line, ask which input, state, order of events or platform makes it wrong: an inverted or missing condition, an off-by-one, an absent value, a missing await, an error swallowed or reported as success, a value that is stale by the time it is used, a wrong variable copied from the line above. A defect on an unchanged line counts when this change reaches it or relies on it.
+2. Removed behaviour. For every line the change deletes or replaces, name what it guaranteed: a guard, a cleanup, a default, an order, an error path, a test. Then find where the new code keeps that guarantee. When you cannot find it, that is a candidate.
+3. Other files. For every function, type, field, event or setting whose behaviour changed, search for its callers and readers and read them: does each one still get what it expects? For every call the change adds, read what it calls: what it needs first, what it returns and how it fails.
+4. Repository rules. Check the change against the repository instructions above. Report a broken rule only when you can quote it.
+
+Where defects hide; keep these in mind through passes 1 to 3:
+${GAP_KIND_PROMPTS.map((line) => `- ${line}`).join("\n")}
+
+Use Grep to find what you need and Read for the code around it.${map} Tests, stylesheets, documentation and messages count when they show a defect: a test that asserts something false, documentation that misleads, a UI control that does not do what it offers. Do not report minor wording, style or a missing test on its own.
+
+${ONE_READER_CANDIDATES}
+
+At the end, merge only the candidates that share one cause and one fix; two failures in the same hunk are two findings. Report findings only on this part's files: anchor a failure that shows up elsewhere on the changed line that causes it.${contractTrace ? `\n\n${CONTRACT_TRACE_TASK_V2}` : ""}`;
+}

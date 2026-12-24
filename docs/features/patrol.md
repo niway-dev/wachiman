@@ -46,12 +46,29 @@ lead and specialists on a risky change. The user reference is in
 7. K9 hook: only when `WACHIMAN_LENSES` names units, each code batch also runs one call per unit, on the
    review's model, merged into the same findings, verifier and comment (`k9UnitsForBatch`).
 
+### One reader
+
+Behind `WACHIMAN_EXP_ONE_READER` (off by default, not measured yet), one call reads the whole change instead of
+one call per 1,000 lines, and the ledger is not asked for.
+
+1. The task is `oneReaderTask` (`src/prompt-v2.ts`): four passes in one conversation, over all the files each
+   time. They look for wrong changed lines, removed behaviour, broken callers and callees, and broken
+   repository rules. The seven gap kinds stay in the prompt.
+2. A candidate is reported when its failure can be named, with its real confidence; it is dropped only when the
+   reader read the line that disproves it. The default prompt lets it "leave it out".
+3. `ONE_READER_DEFAULTS` (`src/config.ts`) raises the batch size, the cap of a call, its turns and its timeout, so
+   that a long call is not cut. A change above 5,000 lines or 400,000 characters of diff is still split.
+4. With no ledger, the findings at `fix` or above that are a question or have low confidence go to the
+   [squad](adaptive-squad.md)'s gate and lead in place of its unproven claims (`unprovenFindingsOf`,
+   `src/squad/gate.ts`).
+
 ## Modes & flags
 
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
 | --- | --- | --- | --- | --- |
 | `mode` | `patrol` | One-review command (`/wachiman review`, `/wachiman detective`, `/wachiman patrol-v2`), then the `mode` input or `WACHIMAN_MODE`, then `.wachiman.yml` at the base commit, then `patrol` | Only `patrol` exists; the retired words read as `patrol` with a notice | When no caller sends a retired word |
 | `WACHIMAN_EXP_PROMPT` | unset (`v2`) | Operator environment only. `v1` or `v2`; anything else is a usage error | `v1` is the rollback to the 1.x prompt, without the ledger; the squad still runs, without ledger claims | When Patrol v2 is measured as the stable default |
+| `WACHIMAN_EXP_ONE_READER` | off | Operator environment only; `1` or `true` turns it on. No effect with `WACHIMAN_EXP_PROMPT=v1` | [One reader](#one-reader) replaces the batches' task and the ledger | When its trial on the Validation Bench adopts it as the default or rejects it |
 | `WACHIMAN_LENSES` | unset (no units) | Internal and undocumented; no stability promise. `between`, `outside`, `twice`; `all` (or `1`, `true`) is those three; `settle` only by name or `all+settle`; `0`, `false`, `none` select none; `--exec` adds `repro` | K9 calls per code batch; the adaptive squad is skipped unless `WACHIMAN_EXP_SQUAD_WITH_LENSES=1` | When the K9 research ends ([record](../research/2026-12-12-k9-units-record.md)) |
 | `WACHIMAN_K9_COVERAGE` | off | Internal, with `WACHIMAN_LENSES` | Every K9 call must return `checked_sites`, up to 15 rows | With the K9 hook |
 
@@ -87,6 +104,12 @@ lead and specialists on a risky change. The user reference is in
   reviewer would run code in every consumer's CI; that needs its own decision). *Reopen when:* the read-only
   benchmark gains fewer than 5 of 33 extra catches over the 1.x prompt, false alarms become unacceptable, or
   the gains prove to need execution. Evidence: [record](../research/2026-12-12-patrol-record.md#evidence).
+- **The one reader stays behind a switch until it is measured.** On the Validation Bench, reviews split in
+  batches found 23% of the severe bugs at $5.00 each, and reviews in one batch 51% at $1.03; most missed bugs
+  were never raised, or were called safe. Larger changes are also harder, so the split is a suspect, not a proven
+  cause. It goes against the ledger decision above, which stands as the default meanwhile. *Rejected:* replacing
+  the squad too (12 of the 97 severe bugs found came only from it); parallel readers (each pays again to read the
+  change). *Reopen when:* the trial's result is in: adopt it and retire the ledger decision, or delete the switch.
 - **The mode is read like `model` and `effort`, with a workflow input and `WACHIMAN_MODE`.** It changes cost
   as they do, so it is not only a settings-file key. *Rejected:* one boolean per lens, or a higher `effort`
   in place of a mode ([record](../research/2026-12-12-k9-units-record.md#alternatives-rejected-for-the-mode-setting)).
@@ -105,6 +128,8 @@ lead and specialists on a risky change. The user reference is in
 - The estimate counts K9 calls (a K9 batch makes 1 + units calls) only for batches that run them, and never
   counts the squad, the ledger's growth or the verifier (`src/estimate.ts`); estimates were left unchanged
   on purpose with no measurement to base new ones on.
+- With the one reader, the estimate is too low for a large change: it still uses the mean cost of an ordinary
+  batch, and there is no measurement of a larger one.
 - A batch retry runs no K9, nor does a batch launched with room for its review call only (`skipK9`);
   units already settled are not re-run, and K9 never marks a file reviewed. When a batch's review call fails, the K9 findings already paid for are posted and the batch's
   files are carried to the next review.

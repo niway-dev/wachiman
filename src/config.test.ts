@@ -71,6 +71,7 @@ describe("loadConfig", () => {
       expVerifyEvidence: false,
       expQuestions: false,
       expContractTrace: false,
+      expOneReader: false,
       expSquadWithLenses: false,
       expObligations: false,
       adaptiveSquad: true,
@@ -242,6 +243,49 @@ describe("loadConfig", () => {
     for (const off of ["", "0", "false", " 0 "]) expect(load({ WACHIMAN_EXP_CONTRACT_TRACE: off }).config.expContractTrace).toBe(false);
     for (const on of ["1", "true", " 1 "]) expect(load({ WACHIMAN_EXP_CONTRACT_TRACE: on }).config.expContractTrace).toBe(true);
     for (const bad of ["yes", "on", "2", "TRUE"]) expect(load({ WACHIMAN_EXP_CONTRACT_TRACE: bad }).config.expContractTrace).toBe(false);
+  });
+
+  test("a .wachiman.yml cannot turn the one reader on, and does not turn the operator's choice off", () => {
+    const yml = parseRepoSettings("model: claude-sonnet-5-5\nexp_one_reader: true\nexpOneReader: true\n");
+    const settings = { where: "base", warn: () => {} };
+    expect(applyRepoSettings(loadConfig({}), yml, settings).expOneReader).toBe(false);
+    expect(applyRepoSettings(loadConfig({ WACHIMAN_EXP_ONE_READER: "1" }), yml, settings).expOneReader).toBe(true);
+  });
+
+  test("the one reader is off unless the operator opts in, and has nothing to change in the v1 prompt", () => {
+    for (const off of ["", "0", "false", " 0 "]) expect(load({ WACHIMAN_EXP_ONE_READER: off }).config.expOneReader).toBe(false);
+    for (const on of ["1", "true", " 1 "]) expect(load({ WACHIMAN_EXP_ONE_READER: on }).config.expOneReader).toBe(true);
+    for (const bad of ["yes", "on", "2", "TRUE"]) expect(load({ WACHIMAN_EXP_ONE_READER: bad }).config.expOneReader).toBe(false);
+    const v1 = load({ WACHIMAN_EXP_ONE_READER: "1", WACHIMAN_EXP_PROMPT: "v1" }).config;
+    expect(v1).toMatchObject({ expOneReader: false, batchLines: 1000, batchChars: 140000, batchBudgetUsd: 1.5 });
+  });
+
+  test("the one reader raises the defaults that would split or cut one long call, and an explicit value still wins", () => {
+    expect(load({ WACHIMAN_EXP_ONE_READER: "1" }).config).toMatchObject({
+      batchLines: 5000,
+      batchChars: 400000,
+      batchBudgetUsd: 5,
+      maxTurns: 80,
+      callTimeoutS: 1500,
+    });
+    const own = {
+      WACHIMAN_BATCH_LINES: "700",
+      WACHIMAN_BATCH_CHARS: "90000",
+      WACHIMAN_BATCH_BUDGET_USD: "2",
+      WACHIMAN_MAX_TURNS: "25",
+      WACHIMAN_CALL_TIMEOUT_S: "600",
+    };
+    expect(load({ WACHIMAN_EXP_ONE_READER: "1", ...own }).config).toMatchObject({
+      batchLines: 700,
+      batchChars: 90000,
+      batchBudgetUsd: 2,
+      maxTurns: 25,
+      callTimeoutS: 600,
+    });
+    // A provider whose own default is longer keeps it.
+    expect(
+      load({ WACHIMAN_EXP_ONE_READER: "1", WACHIMAN_PROVIDER: "opencode", WACHIMAN_MODEL: "deepseek/deepseek-chat" }).config.callTimeoutS,
+    ).toBe(1800);
   });
 
   test("a .wachiman.yml cannot turn the obligations on, and does not turn the operator's choice off", () => {

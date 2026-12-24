@@ -16,7 +16,7 @@
 import type { Contract } from "../contracts";
 import type { ContextGraph, SymbolFact } from "../context-graph/build";
 import { isGeneratedFile } from "../context-graph/indexable";
-import type { FileKind, ReviewFile } from "../engine";
+import type { FileKind, Finding, ReviewFile } from "../engine";
 import type { HunkLedgerCheckResult, HunkRef } from "../hunk-ledger";
 import type { DataPathQuestion } from "../questions/types";
 import { matchPathRule, type PathRule } from "../repo-settings";
@@ -504,4 +504,31 @@ export function assessEscalation(input: EscalationInput): Escalation {
     };
   }
   return light("no structural signal");
+}
+
+/**
+ * The doubts of a review that fills no hunk ledger (`WACHIMAN_EXP_ONE_READER`): its findings at `fix` or above that are a question
+ * or have low confidence, most severe first. They reach the lead the way the ledger's unproven claims do.
+ */
+export function unprovenFindingsOf(
+  findings: readonly Pick<Finding, "path" | "line" | "severity" | "topic" | "confidence" | "title" | "body">[],
+): UnprovenClaim[] {
+  return findings
+    .flatMap((f): UnprovenClaim[] =>
+      (f.severity === "blocker" || f.severity === "fix") && (f.confidence === "low" || f.topic === "question")
+        ? [
+            {
+              hunk: "reported as a doubt",
+              path: f.path,
+              line: Math.max(1, f.line ?? 1),
+              claim: f.title.trim(),
+              why: f.body.trim(),
+              missing: "",
+              severity: f.severity,
+              downgraded: false,
+            },
+          ]
+        : [],
+    )
+    .sort((a, b) => CLAIM_RANK[a.severity] - CLAIM_RANK[b.severity]);
 }
