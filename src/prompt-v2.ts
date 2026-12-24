@@ -128,8 +128,22 @@ export function oneReaderTask(graph: boolean, contractTrace = false): string {
   return `Review the files of this part yourself, in four passes over all of them, one pass after the other. Each pass looks for one thing, so go back to the first file when you start the next one, and do not end the review because an earlier pass already found something.
 
 1. Changed lines. Go hunk by hunk, and read the whole function or block around each one, unchanged lines included. For every changed line, ask which input, state, order of events or platform makes it wrong: an inverted or missing condition, an off-by-one, an absent value, a missing await, an error swallowed or reported as success, a value that is stale by the time it is used, a wrong variable copied from the line above. A defect on an unchanged line counts when this change reaches it or relies on it.
-2. Removed behaviour. For every line the change deletes or replaces, name what it guaranteed: a guard, a cleanup, a default, an order, an error path, a test. Then find where the new code keeps that guarantee. When you cannot find it, that is a candidate.
-3. Other files. For every function, type, field, event or setting whose behaviour changed, search for its callers and readers and read them: does each one still get what it expects? For every call the change adds, read what it calls: what it needs first, what it returns and how it fails.
+2. Removed behaviour: what did the old code do that is now lost? Go through every line the change deletes or replaces, and every path it stops using. Say what each did, then find the line of the new code that still does it:
+   - Checks: a permission, policy, validation or limit the old path went through.
+   - Actions and information: a button, field, link, message or log that hung from something now removed, merged or hidden.
+   - Reach: the cases a broad mechanism covered (a full reload, a restart, a loop over everything) and its narrower replacement does not.
+   - Fallbacks: a default, timeout, retry or saved value used when the first source was empty or slow.
+   - Old data: what is already saved, queued, scheduled or linked in the old form. Can the new code still read it?
+   When you cannot find that line, it is a candidate.
+3. Other files: who else uses or mirrors this code? For every function, type, field, event, setting, file or path that changed, search the repository and read what you find, outside the change too. An answer without a search is not an answer:
+   - Callers and readers: does each one still get what it expects?
+   - Twins: other code that does the same job (another screen, backend, mode or provider, a retry or repair path). Which check, state or step does one have and the other not? Does what was fixed here also need fixing there?
+   - New values: a new kind, status, type or shape. Read every switch, allow-list, comparison and default that will receive it.
+   - New files and names: a new output, directory, package or route. Search for the name of the one it joins or replaces in build, cache, packaging, clean-up, deployment and test files: each place that lists the old one may need the new one.
+   - Stand-ins: a wrapper, subclass or proxy returned where the original was. Which methods or capability flags does it leave at a default that the original had set?
+   - Pairs: writer and reader, encode and decode, create and delete, two processes that decide the same thing. Do both sides apply the same rule?
+   - Surroundings: code that now runs in another thread, kind of request, tenant or moment. What did its old caller set up or catch?
+   For every call the change adds, read what it calls: what it needs first, what it returns and how it fails.
 4. Repository rules. Check the change against the repository instructions above. Report a broken rule only when you can quote it.
 
 Where defects hide; keep these in mind through passes 1 to 3:

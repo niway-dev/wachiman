@@ -64,6 +64,17 @@ describe("the one reader's prompt", () => {
     for (const kind of GAP_KIND_PROMPTS) expect(task).toContain(kind);
   });
 
+  test("passes 2 and 3 ask what the removed code did and who else uses or mirrors the changed code", () => {
+    const task = oneReaderTask(true);
+    const [removed = "", others = ""] = [
+      task.slice(task.indexOf("2. Removed behaviour"), task.indexOf("3. Other files")),
+      task.slice(task.indexOf("3. Other files"), task.indexOf("4. Repository rules")),
+    ];
+    for (const name of ["Checks", "Actions and information", "Reach", "Fallbacks", "Old data"]) expect(removed).toContain(`   - ${name}:`);
+    for (const name of ["Callers and readers", "Twins", "New values", "New files and names", "Stand-ins", "Pairs", "Surroundings"])
+      expect(others).toContain(`   - ${name}:`);
+  });
+
   test("a doubt with a nameable failure is reported, and only a line that disproves it drops it", () => {
     expect(ONE_READER_CANDIDATES).toMatch(/Report every candidate whose failure you can name/);
     expect(ONE_READER_CANDIDATES).toMatch(/only when you read the line that disproves it/);

@@ -54,6 +54,9 @@ one call per 1,000 lines, and the ledger is not asked for.
 1. The task is `oneReaderTask` (`src/prompt-v2.ts`): four passes in one conversation, over all the files each
    time. They look for wrong changed lines, removed behaviour, broken callers and callees, and broken
    repository rules. The seven gap kinds stay in the prompt.
+   Passes 2 and 3 name the shapes to look for (a lost check, fallback or old saved data; a twin, a list that
+   names the old file, a wrapper left at its defaults), because "who else uses this?" and "what did the removed
+   code do?" lose many bugs when asked in general terms.
 2. A candidate is reported when its failure can be named, with its real confidence; it is dropped only when the
    reader read the line that disproves it. The default prompt lets it "leave it out".
 3. `ONE_READER_DEFAULTS` (`src/config.ts`) raises the batch size, the cap of a call, its turns and its timeout, so
