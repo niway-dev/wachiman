@@ -14,7 +14,7 @@ import {
   type ReviewInput,
   type ReviewOutput,
 } from "./engine";
-import { GAP_KIND_PROMPTS, ONE_READER_CANDIDATES, PROOF_DISCIPLINE_V2, oneReaderTask } from "./prompt-v2";
+import { FINDER_CONTRACT, GAP_KIND_PROMPTS, ONE_READER_CANDIDATES, PROOF_DISCIPLINE_V2, finderTask, oneReaderTask } from "./prompt-v2";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 import type { PathRule } from "./repo-settings";
 import { unprovenFindingsOf } from "./squad/gate";
@@ -237,5 +237,32 @@ describe("a review with the one reader", () => {
     const rules: PathRule[] = [{ match: "src/f0.ts", severity: "critical", reason: "payments live here" }];
     const { provider } = await run({ ...bigChange(1, 3), pathRules: rules }, ON);
     expect(provider.of("lead")).toHaveLength(1);
+  });
+});
+
+describe("the finder: the one reader with five questions", () => {
+  test("`finder` turns the one reader on with its limits, and the v1 rollback turns both off", () => {
+    const on = loadConfig({ WACHIMAN_EXP_ONE_READER: "finder" });
+    expect(on).toMatchObject({ expOneReader: true, expFinder: true, batchLines: 5000, batchBudgetUsd: 5 });
+    expect(loadConfig({ WACHIMAN_EXP_ONE_READER: "1" })).toMatchObject({ expOneReader: true, expFinder: false });
+    expect(loadConfig({ WACHIMAN_EXP_ONE_READER: "finder", WACHIMAN_EXP_PROMPT: "v1" })).toMatchObject({
+      expOneReader: false,
+      expFinder: false,
+    });
+  });
+
+  test("a large change is one call that carries the five questions and none of the four passes", async () => {
+    const { provider } = await run(bigChange(6, 500), { WACHIMAN_EXP_ONE_READER: "finder", WACHIMAN_ADAPTIVE_SQUAD: "0" });
+    expect(provider.requests).toHaveLength(1);
+    const prompt = requestPromptText(provider.requests[0]);
+    expect(prompt).toContain(finderTask(false));
+    expect(prompt).toContain(FINDER_CONTRACT);
+    expect(prompt).not.toContain(ONE_READER_CANDIDATES);
+    expect(prompt).not.toContain(PROOF_DISCIPLINE_V2);
+  });
+
+  test("the graph is mentioned only when the review carries one", () => {
+    expect(finderTask(true)).toContain("<context-graph>");
+    expect(finderTask(false)).not.toContain("<context-graph>");
   });
 });

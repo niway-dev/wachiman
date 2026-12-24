@@ -306,12 +306,17 @@ export interface EngineConfig {
    */
   expContractTrace: boolean;
   /**
-   * `WACHIMAN_EXP_ONE_READER` (`1`, `true`, `0`, `false`; unset means off): experimental. One call reads the whole change in four passes
+   * `WACHIMAN_EXP_ONE_READER` (`1`, `true`, `finder`, `0`, `false`; unset means off): experimental. One call reads the whole change in four passes
    * and reports its doubts with their confidence, in place of 1,000-line batches with a hunk ledger. The squad and the verifier stay
    * (docs/features/patrol.md). It also raises the defaults in `ONE_READER_DEFAULTS`; an explicit value of any of them wins.
    * Operator environment only; never read from `.wachiman.yml`. Any other value leaves it off, and so does `WACHIMAN_EXP_PROMPT=v1`.
    */
   expOneReader: boolean;
+  /**
+   * `WACHIMAN_EXP_ONE_READER=finder`: experimental. The one reader with `finderTask` (five questions, every doubt reported) in place of the
+   * four passes. It turns `expOneReader` on, with the same limits.
+   */
+  expFinder: boolean;
   /**
    * `WACHIMAN_EXP_OBLIGATIONS` (`1`, `true`, `0`, `false`; unset means off): experimental. Four more data-path questions
    * (`effective-configuration`, `outcome-accounting`, `snapshot-freshness`, `error-channel-preservation`) that never escalate
@@ -762,7 +767,8 @@ export function loadConfig(
     throw new UsageError(`WACHIMAN_EXP_PROMPT must be v1 or v2 (unset means v2), got "${expPromptRaw}".`);
   }
   // The passes belong to the v2 prompt: with the rollback prompt there is nothing to switch, limits included.
-  const expOneReader = (expOneReaderRaw === "1" || expOneReaderRaw === "true") && expPromptRaw !== "v1";
+  const expFinder = expOneReaderRaw === "finder" && expPromptRaw !== "v1";
+  const expOneReader = expFinder || ((expOneReaderRaw === "1" || expOneReaderRaw === "true") && expPromptRaw !== "v1");
   const confidenceRaw = get("CONFIDENCE");
   if (confidenceRaw !== undefined && !["0", "1", "true", "false"].includes(confidenceRaw)) {
     throw new UsageError(`WACHIMAN_CONFIDENCE must be 1, true, 0 or false (unset means off), got "${confidenceRaw}".`);
@@ -876,6 +882,7 @@ export function loadConfig(
     expQuestions: expQuestionsRaw === "1" || expQuestionsRaw === "true",
     expContractTrace: expContractTraceRaw === "1" || expContractTraceRaw === "true",
     expOneReader,
+    expFinder,
     expObligations: expObligationsRaw === "1" || expObligationsRaw === "true",
     ...(expPromptRaw ? { expPrompt: expPromptRaw as ExpPromptVersion } : {}),
     ledgerUrl,

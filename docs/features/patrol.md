@@ -65,13 +65,26 @@ one call per 1,000 lines, and the ledger is not asked for.
    [squad](adaptive-squad.md)'s gate and lead in place of its unproven claims (`unprovenFindingsOf`,
    `src/squad/gate.ts`).
 
+With `finder` as the value, everything above stays except the task, which is `finderTask`: five questions, each
+asked over the whole change.
+
+1. Which input, state, order of events or platform makes this changed line wrong?
+2. What did the removed line do, and which new line still does it?
+3. Who else uses this, or does the same job, and are they still right?
+4. What does the called library, API or command really require, return and throw?
+5. Which path leaves the written state wrong for ever, or half done?
+
+A doubt is cleared only by the line that prevents the failure. If the reader does not find that line, it reports
+the doubt with low or medium confidence. The four passes ask for the same proof, but they name the shapes to look
+for; the five questions do not, so they also cover defects nobody listed.
+
 ## Modes & flags
 
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
 | --- | --- | --- | --- | --- |
 | `mode` | `patrol` | One-review command (`/wachiman review`, `/wachiman detective`, `/wachiman patrol-v2`), then the `mode` input or `WACHIMAN_MODE`, then `.wachiman.yml` at the base commit, then `patrol` | Only `patrol` exists; the retired words read as `patrol` with a notice | When no caller sends a retired word |
 | `WACHIMAN_EXP_PROMPT` | unset (`v2`) | Operator environment only. `v1` or `v2`; anything else is a usage error | `v1` is the rollback to the 1.x prompt, without the ledger; the squad still runs, without ledger claims | When Patrol v2 is measured as the stable default |
-| `WACHIMAN_EXP_ONE_READER` | off | Operator environment only; `1` or `true` turns it on. No effect with `WACHIMAN_EXP_PROMPT=v1` | [One reader](#one-reader) replaces the batches' task and the ledger | When its trial on the Validation Bench adopts it as the default or rejects it |
+| `WACHIMAN_EXP_ONE_READER` | off | Operator environment only; `1` or `true` turns it on, and `finder` turns it on with the five questions. No effect with `WACHIMAN_EXP_PROMPT=v1` | [One reader](#one-reader) replaces the batches' task and the ledger | When its trial on the Validation Bench adopts it as the default or rejects it |
 | `WACHIMAN_LENSES` | unset (no units) | Internal and undocumented; no stability promise. `between`, `outside`, `twice`; `all` (or `1`, `true`) is those three; `settle` only by name or `all+settle`; `0`, `false`, `none` select none; `--exec` adds `repro` | K9 calls per code batch; the adaptive squad is skipped unless `WACHIMAN_EXP_SQUAD_WITH_LENSES=1` | When the K9 research ends ([record](../research/2026-12-12-k9-units-record.md)) |
 | `WACHIMAN_K9_COVERAGE` | off | Internal, with `WACHIMAN_LENSES` | Every K9 call must return `checked_sites`, up to 15 rows | With the K9 hook |
 

@@ -114,6 +114,37 @@ export const FLOW_QUESTIONS_V2 = flowQuestionsV2();
 export const threadsParagraphV2 = (dir: string) =>
   `${dir}/threads.json lists the review threads on this part's files that wait for an answer (the owner wrote last). wachi_replies is how many replies Wachiman already wrote in a thread; at 1 this is the last reply allowed there, so end it with what Wachiman waits for from the owner. For each listed thread, decide whether the current code addresses it and add a thread_replies entry with a short reply. Answer no thread outside that file, and do not repeat a finding that already has an open thread.`;
 
+/** What the finder must do before it lets a doubt go, and what makes a candidate (`finderTask`). */
+export const FINDER_CONTRACT = `How to work:
+- Read the code, not only the diff. For each changed function read the whole function, then search for who calls it and read what it calls. An answer about another file without opening that file is not an answer.
+- Report every candidate whose failure you can name: the input, state, order of events, platform or caller that sets it off, and the wrong result that follows. State both in its body. If you cannot name both, there is no candidate.
+- Do not clear a doubt with "it is probably handled elsewhere", "the framework does it" or "a test covers it". Clear it only after reading the line that prevents the failure. If you did not find that line, report the doubt with confidence "low" or "medium" and say in its body what you could not confirm.
+- A defect on an unchanged line counts when this change reaches it, relies on it, or makes it visible. Anchor it on the changed line that causes it.
+- Two failures with different fixes are two findings, even in the same hunk. One cause seen in several places is one finding.
+- No style, naming, missing-test or wording remarks, unless they show a defect. There is no limit on the number of findings.`;
+
+/**
+ * The review task of the finder (`WACHIMAN_EXP_ONE_READER=finder`, docs/features/patrol.md): the one reader with five questions, each asked
+ * over the whole change, in place of the four passes and the gap kinds. A later step filters, so its only job is to miss nothing.
+ */
+export function finderTask(graph: boolean): string {
+  const map = graph
+    ? " Use the <context-graph> as a shortcut to callers and callees, never as the full list: search for what it does not cover."
+    : "";
+  return `Find every defect this change introduces, exposes or leaves half done. A later step checks each finding and drops the wrong ones, so your job is to miss nothing: a wrong finding costs one check, a defect you keep to yourself reaches production.
+
+Go over all the files of this part several times, once per question, and return to the first file each time:
+1. For each changed line: which input, state, order of events or platform makes it wrong?
+2. For each removed or replaced line: what did it do, and which line of the new code still does it?
+3. For each changed function, type, field, event, setting or path: who else uses it or does the same job, and are they still right?
+4. For each call out of the change (a library, an API, a command, the operating system): what does it really require, return and throw?
+5. For each state the change writes: which path leaves it wrong for ever, and what happens when a step in the middle fails or two run at once?
+
+${FINDER_CONTRACT}
+
+Check the change against the repository instructions above too, and report a broken rule only when you can quote it.${map} Report findings only on this part's files.`;
+}
+
 /** What the one reader does with a candidate: it reports its doubts with their confidence, where `PROOF_DISCIPLINE_V2` lets it stay silent. */
 export const ONE_READER_CANDIDATES = `Report every candidate whose failure you can name: the input, state or order of events that sets it off, and the wrong result it gives. You do not have to prove it first. Set its confidence by what you read ("high", "medium" or "low"), and say in its body which premise you could not confirm. Drop a candidate only when you read the line that disproves it; "it is probably handled elsewhere" is not a reason until you have read where. A doubt you keep to yourself is a defect nobody else will look for. If you cannot name a failure, there is no candidate.`;
 

@@ -271,6 +271,7 @@ import {
   flowQuestionsV2,
   RISK_PARAGRAPH_V2,
   RULES_V2,
+  finderTask,
   oneReaderTask,
   reviewTaskV2,
   threadsParagraphV2,
@@ -4392,6 +4393,8 @@ export interface ReviewOptions {
    * asked for, and the findings it doubts reach the squad in the ledger's place. Absent: off, and every prompt is what it was.
    */
   oneReader?: boolean;
+  /** `WACHIMAN_EXP_ONE_READER=finder`: the one reader's task is `finderTask`. Only read when `oneReader` is on. */
+  finder?: boolean;
   /**
    * `WACHIMAN_EXP_OBLIGATIONS` (experimental, operator environment): the batches and the squad gate also select the four obligation
    * questions, `secret-redaction` is asked as split obligations with boundary witnesses, the Patrol v2 ledger lists the active
@@ -4449,6 +4452,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     ...(config.expQuestions ? { dataPathQuestions: true } : {}),
     ...(config.expContractTrace ? { contractTrace: true } : {}),
     ...(config.expOneReader ? { oneReader: true } : {}),
+    ...(config.expFinder ? { finder: true } : {}),
     ...(config.expObligations ? { obligations: true } : {}),
     ...(config.dumpPrompts ? { dumpPrompts: config.dumpPrompts } : {}),
     ...(local && config.provider === "claude-code" && config.expStaticSystemPrompt ? { staticSystemPrompt: true } : {}),
@@ -4663,6 +4667,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ...(options.dataPathQuestions ? { dataPathQuestions: true as const } : {}),
     ...(options.contractTrace ? { contractTrace: true as const } : {}),
     ...(options.oneReader ? { oneReader: true as const } : {}),
+    ...(options.oneReader && options.finder ? { finder: true as const } : {}),
     ...(options.obligations ? { obligations: true as const } : {}),
     ...(options.exec ? { exec: true as const } : {}),
     ...(input.ownPrompt ? { ownPrompt: input.ownPrompt } : {}),
@@ -7220,6 +7225,8 @@ export interface ReviewContext {
   contractTrace?: true;
   /** `WACHIMAN_EXP_ONE_READER`: the review task is `oneReaderTask`. Absent: `reviewTaskV2`. */
   oneReader?: true;
+  /** `WACHIMAN_EXP_ONE_READER=finder`: the one reader's task is `finderTask`. */
+  finder?: true;
   /** `WACHIMAN_EXP_OBLIGATIONS`: the obligation questions, split obligations, and the extra ledger rules. Absent: none of them. */
   obligations?: true;
   /** `local --exec`: the `repro` unit's call gets the bounded shell; no other call does. */
@@ -7438,7 +7445,9 @@ ${instead.text.trimEnd()}
 
 Report findings only on this part's files.`
     : ctx.oneReader
-      ? oneReaderTask(o.graph, ctx.contractTrace === true)
+      ? ctx.finder
+        ? finderTask(o.graph)
+        : oneReaderTask(o.graph, ctx.contractTrace === true)
       : reviewTaskV2(o.graph, ctx.contractTrace === true);
   const retryNote = ", a second pass over files the first pass did not account for";
   const split =
