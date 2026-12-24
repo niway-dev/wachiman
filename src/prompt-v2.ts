@@ -114,6 +114,13 @@ export const FLOW_QUESTIONS_V2 = flowQuestionsV2();
 export const threadsParagraphV2 = (dir: string) =>
   `${dir}/threads.json lists the review threads on this part's files that wait for an answer (the owner wrote last). wachi_replies is how many replies Wachiman already wrote in a thread; at 1 this is the last reply allowed there, so end it with what Wachiman waits for from the owner. For each listed thread, decide whether the current code addresses it and add a thread_replies entry with a short reply. Answer no thread outside that file, and do not repeat a finding that already has an open thread.`;
 
+/**
+ * Coverage for the one reader: files with findings count too. "Found nothing worth flagging in goes in files_reviewed" was read to the
+ * letter, so every file with a finding looked unread, was read and paid for again, and could leave the review partial.
+ */
+export const ONE_READER_COVERAGE =
+  "Every file you examined, through its hunks and the code around them, goes in files_reviewed, also when you report a finding in it. A file you leave out is read again from the start.";
+
 /** What the finder must do before it lets a doubt go, and what makes a candidate (`finderTask`). */
 export const FINDER_CONTRACT = `How to work:
 - Read the code, not only the diff. For each changed function read the whole function, then search for who calls it and read what it calls. An answer about another file without opening that file is not an answer.

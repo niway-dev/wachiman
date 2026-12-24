@@ -14,7 +14,15 @@ import {
   type ReviewInput,
   type ReviewOutput,
 } from "./engine";
-import { FINDER_CONTRACT, GAP_KIND_PROMPTS, ONE_READER_CANDIDATES, PROOF_DISCIPLINE_V2, finderTask, oneReaderTask } from "./prompt-v2";
+import {
+  FINDER_CONTRACT,
+  GAP_KIND_PROMPTS,
+  ONE_READER_CANDIDATES,
+  ONE_READER_COVERAGE,
+  PROOF_DISCIPLINE_V2,
+  finderTask,
+  oneReaderTask,
+} from "./prompt-v2";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 import type { PathRule } from "./repo-settings";
 import { unprovenFindingsOf } from "./squad/gate";
@@ -241,6 +249,17 @@ describe("a review with the one reader", () => {
 });
 
 describe("the finder: the one reader with five questions", () => {
+  test("a file with a finding is asked for in files_reviewed too, only with the one reader", async () => {
+    for (const mode of ["1", "finder"]) {
+      const { provider } = await run(bigChange(2, 5), { WACHIMAN_EXP_ONE_READER: mode, WACHIMAN_ADAPTIVE_SQUAD: "0" });
+      const prompt = requestPromptText(provider.of("review")[0]!);
+      expect(prompt).toContain(ONE_READER_COVERAGE);
+      expect(prompt).not.toContain("found nothing worth flagging in goes in files_reviewed");
+    }
+    const { provider } = await run(bigChange(2, 5), { WACHIMAN_ADAPTIVE_SQUAD: "0" });
+    expect(requestPromptText(provider.of("review")[0]!)).toContain("found nothing worth flagging in goes in files_reviewed");
+  });
+
   test("`finder` turns the one reader on with its limits, and the v1 rollback turns both off", () => {
     const on = loadConfig({ WACHIMAN_EXP_ONE_READER: "finder" });
     expect(on).toMatchObject({ expOneReader: true, expFinder: true, batchLines: 5000, batchBudgetUsd: 5 });

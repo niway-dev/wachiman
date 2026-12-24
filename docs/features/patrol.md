@@ -165,8 +165,11 @@ engine missed on them.
   on purpose with no measurement to base new ones on.
 - With the one reader, the estimate is too low for a large change: it still uses the mean cost of an ordinary
   batch, and there is no measurement of a larger one.
-- With `finder`, 14 of 43 batches were read twice, 17% of the cost, because the reader did not account for every
-  file. The squad cost 16% and was the only source of 1 of the 41 severe bugs. Neither is fixed yet.
+- With `finder`, 14 of 43 batches were read twice, 17% of the cost. The prompt asked for `files_reviewed` only for files
+  with nothing to flag, so files with a finding looked unread. The one reader now gets `ONE_READER_COVERAGE`
+  (`src/prompt-v2.ts`), which asks for both; the saving is not measured yet, and the batches without the one reader keep the old sentence.
+- With `finder`, the squad cost 16% and was the only source of 1 of the 41 severe bugs. `WACHIMAN_ADAPTIVE_SQUAD=0` turns it off;
+  the finder without it is not measured yet.
 - A batch retry runs no K9, nor does a batch launched with room for its review call only (`skipK9`);
   units already settled are not re-run, and K9 never marks a file reviewed. When a batch's review call fails, the K9 findings already paid for are posted and the batch's
   files are carried to the next review.

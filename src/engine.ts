@@ -272,6 +272,7 @@ import {
   RISK_PARAGRAPH_V2,
   RULES_V2,
   finderTask,
+  ONE_READER_COVERAGE,
   oneReaderTask,
   reviewTaskV2,
   threadsParagraphV2,
@@ -7472,7 +7473,7 @@ Each diff line starts with its line number in the file at the head commit (blank
 
 ${reviewTask}
 
-A file you examined, through its hunks and the code around them, and found nothing worth flagging in goes in files_reviewed. ${skipRule("diff", files)}
+${ctx.oneReader ? ONE_READER_COVERAGE : "A file you examined, through its hunks and the code around them, and found nothing worth flagging in goes in files_reviewed."} ${skipRule("diff", files)}
 ${evidence ? `\n${EVIDENCE_PARAGRAPH_V2}\n${evidence}\n` : ""}${o.manifestHints ? `\n${MANIFEST_HINTS_PARAGRAPH}\n${o.manifestHints}\n` : ""}${hasThreads ? `\n${threadsParagraphV2(dir)}\n` : ""}
 ${sections}`;
 }
