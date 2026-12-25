@@ -23,7 +23,7 @@
  *   - The child gets an environment built from an allowlist.
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -580,7 +580,7 @@ export function buildOpencodeConfig(opts: { readDirs: readonly string[]; maxTurn
  * diff never exceeds argv. `--standalone` keeps opencode from talking to a background service that
  * would ignore the environment and config overrides.
  */
-export function buildOpencodeArgs(opts: { model: string; effort: Effort; auth?: OpencodeAuth }) {
+export function buildOpencodeArgs(opts: { model: string; effort: Effort; auth?: OpencodeAuth; session?: string }) {
   return [
     "run",
     "--standalone",
@@ -591,6 +591,7 @@ export function buildOpencodeArgs(opts: { model: string; effort: Effort; auth?: 
     AGENT_NAME,
     "-m",
     opencodeModelArg(opts.model, opts.effort, opts.auth),
+    ...(opts.session ? ["--session", opts.session] : []),
   ];
 }
 
@@ -612,6 +613,7 @@ interface OpencodeTokens {
 
 interface OpencodeEvent {
   type?: string;
+  sessionID?: unknown;
   part?: {
     text?: unknown;
     reason?: string;
@@ -642,6 +644,7 @@ export function readEvents(stdout: string) {
   const usage: TokenUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   const errors: string[] = [];
   const errorTypes: string[] = [];
+  let sessionId: string | undefined;
   for (const line of stdout.split("\n")) {
     if (!line.trim().startsWith("{")) continue;
     let event: OpencodeEvent;
@@ -651,6 +654,7 @@ export function readEvents(stdout: string) {
       // A line cut by a kill: whatever came before it still counts.
       continue;
     }
+    if (typeof event.sessionID === "string" && event.sessionID) sessionId = event.sessionID;
     if (event.type === "step_start") {
       currentStepTexts = [];
       finalStepText = undefined;
@@ -719,6 +723,7 @@ export function readEvents(stdout: string) {
     toolUses,
     errors,
     errorTypes,
+    sessionId,
   };
 }
 
@@ -933,6 +938,44 @@ export function stripOptionalNulls(value: unknown, schema: unknown): unknown {
   return value;
 }
 
+/**
+ * Drops the keys an object schema with `additionalProperties: false` does not name. A model that adds
+ * one helpful key to one finding has still answered: the extra key is noise, not a failed review.
+ */
+export function stripUnknownKeys(value: unknown, schema: unknown): unknown {
+  if (!isPlainObject(schema)) return value;
+  if (Array.isArray(value)) return schema.items !== undefined ? value.map((item) => stripUnknownKeys(item, schema.items)) : value;
+  if (!isPlainObject(value)) return value;
+  const properties = isPlainObject(schema.properties) ? schema.properties : undefined;
+  if (!properties) return value;
+  const closed = schema.additionalProperties === false;
+  const entries: [string, unknown][] = [];
+  for (const [key, entry] of Object.entries(value)) {
+    const known = Object.hasOwn(properties, key);
+    if (!known && closed) continue;
+    entries.push([key, known ? stripUnknownKeys(entry, properties[key]) : entry]);
+  }
+  return Object.fromEntries(entries);
+}
+
+/**
+ * Drops the array items that do not match their item schema, at any depth. One finding or contract
+ * with a missing key costs that item, not the whole answer and everything the call read to write it.
+ */
+export function dropInvalidItems(value: unknown, schema: unknown): unknown {
+  if (!isPlainObject(schema)) return value;
+  if (Array.isArray(value)) {
+    if (schema.items === undefined) return value;
+    return value.map((item) => dropInvalidItems(item, schema.items)).filter((item) => matchesSchema(item, schema.items));
+  }
+  if (!isPlainObject(value)) return value;
+  const properties = isPlainObject(schema.properties) ? schema.properties : undefined;
+  if (!properties) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [key, Object.hasOwn(properties, key) ? dropInvalidItems(entry, properties[key]) : entry]),
+  );
+}
+
 function describeObjectMismatch(value: Record<string, unknown>, schema: Record<string, unknown>, path: string): string | undefined {
   if (Array.isArray(schema.required)) {
     for (const key of schema.required) {
@@ -981,8 +1024,12 @@ export function resolveStructuredOutput(
     for (const rawCandidate of extractJsonCandidates(source)) {
       sawCandidate = true;
       const normalized = stripOptionalNulls(rawCandidate, schema);
-      if (firstParsed === undefined) firstParsed = normalized;
       if (matchesSchema(normalized, schema)) return { value: normalized };
+      const trimmed = stripUnknownKeys(normalized, schema);
+      if (matchesSchema(trimmed, schema)) return { value: trimmed };
+      const kept = dropInvalidItems(trimmed, schema);
+      if (matchesSchema(kept, schema)) return { value: kept };
+      if (firstParsed === undefined) firstParsed = kept;
     }
   }
   if (sawCandidate) return { diagnostic: describeSchemaMismatch(firstParsed, schema) };
@@ -1189,6 +1236,44 @@ const SLEEP = (ms: number) => new Promise<void>((resolvePromise) => setTimeout(r
 
 const JSON_SYSTEM_PROMPT =
   "You have read-only tools (read, glob, grep). Batch independent file reads and greps in parallel turns when exploring. When finished, respond with ONLY a single valid JSON object matching the requested schema: omit optional keys instead of setting them to null, include no extra keys, and do not wrap JSON in markdown fences.";
+
+/** Steps of the closing message: one to write the answer, and OpenCode's forced last step behind it. */
+const CLOSING_STEPS = 2;
+/** Below this much time left, a closing message would be killed before it answered. */
+const CLOSING_MIN_MS = 20_000;
+/** A call that took fewer steps than this did no reading worth keeping: it is retried or failed as before. */
+const CLOSING_MIN_STEPS = 4;
+
+/**
+ * The message that asks a finished session for its answer, or `undefined` when the call already
+ * answered or has nothing to save: a call refused by the provider (a quota, a sign-in), one that
+ * barely started, or one whose last step was a valid JSON object.
+ */
+export function closingPrompt(events: ReturnType<typeof readEvents>, schema: object, maxTurns?: number): string | undefined {
+  if (events.stepFinishes < Math.min(CLOSING_MIN_STEPS, maxTurns ?? CLOSING_MIN_STEPS)) return undefined;
+  if (events.errors.some((e) => !/empty-response|response remained empty after/i.test(e))) return undefined;
+  const answered = events.errors.length === 0 && events.stepCompleted && events.lastStepFinishReason !== "tool-calls";
+  const resolved = answered
+    ? resolveStructuredOutput([events.finalStepText, events.lastTextEvent].filter((s): s is string => Boolean(s)), events.finalStepText, schema)
+    : undefined;
+  if (resolved?.value !== undefined) return undefined;
+  const why = resolved?.diagnostic ? ` Your last reply was not accepted: ${resolved.diagnostic}.` : "";
+  return `Your reading time is over: do not call any tool.${why} Reply now with ONLY the single valid JSON object for the schema you were given, from what you have already read. Report only what you verified; where the schema lets you mark something as not checked, do that for whatever you did not reach instead of guessing. No prose, no markdown fences.`;
+}
+
+let traceSeq = 0;
+/** `WACHIMAN_OPENCODE_TRACE_DIR`: writes each call's raw event stream there, to see what spent the turns. */
+function traceCall(stdout: string | undefined): void {
+  const dir = process.env.WACHIMAN_OPENCODE_TRACE_DIR;
+  if (!dir || !stdout) return;
+  try {
+    mkdirSync(dir, { recursive: true });
+    const name = `${String(++traceSeq).padStart(3, "0")}-${process.pid}.ndjson`;
+    writeFileSync(join(dir, name), stdout);
+  } catch {
+    // A trace is a diagnostic: it never fails a review.
+  }
+}
 
 export class OpencodeProvider implements ProviderAdapter {
   readonly name = "opencode";
@@ -1444,6 +1529,7 @@ export class OpencodeProvider implements ProviderAdapter {
         result.terminalReason === "error" &&
         result.errorText !== undefined &&
         !isSchemaFailureResult(result) &&
+        result.turns < CLOSING_MIN_STEPS &&
         TRANSIENT_ERROR_PATTERN.test(result.errorText);
       if (!transient || attempt >= maxRetries || elapsed + TRANSIENT_RETRY_DELAY_MS >= totalTimeoutMs * 0.75) {
         if (attempt === 0) return result;
@@ -1501,6 +1587,7 @@ export class OpencodeProvider implements ProviderAdapter {
       const env = buildChildEnv(process.env, this.childEnvOpts(scratch, xdgConfigHome, configContent));
       const started = Date.now();
       const remaining = () => Math.max(1, timeoutMs - (Date.now() - started));
+      let closedCall = false;
       if (this.auth === "oauth-token") {
         let importError: string | undefined;
         let providerError: ProviderErrorClass = "other";
@@ -1540,7 +1627,7 @@ export class OpencodeProvider implements ProviderAdapter {
           };
         }
       }
-      const run = await spawnCapture(this.binary, buildOpencodeArgs({ model: this.opts.model, effort: this.effort, auth: this.auth }), {
+      let run = await spawnCapture(this.binary, buildOpencodeArgs({ model: this.opts.model, effort: this.effort, auth: this.auth }), {
         cwd: workDir,
         input: schemaPrompt(locatePrompt(prompt, request.cwd, safeAddDirs), request.outputSchema),
         env,
@@ -1548,7 +1635,7 @@ export class OpencodeProvider implements ProviderAdapter {
         timeoutMs: remaining(),
         killSignal: "SIGKILL",
       });
-      const durationMs = Date.now() - started;
+      traceCall(run.stdout);
       const timedOut = run.error?.code === "ETIMEDOUT";
       if (!timedOut && (run.signal === "SIGINT" || run.signal === "SIGTERM")) {
         throw new InterruptedError(`opencode was stopped by ${run.signal}`);
@@ -1559,7 +1646,48 @@ export class OpencodeProvider implements ProviderAdapter {
       if (!timedOut && !run.stdout && !run.stderr?.trim()) {
         throw new Error(`opencode did not run (status ${run.status}): no output`);
       }
-      const events = readEvents(run.stdout ?? "");
+      let events = readEvents(run.stdout ?? "");
+      // The call read its fill and ended without the answer: OpenCode's own last-step message asks
+      // for a prose status report, and a late empty response ends the same way. The session still
+      // holds everything the call read, so one more message asks it for the JSON instead of
+      // throwing the whole call away.
+      const closing = request.outputSchema && !timedOut ? closingPrompt(events, request.outputSchema, request.maxTurns) : undefined;
+      if (closing && events.sessionId && remaining() > CLOSING_MIN_MS) {
+        const closeEnv = {
+          ...env,
+          OPENCODE_CONFIG_CONTENT: JSON.stringify(
+            buildOpencodeConfig({ readDirs: expandReadDirs(readDirs), maxTurns: CLOSING_STEPS, systemPrompt: JSON_SYSTEM_PROMPT }),
+          ),
+        };
+        const closeRun = await spawnCapture(
+          this.binary,
+          buildOpencodeArgs({ model: this.opts.model, effort: this.effort, auth: this.auth, session: events.sessionId }),
+          { cwd: workDir, input: closing, env: closeEnv, maxBuffer: 256 * 1024 * 1024, timeoutMs: remaining(), killSignal: "SIGKILL" },
+        );
+        traceCall(closeRun.stdout);
+        if (closeRun.signal === "SIGINT" || closeRun.signal === "SIGTERM") {
+          throw new InterruptedError(`opencode was stopped by ${closeRun.signal}`);
+        }
+        const closed = readEvents(closeRun.stdout ?? "");
+        if (closeRun.error?.code !== "ETIMEDOUT" && closed.stepFinishes > 0) {
+          const first = events;
+          events = {
+            ...closed,
+            usage: {
+              input: first.usage.input + closed.usage.input,
+              output: first.usage.output + closed.usage.output,
+              cacheRead: first.usage.cacheRead + closed.usage.cacheRead,
+              cacheWrite: first.usage.cacheWrite + closed.usage.cacheWrite,
+            },
+            hasUsage: first.hasUsage || closed.hasUsage,
+            stepFinishes: first.stepFinishes + closed.stepFinishes,
+            toolUses: first.toolUses + closed.toolUses,
+          };
+          run = closeRun;
+          closedCall = true;
+        }
+      }
+      const durationMs = Date.now() - started;
       const succeeded = !timedOut && run.status === 0 && events.errors.length === 0 && events.stepFinishes > 0;
       const finalStepAdmitted =
         events.stepCompleted && events.lastStepFinishReason !== "tool-calls" && events.lastStepFinishReason !== "error";
@@ -1579,7 +1707,7 @@ export class OpencodeProvider implements ProviderAdapter {
         run.status === 0 &&
         events.errors.length === 0 &&
         request.maxTurns !== undefined &&
-        events.stepFinishes >= request.maxTurns &&
+        (events.stepFinishes >= request.maxTurns || closedCall) &&
         (request.outputSchema ? structuredOutput === undefined : events.lastStepFinishReason === "tool-calls");
       const isError = !succeeded || hitMaxTurns || (request.outputSchema !== undefined && structuredOutput === undefined);
       const terminalReason = timedOut ? "timeout" : hitMaxTurns ? "turns" : isError ? "error" : "success";
@@ -1605,8 +1733,9 @@ export class OpencodeProvider implements ProviderAdapter {
         errorSource && schemaFailure
           ? `opencode did not return valid JSON matching the requested schema${schemaDiagnostic ? ` (${schemaDiagnostic})` : ""}`
           : undefined;
+      const turnsErrorText = hitMaxTurns && schemaDiagnostic ? `the turn limit was reached without a valid answer (${schemaDiagnostic})` : undefined;
       const errorText =
-        [cliErrorText, schemaErrorText]
+        [cliErrorText, schemaErrorText, turnsErrorText]
           .filter((s): s is string => Boolean(s))
           .join("\n")
           .slice(-2000) || undefined;

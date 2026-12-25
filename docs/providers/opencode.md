@@ -133,6 +133,22 @@ opencode run --standalone --archived --format json --agent wachiman-reviewer -m 
 - `WACHIMAN_MAX_TURNS` becomes the session agent's `steps` cap
   (`agents.wachiman-reviewer.steps`). Turns are the finished `step_finish` events, else the tool
   uses (at least 1).
+- A call that ends without a valid answer is asked once more for it, in the same session. At the
+  `steps` cap OpenCode disables the tools and asks the model for a prose status report, so a model
+  that read to the cap would answer in prose and lose everything it read. When the last step is not
+  the requested JSON (the cap, a late empty response, or a JSON object that does not match the
+  schema), the adapter sends one closing message to the same session (`--session`) with a two-step
+  cap: reply with the JSON object, from what was already read. Its tokens and steps are added to the
+  call's. A call the provider refused (a quota, a sign-in) or one that took fewer than four steps
+  gets no closing message. A late empty response is no longer retried from zero: only a call that
+  failed within its first steps is.
+- An answer with small schema slips is repaired instead of discarded: keys an object schema does
+  not name are dropped, and an array item that does not match its item schema is dropped alone. A
+  missing top-level key still fails the call. When the turn cap is reached without a valid answer,
+  the reason is in the warning.
+- `WACHIMAN_OPENCODE_TRACE_DIR` writes each call's raw event stream to that directory, to see what
+  spent the turns (tool calls, tokens per step, the last step's text). It holds the prompt and file
+  contents the model read: keep it out of shared storage.
 
 ## Why it is hardened differently
 

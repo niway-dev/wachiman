@@ -40,6 +40,8 @@ import {
   parseJsonText,
   prettyModel,
   PRICES,
+  closingPrompt,
+  resolveStructuredOutput,
   readEvents,
   reportSeedDiagnostics,
   resolveOpencodeAuth,
@@ -962,7 +964,6 @@ describe("OpencodeProvider with a stub binary", () => {
       "[]",
       '{"files_reviewed":"src/a.ts","findings":[]}',
       '{"files_reviewed":[],"findings":[]}',
-      '{"files_reviewed":["a"],"findings":[],"extra":1}',
     ]) {
       const binary = stubBinary(`cat >/dev/null\n${emit(...SUCCESS_STREAM(invalid))}`);
       const result = await provider(binary).run({ ...request, outputSchema: schema });
@@ -2544,5 +2545,76 @@ exit 9`);
     expect(signedInAuthList("not json")).toBe(false);
     expect(signedInAuthList('[{"id":"anthropic","connections":[{"type":"oauth"}]}]')).toBe(false);
     expect(signedInAuthList('[{"id":"anthropic","connections":[{"type":"oauth"}]}]', "anthropic/claude-haiku-5-5")).toBe(true);
+  });
+});
+
+describe("an answer with small schema slips is repaired, not thrown away", () => {
+  const schema = {
+    type: "object",
+    additionalProperties: false,
+    required: ["summary", "findings"],
+    properties: {
+      summary: { type: "string" },
+      findings: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["path", "title"],
+          properties: { path: { type: "string" }, title: { type: "string" } },
+        },
+      },
+    },
+  };
+
+  test("a key the schema does not name is dropped", () => {
+    const text = JSON.stringify({ summary: "s", findings: [{ path: "a.ts", title: "t", evidence: ["a.ts:1"] }] });
+    expect(resolveStructuredOutput([text], text, schema).value).toEqual({ summary: "s", findings: [{ path: "a.ts", title: "t" }] });
+  });
+
+  test("an item missing a required key is dropped and the rest is kept", () => {
+    const text = JSON.stringify({ summary: "s", findings: [{ path: "a.ts" }, { path: "b.ts", title: "t" }] });
+    expect(resolveStructuredOutput([text], text, schema).value).toEqual({ summary: "s", findings: [{ path: "b.ts", title: "t" }] });
+  });
+
+  test("a missing top-level key still fails, with its reason", () => {
+    const text = JSON.stringify({ findings: [] });
+    const resolved = resolveStructuredOutput([text], text, schema);
+    expect(resolved.value).toBeUndefined();
+    expect(resolved.diagnostic).toContain('missing required key "summary"');
+  });
+});
+
+describe("closingPrompt", () => {
+  const schema = { type: "object", required: ["summary"], properties: { summary: { type: "string" } } };
+  const step = (reason: string, text?: string) =>
+    [
+      JSON.stringify({ type: "step_start", sessionID: "ses_1" }),
+      ...(text ? [JSON.stringify({ type: "text", part: { text } })] : []),
+      JSON.stringify({ type: "step_finish", part: { reason, tokens: { input: 1, output: 1 } } }),
+    ].join("\n");
+  const stream = (last: string, steps = 5) => [...Array.from({ length: steps - 1 }, () => step("tool-calls")), last].join("\n");
+
+  test("asks a call that ended in prose for its JSON, and reads the session id", () => {
+    const events = readEvents(stream(step("stop", "Reviewed the files. Remaining: finalize findings.")));
+    expect(events.sessionId).toBe("ses_1");
+    expect(closingPrompt(events, schema, 5)).toContain("ONLY the single valid JSON object");
+  });
+
+  test("asks a call that ended on a tool call", () => {
+    expect(closingPrompt(readEvents(stream(step("tool-calls"))), schema, 5)).toBeDefined();
+  });
+
+  test("leaves a call that answered alone", () => {
+    expect(closingPrompt(readEvents(stream(step("stop", '{"summary":"ok"}'))), schema, 5)).toBeUndefined();
+  });
+
+  test("leaves a call the provider refused alone", () => {
+    const refused = `${stream(step("tool-calls"))}\n${JSON.stringify({ type: "error", error: { type: "provider.go-limit", message: "limit" } })}`;
+    expect(closingPrompt(readEvents(refused), schema, 5)).toBeUndefined();
+  });
+
+  test("leaves a call that barely started alone", () => {
+    expect(closingPrompt(readEvents(stream(step("tool-calls"), 2)), schema, 40)).toBeUndefined();
   });
 });
