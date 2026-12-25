@@ -3,7 +3,7 @@
 What was tried to give the first reader the code it needs, what worked, what did not, and how it was measured.
 It backs [the enclosing-code switch](../features/patrol.md#code-around-the-change).
 
-Status, 2026-12-25: **experimental, off by default, in no release.**
+Status, 2026-12-25: **experimental and off by default. Kept to be tried again, alone and together with other changes** (the owner's decision).
 
 ## In short
 
@@ -105,6 +105,8 @@ The switch as built covers 11 places and the same 3 whole bugs, for 34% more tex
 
 ## Still open
 
+- Whether it helps or gets in the way next to other changes. Try each combination against the same engine without this switch, and run both
+  sides more than once.
 - Whether the enclosing code adds a small gain. The five questions have one run without it, so a few points either way cannot be told apart.
 - How to raise the precision of the five questions on Sonnet. Counted without comments on tests, docs and cleanup, the two runs reach 62.4%
   and 52.5%; version 2 counted the same way reaches 63.8%.
