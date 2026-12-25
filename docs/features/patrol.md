@@ -89,6 +89,13 @@ The difference in severe bugs is 5 found only by `finder` and 1 only by the four
 Sonnet 5.6 may have seen these pull requests in training, and the questions were written after reading what the
 engine missed on them.
 
+### Code around the change
+
+Behind `WACHIMAN_EXP_ENCLOSING_CODE` (off by default), the first reader also gets the rest of the function around each change of a
+production file, right before the diff (`src/enclosing-code.ts`). TypeScript, JavaScript and Go use the vendored tree-sitter grammars; other
+languages use the declaration line and its indentation or braces. What was tried and measured is in the
+[record](../research/2026-12-25-code-around-the-change-record.md).
+
 ## Modes & flags
 
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
@@ -146,6 +153,10 @@ engine missed on them.
   severe bugs with three, 42 to 44 with one); a verifier over all its candidates (it dropped 39 right ones).
   *Reopen when:* a run on pull requests newer than the model's training contradicts it, or the lost precision
   makes readers ignore the comment.
+- **The code sent around a change is its enclosing function, behind a switch.** Of the steps measured, it reaches the most unsent code of
+  missed severe bugs for the text it adds. *Rejected:* whole changed files (2 more places of 37, for 18 times the text); call search in more
+  languages (reached none of them); a 16 KB cap (coverage falls from 11 places to 7); turning it on by default (its first gain did
+  not repeat). *Reopen when:* repeated runs on both sides show a gain: make it the default. If they show none, delete the switch. Evidence: [record](../research/2026-12-25-code-around-the-change-record.md).
 - **The mode is read like `model` and `effort`, with a workflow input and `WACHIMAN_MODE`.** It changes cost
   as they do, so it is not only a settings-file key. *Rejected:* one boolean per lens, or a higher `effort`
   in place of a mode ([record](../research/2026-12-12-k9-units-record.md#alternatives-rejected-for-the-mode-setting)).
