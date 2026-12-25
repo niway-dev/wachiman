@@ -961,6 +961,7 @@ export function stripUnknownKeys(value: unknown, schema: unknown): unknown {
 /**
  * Drops the array items that do not match their item schema, at any depth. One finding or contract
  * with a missing key costs that item, not the whole answer and everything the call read to write it.
+ * `tally.dropped` counts a dropped item once, whatever it held, plus the drops inside items that stay.
  */
 export function dropInvalidItems(value: unknown, schema: unknown, tally: { dropped: number } = { dropped: 0 }): unknown {
   if (!isPlainObject(schema)) return value;
@@ -968,7 +969,6 @@ export function dropInvalidItems(value: unknown, schema: unknown, tally: { dropp
     if (schema.items === undefined) return value;
     const kept: unknown[] = [];
     for (const item of value) {
-      // A dropped item counts once, whatever it held; drops inside an item that stays count too.
       const inner = { dropped: 0 };
       const repaired = dropInvalidItems(item, schema.items, inner);
       if (matchesSchema(repaired, schema.items)) {
