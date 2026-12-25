@@ -154,8 +154,8 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
   with no usable answer, and the 27 labelled bugs in their files were never looked at. The trace
   showed why: OpenCode's last-step message asks for a prose report, and one extra key on one finding
   failed a 36 KB answer. The adapter now sends one closing message to the same session and repairs
-  small schema slips ([how a call runs](../providers/opencode.md#how-a-call-runs)). On the same files
-  every call then answered. A larger turn cap was rejected as the fix: cost grew with the cap and
+  small schema slips ([how a call runs](../providers/opencode.md#how-a-call-runs)). On the files that
+  had gone unreviewed, calls that reached the cap then answered through the closing message. A larger turn cap was rejected as the fix: cost grew with the cap and
   labelled bugs found did not.
 - **Adaptive effort is resolved in `wachiman local`, after the diff is read, through `setEffort`.** The
   adapters are built before the diff exists, so `auto` starts at a provisional `medium` and
