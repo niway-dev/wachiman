@@ -962,17 +962,32 @@ export function stripUnknownKeys(value: unknown, schema: unknown): unknown {
  * Drops the array items that do not match their item schema, at any depth. One finding or contract
  * with a missing key costs that item, not the whole answer and everything the call read to write it.
  */
-export function dropInvalidItems(value: unknown, schema: unknown): unknown {
+export function dropInvalidItems(value: unknown, schema: unknown, tally: { dropped: number } = { dropped: 0 }): unknown {
   if (!isPlainObject(schema)) return value;
   if (Array.isArray(value)) {
     if (schema.items === undefined) return value;
-    return value.map((item) => dropInvalidItems(item, schema.items)).filter((item) => matchesSchema(item, schema.items));
+    const kept: unknown[] = [];
+    for (const item of value) {
+      // A dropped item counts once, whatever it held; drops inside an item that stays count too.
+      const inner = { dropped: 0 };
+      const repaired = dropInvalidItems(item, schema.items, inner);
+      if (matchesSchema(repaired, schema.items)) {
+        kept.push(repaired);
+        tally.dropped += inner.dropped;
+      } else {
+        tally.dropped += 1;
+      }
+    }
+    return kept;
   }
   if (!isPlainObject(value)) return value;
   const properties = isPlainObject(schema.properties) ? schema.properties : undefined;
   if (!properties) return value;
   return Object.fromEntries(
-    Object.entries(value).map(([key, entry]) => [key, Object.hasOwn(properties, key) ? dropInvalidItems(entry, properties[key]) : entry]),
+    Object.entries(value).map(([key, entry]) => [
+      key,
+      Object.hasOwn(properties, key) ? dropInvalidItems(entry, properties[key], tally) : entry,
+    ]),
   );
 }
 
@@ -1027,21 +1042,15 @@ export function resolveStructuredOutput(
       if (matchesSchema(normalized, schema)) return { value: normalized };
       const trimmed = stripUnknownKeys(normalized, schema);
       if (matchesSchema(trimmed, schema)) return { value: trimmed };
-      const kept = dropInvalidItems(trimmed, schema);
-      if (matchesSchema(kept, schema)) return { value: kept, dropped: countItems(trimmed) - countItems(kept) };
+      const tally = { dropped: 0 };
+      const kept = dropInvalidItems(trimmed, schema, tally);
+      if (matchesSchema(kept, schema)) return { value: kept, dropped: tally.dropped };
       if (firstParsed === undefined) firstParsed = kept;
     }
   }
   if (sawCandidate) return { diagnostic: describeSchemaMismatch(firstParsed, schema) };
   const tail = (fallbackTail ?? "").replace(/\s+/g, " ").trim().slice(-120);
   return { diagnostic: tail ? `no JSON object found in final step (tail: "${tail}")` : "final step emitted no text" };
-}
-
-/** How many array items a value holds, at any depth: the difference before and after a repair is what was dropped. */
-function countItems(value: unknown): number {
-  if (Array.isArray(value)) return value.length + value.reduce<number>((sum, item) => sum + countItems(item), 0);
-  if (isPlainObject(value)) return Object.values(value).reduce<number>((sum, entry) => sum + countItems(entry), 0);
-  return 0;
 }
 
 /** First concise schema violation path for diagnostics when `matchesSchema` returns `false`. */

@@ -2656,11 +2656,43 @@ describe("the closing message, run through a stub binary", () => {
     expect(result.turns).toBe(7);
   });
 
-  test("a closing run that returns nothing leaves the first run's result and still counts what it spent", async () => {
+  test("a closing run that returns no step leaves the first run's result", async () => {
     const closing = emit(stepStartLine);
     const result = await run(twoRuns(reading(5), closing), 5);
     expect(result.terminalReason).toBe("turns");
     expect(result.turns).toBe(5);
+  });
+
+  test("a late empty response that the closing message answers is not restarted from zero", async () => {
+    const calls = join(mkdtempSync(join(tmpdir(), "stub-calls-")), "calls");
+    const empty = JSON.stringify({ type: "error", error: { message: "response remained empty after 3 attempts" } });
+    const binary = stubBinary(
+      `cat >/dev/null\necho x >> ${calls}\ncase "$*" in\n*--session*)\n${emit(...SUCCESS_STREAM('{"findings":[]}'))}\n;;\n*)\n${emit(...reading(5), empty)}\n;;\nesac`,
+    );
+    const result = await run(binary, 40);
+    expect(result.isError).toBe(false);
+    expect(readFileSync(calls, "utf8").trim().split("\n")).toHaveLength(2);
+  });
+
+  test("a dropped item counts once, whatever it held", () => {
+    const nested = {
+      type: "object",
+      required: ["findings"],
+      properties: {
+        findings: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["title"],
+            properties: { title: { type: "string" }, refs: { type: "array", items: { type: "string" } } },
+          },
+        },
+      },
+    };
+    const text = JSON.stringify({ findings: [{ refs: ["a", "b", "c"] }, { title: "t", refs: ["a", 1] }] });
+    const resolved = resolveStructuredOutput([text], text, nested);
+    expect(resolved.value).toEqual({ findings: [{ title: "t", refs: ["a"] }] });
+    expect(resolved.dropped).toBe(2);
   });
 
   test("a dropped item is warned about", async () => {
