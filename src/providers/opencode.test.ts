@@ -2613,3 +2613,61 @@ describe("closingPrompt", () => {
     expect(closingPrompt(readEvents(stream(step("tool-calls"), 2)), schema, 40)).toBeUndefined();
   });
 });
+
+describe("the closing message, run through a stub binary", () => {
+  const schema = {
+    type: "object",
+    required: ["findings"],
+    properties: { findings: { type: "array", items: { type: "object", required: ["title"], properties: { title: { type: "string" } } } } },
+  };
+  const sessionStep = (reason: string) => [
+    JSON.stringify({ type: "step_start", sessionID: "ses_stub", part: { type: "step" } }),
+    stepFinishLine(reason),
+  ];
+  const reading = (steps: number) => Array.from({ length: steps }, () => sessionStep("tool-calls")).flat();
+  /** The first run emits `first`; the run that carries `--session` emits `closing`. */
+  const twoRuns = (first: string[], closing: string) =>
+    stubBinary(`cat >/dev/null\ncase "$*" in\n*--session*)\n${closing}\n;;\n*)\n${emit(...first)}\n;;\nesac`);
+  const run = (binary: string, maxTurns: number, warn?: (line: string) => void) =>
+    new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary, ...(warn ? { warn } : {}) }).run({
+      ...request,
+      outputSchema: schema,
+      maxTurns,
+    });
+
+  test("a call that read to the cap answers in one more step, and both runs are counted", async () => {
+    const result = await run(twoRuns(reading(5), emit(...SUCCESS_STREAM('{"findings":[{"title":"t"}]}'))), 5);
+    expect(result.isError).toBe(false);
+    expect(result.structuredOutput).toEqual({ findings: [{ title: "t" }] });
+    expect(result.turns).toBe(6);
+    expect(result.usage?.input).toBe(6000);
+  });
+
+  test("a closing answer that is still prose is a turn-limit stop when the cap was reached", async () => {
+    const result = await run(twoRuns(reading(5), emit(...SUCCESS_STREAM("Still reading."))), 5);
+    expect(result.terminalReason).toBe("turns");
+    expect(result.errorText).toContain("the turn limit was reached without a valid answer");
+  });
+
+  test("under the cap, a closing answer that is still prose is an ordinary error, not a turn-limit stop", async () => {
+    const result = await run(twoRuns([...reading(5), ...SUCCESS_STREAM("Done, no JSON.")], emit(...SUCCESS_STREAM("Still prose."))), 40);
+    expect(result.terminalReason).toBe("error");
+    expect(result.providerError).toBe("other");
+    expect(result.turns).toBe(7);
+  });
+
+  test("a closing run that returns nothing leaves the first run's result and still counts what it spent", async () => {
+    const closing = emit(stepStartLine);
+    const result = await run(twoRuns(reading(5), closing), 5);
+    expect(result.terminalReason).toBe("turns");
+    expect(result.turns).toBe(5);
+  });
+
+  test("a dropped item is warned about", async () => {
+    const warnings: string[] = [];
+    const answer = '{"findings":[{"title":"t"},{"body":"no title"}]}';
+    const result = await run(stubBinary(`cat >/dev/null\n${emit(...SUCCESS_STREAM(answer))}`), 40, (line) => warnings.push(line));
+    expect(result.structuredOutput).toEqual({ findings: [{ title: "t" }] });
+    expect(warnings.join("\n")).toContain("1 item(s) of the answer did not match the schema and were dropped");
+  });
+});

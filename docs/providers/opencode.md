@@ -140,15 +140,18 @@ opencode run --standalone --archived --format json --agent wachiman-reviewer -m 
   schema), the adapter sends one closing message to the same session (`--session`) with a two-step
   cap: reply with the JSON object, from what was already read. Its tokens and steps are added to the
   call's. A call the provider refused (a quota, a sign-in) or one that took fewer than four steps
-  gets no closing message. A late empty response is no longer retried from zero: only a call that
-  failed within its first steps is.
+  gets no closing message. A call whose closing message was answered is not retried from zero; one
+  that got no closing answer keeps the transient retry. A closing answer that is still not valid
+  is a turn-limit stop only when the first run reached the cap, and an ordinary error otherwise.
+  What a closing run spent is counted even when it timed out, and the cost is then marked unknown.
 - An answer with small schema slips is repaired instead of discarded: keys an object schema does
-  not name are dropped, and an array item that does not match its item schema is dropped alone. A
-  missing top-level key still fails the call. When the turn cap is reached without a valid answer,
+  not name are dropped, and an array item that does not match its item schema is dropped alone, with
+  a warning that says how many. A missing top-level key still fails the call. When the turn cap is reached without a valid answer,
   the reason is in the warning.
 - `WACHIMAN_OPENCODE_TRACE_DIR` writes each call's raw event stream to that directory, to see what
   spent the turns (tool calls, tokens per step, the last step's text). It holds the prompt and file
-  contents the model read: keep it out of shared storage.
+  contents the model read, so the directory and files are created owner-only (`0700`, `0600`): keep it
+  out of shared storage.
 
 ## Why it is hardened differently
 

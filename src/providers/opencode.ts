@@ -1017,7 +1017,7 @@ export function resolveStructuredOutput(
   sources: readonly string[],
   fallbackTail: string | undefined,
   schema: object,
-): { value?: unknown; diagnostic?: string } {
+): { value?: unknown; diagnostic?: string; dropped?: number } {
   let firstParsed: unknown;
   let sawCandidate = false;
   for (const source of sources) {
@@ -1028,13 +1028,20 @@ export function resolveStructuredOutput(
       const trimmed = stripUnknownKeys(normalized, schema);
       if (matchesSchema(trimmed, schema)) return { value: trimmed };
       const kept = dropInvalidItems(trimmed, schema);
-      if (matchesSchema(kept, schema)) return { value: kept };
+      if (matchesSchema(kept, schema)) return { value: kept, dropped: countItems(trimmed) - countItems(kept) };
       if (firstParsed === undefined) firstParsed = kept;
     }
   }
   if (sawCandidate) return { diagnostic: describeSchemaMismatch(firstParsed, schema) };
   const tail = (fallbackTail ?? "").replace(/\s+/g, " ").trim().slice(-120);
   return { diagnostic: tail ? `no JSON object found in final step (tail: "${tail}")` : "final step emitted no text" };
+}
+
+/** How many array items a value holds, at any depth: the difference before and after a repair is what was dropped. */
+function countItems(value: unknown): number {
+  if (Array.isArray(value)) return value.length + value.reduce<number>((sum, item) => sum + countItems(item), 0);
+  if (isPlainObject(value)) return Object.values(value).reduce<number>((sum, entry) => sum + countItems(entry), 0);
+  return 0;
 }
 
 /** First concise schema violation path for diagnostics when `matchesSchema` returns `false`. */
@@ -1197,6 +1204,12 @@ function isSchemaFailureResult(result: ProviderResult): boolean {
   return typeof raw === "object" && raw !== null && (raw as { schemaFailure?: unknown }).schemaFailure === true;
 }
 
+/** The call already got its closing message: its session answered, so a restart from zero would repeat the reading. */
+function wasClosed(result: ProviderResult): boolean {
+  const raw = result.raw;
+  return typeof raw === "object" && raw !== null && (raw as { closed?: unknown }).closed === true;
+}
+
 /**
  * Single walk across `[cwd, ...addDirs]`: filter out extra directories (e.g. `node_modules` from
  * WACHIMAN_READ_DEPS) whose internal symlinks escape or that contain unreadable directories, while
@@ -1271,9 +1284,9 @@ function traceCall(stdout: string | undefined): void {
   const dir = process.env.WACHIMAN_OPENCODE_TRACE_DIR;
   if (!dir || !stdout) return;
   try {
-    mkdirSync(dir, { recursive: true });
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
     const name = `${String(++traceSeq).padStart(3, "0")}-${process.pid}.ndjson`;
-    writeFileSync(join(dir, name), stdout);
+    writeFileSync(join(dir, name), stdout, { mode: 0o600 });
   } catch {
     // A trace is a diagnostic: it never fails a review.
   }
@@ -1533,7 +1546,7 @@ export class OpencodeProvider implements ProviderAdapter {
         result.terminalReason === "error" &&
         result.errorText !== undefined &&
         !isSchemaFailureResult(result) &&
-        result.turns < CLOSING_MIN_STEPS &&
+        !wasClosed(result) &&
         TRANSIENT_ERROR_PATTERN.test(result.errorText);
       if (!transient || attempt >= maxRetries || elapsed + TRANSIENT_RETRY_DELAY_MS >= totalTimeoutMs * 0.75) {
         if (attempt === 0) return result;
@@ -1655,6 +1668,8 @@ export class OpencodeProvider implements ProviderAdapter {
       // for a prose status report, and a late empty response ends the same way. The session still
       // holds everything the call read, so one more message asks it for the JSON instead of
       // throwing the whole call away.
+      const reachedCap = request.maxTurns !== undefined && events.stepFinishes >= request.maxTurns;
+      let closeTimedOut = false;
       const closing = request.outputSchema && !timedOut ? closingPrompt(events, request.outputSchema, request.maxTurns) : undefined;
       if (closing && events.sessionId && remaining() > CLOSING_MIN_MS) {
         const closeEnv = {
@@ -1673,22 +1688,28 @@ export class OpencodeProvider implements ProviderAdapter {
           throw new InterruptedError(`opencode was stopped by ${closeRun.signal}`);
         }
         const closed = readEvents(closeRun.stdout ?? "");
-        if (closeRun.error?.code !== "ETIMEDOUT" && closed.stepFinishes > 0) {
-          const first = events;
+        closeTimedOut = closeRun.error?.code === "ETIMEDOUT";
+        const first = events;
+        // What the closing run spent counts even when its answer does not.
+        const usage = {
+          input: first.usage.input + closed.usage.input,
+          output: first.usage.output + closed.usage.output,
+          cacheRead: first.usage.cacheRead + closed.usage.cacheRead,
+          cacheWrite: first.usage.cacheWrite + closed.usage.cacheWrite,
+        };
+        const hasUsage = first.hasUsage || closed.hasUsage;
+        if (!closeTimedOut && closed.stepFinishes > 0) {
           events = {
             ...closed,
-            usage: {
-              input: first.usage.input + closed.usage.input,
-              output: first.usage.output + closed.usage.output,
-              cacheRead: first.usage.cacheRead + closed.usage.cacheRead,
-              cacheWrite: first.usage.cacheWrite + closed.usage.cacheWrite,
-            },
-            hasUsage: first.hasUsage || closed.hasUsage,
+            usage,
+            hasUsage,
             stepFinishes: first.stepFinishes + closed.stepFinishes,
             toolUses: first.toolUses + closed.toolUses,
           };
           run = closeRun;
           closedCall = true;
+        } else {
+          events = { ...first, usage, hasUsage };
         }
       }
       const durationMs = Date.now() - started;
@@ -1704,6 +1725,11 @@ export class OpencodeProvider implements ProviderAdapter {
             )
           : undefined;
       const structuredOutput = resolved?.value;
+      if (resolved?.dropped) {
+        (this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`)))(
+          `opencode: ${resolved.dropped} item(s) of the answer did not match the schema and were dropped; the rest was kept.`,
+        );
+      }
       const schemaDiagnostic = resolved?.diagnostic;
       const schemaFailure = Boolean(succeeded && request.outputSchema && structuredOutput === undefined);
       const hitMaxTurns =
@@ -1711,7 +1737,7 @@ export class OpencodeProvider implements ProviderAdapter {
         run.status === 0 &&
         events.errors.length === 0 &&
         request.maxTurns !== undefined &&
-        (events.stepFinishes >= request.maxTurns || closedCall) &&
+        reachedCap &&
         (request.outputSchema ? structuredOutput === undefined : events.lastStepFinishReason === "tool-calls");
       const isError = !succeeded || hitMaxTurns || (request.outputSchema !== undefined && structuredOutput === undefined);
       const terminalReason = timedOut ? "timeout" : hitMaxTurns ? "turns" : isError ? "error" : "success";
@@ -1755,7 +1781,7 @@ export class OpencodeProvider implements ProviderAdapter {
         text: events.text,
         costUsd: costOf(events.hasUsage ? events.usage : undefined, this.price ?? { input: 0, cachedInput: 0, output: 0 }),
         // A killed call, or a stream that never reached a step_finish with tokens, has no complete usage report.
-        costKnown: !timedOut && events.hasUsage,
+        costKnown: !timedOut && !closeTimedOut && events.hasUsage,
         model: baseModel(this.opts.model, this.auth),
         usage: events.usage,
         turns: events.stepFinishes > 0 ? events.stepFinishes : events.toolUses,
@@ -1764,7 +1790,7 @@ export class OpencodeProvider implements ProviderAdapter {
         isError,
         ...(errorText ? { errorText } : {}),
         ...(providerError ? { providerError } : {}),
-        raw: { status: run.status, timedOut, events, stderr: run.stderr?.slice(-2000), schemaFailure },
+        raw: { status: run.status, timedOut, events, stderr: run.stderr?.slice(-2000), schemaFailure, closed: closedCall },
       };
     } finally {
       rmSync(scratch, { recursive: true, force: true });
