@@ -32,6 +32,7 @@ import { fileAffinity } from "./context-graph/affinity";
 import type { ContextGraph } from "./context-graph/build";
 import { runContextGraph } from "./context-graph/run";
 import { dumpPrompt, dumpSplitPrompt } from "./prompt-dump";
+import { buildEnclosingCode } from "./enclosing-code";
 import { rankerRunLine } from "./ranker/line";
 import { RANKER_MODEL } from "./ranker/prompt";
 import { readerForChange } from "./ranker/read";
@@ -4396,6 +4397,8 @@ export interface ReviewOptions {
   oneReader?: boolean;
   /** `WACHIMAN_EXP_ONE_READER=finder`: the one reader's task is `finderTask`. Only read when `oneReader` is on. */
   finder?: boolean;
+  /** `WACHIMAN_EXP_ENCLOSING_CODE`: each review call's prompt carries the rest of the function around its changes. Absent: off. */
+  enclosingCode?: boolean;
   /**
    * `WACHIMAN_EXP_OBLIGATIONS` (experimental, operator environment): the batches and the squad gate also select the four obligation
    * questions, `secret-redaction` is asked as split obligations with boundary witnesses, the Patrol v2 ledger lists the active
@@ -4454,6 +4457,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     ...(config.expContractTrace ? { contractTrace: true } : {}),
     ...(config.expOneReader ? { oneReader: true } : {}),
     ...(config.expFinder ? { finder: true } : {}),
+    ...(config.expEnclosingCode ? { enclosingCode: true } : {}),
     ...(config.expObligations ? { obligations: true } : {}),
     ...(config.dumpPrompts ? { dumpPrompts: config.dumpPrompts } : {}),
     ...(local && config.provider === "claude-code" && config.expStaticSystemPrompt ? { staticSystemPrompt: true } : {}),
@@ -4669,6 +4673,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ...(options.contractTrace ? { contractTrace: true as const } : {}),
     ...(options.oneReader ? { oneReader: true as const } : {}),
     ...(options.oneReader && options.finder ? { finder: true as const } : {}),
+    ...(options.enclosingCode ? { enclosingCode: true as const } : {}),
     ...(options.obligations ? { obligations: true as const } : {}),
     ...(options.exec ? { exec: true as const } : {}),
     ...(input.ownPrompt ? { ownPrompt: input.ownPrompt } : {}),
@@ -7228,6 +7233,8 @@ export interface ReviewContext {
   oneReader?: true;
   /** `WACHIMAN_EXP_ONE_READER=finder`: the one reader's task is `finderTask`. */
   finder?: true;
+  /** `WACHIMAN_EXP_ENCLOSING_CODE`: the review call gets the rest of the function around its changes. Absent: it does not. */
+  enclosingCode?: true;
   /** `WACHIMAN_EXP_OBLIGATIONS`: the obligation questions, split obligations, and the extra ledger rules. Absent: none of them. */
   obligations?: true;
   /** `local --exec`: the `repro` unit's call gets the bounded shell; no other call does. */
@@ -7628,6 +7635,8 @@ export function buildBatchPrompt(
   graph = "",
   /** The `<manifest-hints>` block (`WACHIMAN_EXP_CONTRACT_HINTS`), or empty: nothing is added. */
   manifestHints = "",
+  /** The "Code around the changes" section (`WACHIMAN_EXP_ENCLOSING_CODE`), right before the diff, or empty: nothing is added. */
+  enclosing = "",
 ) {
   if (ctx.expPrompt === "v2") {
     // Why: docs/features/patrol.md. Also works with an own prompt that runs instead: the ledger is engine tooling, not patrol's task.
@@ -7646,6 +7655,7 @@ export function buildBatchPrompt(
       `${withAdrDirs(RULES_V2, ctx.adrDirs)}${instructions}`,
       ...(graph ? [CONTEXT_GRAPH_PARAGRAPH_V2, graph.trimEnd()] : []),
       body,
+      ...(enclosing ? [enclosing] : []),
       `${UNTRUSTED_DIFF_NOTICE_V2}\n\n<diff>\n${defuseDiffTags(annotateDiff(files))}\n</diff>`,
     ].join("\n\n");
   }
@@ -7715,7 +7725,7 @@ finding that already has an open thread.
   }
 ${promptSections}`;
   const rules = `${withAdrDirs(RULES, ctx.adrDirs)}${instructions}`;
-  const diff = `<diff>
+  const diff = `${enclosing ? `${enclosing}\n\n` : ""}<diff>
 ${annotateDiff(files)}
 </diff>`;
   if (graph) return [framing, everyFile, rules, CONTEXT_GRAPH_PARAGRAPH, graph.trimEnd(), `${meta}\n${partBody}`, diff].join("\n\n");
@@ -7957,6 +7967,22 @@ function callGaps(files: ReviewFile[], result: { output: ReviewOutput | undefine
 /** The settings a provider call reads. `EngineConfig` and the core's options both carry them. */
 export type CallLimits = Pick<EngineConfig, "maxTurns" | "callTimeoutS" | "model" | "trigger"> & { distributed?: DistributedContext };
 
+/** What `WACHIMAN_EXP_ENCLOSING_CODE` adds to one batch's review prompt. It is a help: a failure leaves the prompt as it was. */
+async function enclosingCodeOf(deps: CoreDeps, ctx: ReviewContext, files: ReviewFile[], label: string): Promise<string> {
+  try {
+    const score = (f: ReviewFile) => riskScore(f.filename, ctx.pathRules, f.previous_filename ?? undefined);
+    const code = files.filter((f) => fileKind(f.filename) === "code").sort((a, b) => score(b) - score(a));
+    const built = await buildEnclosingCode(ctx.headDir, code);
+    deps.log(
+      `enclosing code: ${label}: ${built.files} file(s), ${built.lines} line(s), ${Buffer.byteLength(built.section)} bytes, ${built.cut.length} cut`,
+    );
+    return built.section;
+  } catch (error) {
+    deps.warn(`enclosing code skipped: ${error instanceof Error ? error.message : String(error)}`);
+    return "";
+  }
+}
+
 /** One provider call over one batch, with the batch's diff inside the prompt. */
 async function reviewBatch(
   core: CoreDeps,
@@ -8033,6 +8059,8 @@ async function reviewBatch(
       ctx.ownPrompt?.runs === "beside" && ownPromptRunsOn(ctx.ownPrompt, files) && !part.retry && !part.skipK9 && carriedOwn === undefined;
     const fileList = files.map((f) => `${fileListEntry(f)}${carriedFiles.has(f.filename) ? NOT_REACHED_MARK : ""}`).join("\n");
     const splitMode = ctx.staticSystemPrompt === true;
+    // For the review call only: the K9 and own-prompt calls keep what they had.
+    const enclosing = ctx.enclosingCode ? await enclosingCodeOf(deps, ctx, files, label) : "";
     const webSection = ctx.allowWebFetch ? `\n\n${WEB_FETCH_PARAGRAPH}` : "";
     const sharedPrefix = splitMode ? buildBatchSharedPrefix(ctx, files, ctx.contextGraph?.block ?? "") : "";
     const patrolPrompt: string | SplitPromptRequest = splitMode
@@ -8041,6 +8069,7 @@ async function reviewBatch(
           sharedPrefix,
           taskSuffix:
             buildBatchTaskSuffix(ctx, files, threads.length > 0, part, dir, evidence, questions, manifestHints) +
+            (enclosing ? `\n\n${enclosing}` : "") +
             siblings.section +
             readNote +
             webSection,
@@ -8056,6 +8085,7 @@ async function reviewBatch(
           questions,
           ctx.contextGraph?.block,
           manifestHints,
+          enclosing,
         ) +
         siblings.section +
         readNote +

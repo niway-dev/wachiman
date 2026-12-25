@@ -318,6 +318,12 @@ export interface EngineConfig {
    */
   expFinder: boolean;
   /**
+   * `WACHIMAN_EXP_ENCLOSING_CODE` (`1`, `true`, `0`, `false`; unset means off): experimental. Each review call's prompt also carries, for
+   * every changed production file, the rest of the function around its changes (docs/features/patrol.md). Off, every prompt is what it was.
+   * Operator environment only; never read from `.wachiman.yml`. Any other value leaves it off.
+   */
+  expEnclosingCode: boolean;
+  /**
    * `WACHIMAN_EXP_OBLIGATIONS` (`1`, `true`, `0`, `false`; unset means off): experimental. Four more data-path questions
    * (`effective-configuration`, `outcome-accounting`, `snapshot-freshness`, `error-channel-preservation`) that never escalate
    * the squad gate on their own, the `secret-redaction` question split into obligations with synthetic boundary witnesses,
@@ -745,6 +751,7 @@ export function loadConfig(
   const expQuestionsRaw = env.WACHIMAN_EXP_QUESTIONS?.trim();
   const expContractTraceRaw = env.WACHIMAN_EXP_CONTRACT_TRACE?.trim();
   const expOneReaderRaw = env.WACHIMAN_EXP_ONE_READER?.trim();
+  const expEnclosingCodeRaw = env.WACHIMAN_EXP_ENCLOSING_CODE?.trim();
   const expObligationsRaw = env.WACHIMAN_EXP_OBLIGATIONS?.trim();
   const adaptiveSquadRaw = get("ADAPTIVE_SQUAD");
   if (adaptiveSquadRaw !== undefined && !["0", "1", "true", "false"].includes(adaptiveSquadRaw)) {
@@ -883,6 +890,7 @@ export function loadConfig(
     expContractTrace: expContractTraceRaw === "1" || expContractTraceRaw === "true",
     expOneReader,
     expFinder,
+    expEnclosingCode: expEnclosingCodeRaw === "1" || expEnclosingCodeRaw === "true",
     expObligations: expObligationsRaw === "1" || expObligationsRaw === "true",
     ...(expPromptRaw ? { expPrompt: expPromptRaw as ExpPromptVersion } : {}),
     ledgerUrl,

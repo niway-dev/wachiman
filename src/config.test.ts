@@ -73,6 +73,7 @@ describe("loadConfig", () => {
       expContractTrace: false,
       expOneReader: false,
       expFinder: false,
+      expEnclosingCode: false,
       expSquadWithLenses: false,
       expObligations: false,
       adaptiveSquad: true,
