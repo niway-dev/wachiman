@@ -1254,7 +1254,11 @@ export function closingPrompt(events: ReturnType<typeof readEvents>, schema: obj
   if (events.errors.some((e) => !/empty-response|response remained empty after/i.test(e))) return undefined;
   const answered = events.errors.length === 0 && events.stepCompleted && events.lastStepFinishReason !== "tool-calls";
   const resolved = answered
-    ? resolveStructuredOutput([events.finalStepText, events.lastTextEvent].filter((s): s is string => Boolean(s)), events.finalStepText, schema)
+    ? resolveStructuredOutput(
+        [events.finalStepText, events.lastTextEvent].filter((s): s is string => Boolean(s)),
+        events.finalStepText,
+        schema,
+      )
     : undefined;
   if (resolved?.value !== undefined) return undefined;
   const why = resolved?.diagnostic ? ` Your last reply was not accepted: ${resolved.diagnostic}.` : "";
@@ -1733,7 +1737,8 @@ export class OpencodeProvider implements ProviderAdapter {
         errorSource && schemaFailure
           ? `opencode did not return valid JSON matching the requested schema${schemaDiagnostic ? ` (${schemaDiagnostic})` : ""}`
           : undefined;
-      const turnsErrorText = hitMaxTurns && schemaDiagnostic ? `the turn limit was reached without a valid answer (${schemaDiagnostic})` : undefined;
+      const turnsErrorText =
+        hitMaxTurns && schemaDiagnostic ? `the turn limit was reached without a valid answer (${schemaDiagnostic})` : undefined;
       const errorText =
         [cliErrorText, schemaErrorText, turnsErrorText]
           .filter((s): s is string => Boolean(s))

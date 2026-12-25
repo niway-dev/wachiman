@@ -959,12 +959,7 @@ describe("OpencodeProvider with a stub binary", () => {
       },
     };
     const provider = (binary: string) => new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary });
-    for (const invalid of [
-      "{}",
-      "[]",
-      '{"files_reviewed":"src/a.ts","findings":[]}',
-      '{"files_reviewed":[],"findings":[]}',
-    ]) {
+    for (const invalid of ["{}", "[]", '{"files_reviewed":"src/a.ts","findings":[]}', '{"files_reviewed":[],"findings":[]}']) {
       const binary = stubBinary(`cat >/dev/null\n${emit(...SUCCESS_STREAM(invalid))}`);
       const result = await provider(binary).run({ ...request, outputSchema: schema });
       expect(result.isError).toBe(true);

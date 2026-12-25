@@ -8278,7 +8278,9 @@ async function reviewBatch(
     const output = checked && extra.length > 0 ? { ...checked, findings: [...checked.findings, ...extra] } : checked;
     const stopped = result.terminalReason === "turns" || result.terminalReason === "timeout" ? result.terminalReason : undefined;
     if (stopped === "turns")
-      deps.warn(`Batch ${part.index} of ${part.total} hit the ${limits.maxTurns}-turn limit after ${result.turns} turns${result.errorText ? `: ${result.errorText.slice(0, 300)}` : ""}.`);
+      deps.warn(
+        `Batch ${part.index} of ${part.total} hit the ${limits.maxTurns}-turn limit after ${result.turns} turns${result.errorText ? `: ${result.errorText.slice(0, 300)}` : ""}.`,
+      );
     if (stopped === "timeout")
       deps.warn(`Batch ${part.index} of ${part.total} was killed after the ${limits.callTimeoutS} s call time limit.`);
     return {
