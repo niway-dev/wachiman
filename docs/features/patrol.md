@@ -46,12 +46,64 @@ lead and specialists on a risky change. The user reference is in
 7. K9 hook: only when `WACHIMAN_LENSES` names units, each code batch also runs one call per unit, on the
    review's model, merged into the same findings, verifier and comment (`k9UnitsForBatch`).
 
+### One reader
+
+Behind `WACHIMAN_EXP_ONE_READER` (off by default, first figures below), one call reads the whole change instead of
+one call per 1,000 lines, and the ledger is not asked for.
+
+1. The task is `oneReaderTask` (`src/prompt-v2.ts`): four passes in one conversation, over all the files each
+   time. They look for wrong changed lines, removed behaviour, broken callers and callees, and broken
+   repository rules. The seven gap kinds stay in the prompt.
+   Passes 2 and 3 name the shapes to look for (a lost check, fallback or old saved data; a twin, a list that
+   names the old file, a wrapper left at its defaults), because "who else uses this?" and "what did the removed
+   code do?" lose many bugs when asked in general terms.
+2. A candidate is reported when its failure can be named, with its real confidence; it is dropped only when the
+   reader read the line that disproves it. The default prompt lets it "leave it out".
+3. `ONE_READER_DEFAULTS` (`src/config.ts`) raises the batch size, the cap of a call, its turns and its timeout, so
+   that a long call is not cut. A change above 5,000 lines or 400,000 characters of diff is still split.
+4. With no ledger, the findings at `fix` or above that are a question or have low confidence go to the
+   [squad](adaptive-squad.md)'s gate and lead in place of its unproven claims (`unprovenFindingsOf`,
+   `src/squad/gate.ts`).
+
+With `finder` as the value, everything above stays except the task, which is `finderTask`: five questions, each
+asked over the whole change.
+
+1. Which input, state, order of events or platform makes this changed line wrong?
+2. What did the removed line do, and which new line still does it?
+3. Who else uses this, or does the same job, and are they still right?
+4. What does the called library, API or command really require, return and throw?
+5. Which path leaves the written state wrong for ever, or half done?
+
+A doubt is cleared only by the line that prevents the failure. If the reader does not find that line, it reports
+the doubt with low or medium confidence. The four passes ask for the same proof, but they name the shapes to look
+for; the five questions do not, so they also cover defects nobody listed.
+
+Measured on the same 40 Validation Bench pull requests, inside this engine, Sonnet 5.6 at high, one pass each:
+
+| Task | Severe bugs found | All bugs | Comments | Comments that match a bug | $ per review |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Four passes (`1`) | 37 of 50 | 126 of 269 | 248 | 59% | 1.46 |
+| Five questions (`finder`) | 41 of 50 | 139 of 269 | 323 | 47% | 1.66 |
+
+The difference in severe bugs is 5 found only by `finder` and 1 only by the four passes, so it can still be chance.
+Sonnet 5.6 may have seen these pull requests in training, and the questions were written after reading what the
+engine missed on them.
+
+### Code around the change
+
+Behind `WACHIMAN_EXP_ENCLOSING_CODE` (off by default), the first reader also gets the rest of the function around each change of a
+production file, right before the diff (`src/enclosing-code.ts`). TypeScript, JavaScript and Go use the vendored tree-sitter grammars; other
+languages use the declaration line and its indentation or braces. What was tried and measured is in the
+[record](../research/2026-12-25-code-around-the-change-record.md).
+
 ## Modes & flags
 
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
 | --- | --- | --- | --- | --- |
 | `mode` | `patrol` | One-review command (`/wachiman review`, `/wachiman detective`, `/wachiman patrol-v2`), then the `mode` input or `WACHIMAN_MODE`, then `.wachiman.yml` at the base commit, then `patrol` | Only `patrol` exists; the retired words read as `patrol` with a notice | When no caller sends a retired word |
 | `WACHIMAN_EXP_PROMPT` | unset (`v2`) | Operator environment only. `v1` or `v2`; anything else is a usage error | `v1` is the rollback to the 1.x prompt, without the ledger; the squad still runs, without ledger claims | When Patrol v2 is measured as the stable default |
+| `WACHIMAN_EXP_ONE_READER` | off | Operator environment only; `1` or `true` turns it on, and `finder` turns it on with the five questions. No effect with `WACHIMAN_EXP_PROMPT=v1` | [One reader](#one-reader) replaces the batches' task and the ledger | When its trial on the Validation Bench adopts it as the default or rejects it |
+| `WACHIMAN_EXP_ENCLOSING_CODE` | off | Operator environment only; `1` or `true` turns it on. Works with every task of the review call | The prompt carries the rest of the function around each production change, right before the diff | When its trial shows more bugs found, or no gain |
 | `WACHIMAN_LENSES` | unset (no units) | Internal and undocumented; no stability promise. `between`, `outside`, `twice`; `all` (or `1`, `true`) is those three; `settle` only by name or `all+settle`; `0`, `false`, `none` select none; `--exec` adds `repro` | K9 calls per code batch; the adaptive squad is skipped unless `WACHIMAN_EXP_SQUAD_WITH_LENSES=1` | When the K9 research ends ([record](../research/2026-12-12-k9-units-record.md)) |
 | `WACHIMAN_K9_COVERAGE` | off | Internal, with `WACHIMAN_LENSES` | Every K9 call must return `checked_sites`, up to 15 rows | With the K9 hook |
 
@@ -87,6 +139,24 @@ lead and specialists on a risky change. The user reference is in
   reviewer would run code in every consumer's CI; that needs its own decision). *Reopen when:* the read-only
   benchmark gains fewer than 5 of 33 extra catches over the 1.x prompt, false alarms become unacceptable, or
   the gains prove to need execution. Evidence: [record](../research/2026-12-12-patrol-record.md#evidence).
+- **The one reader stays behind a switch until it is measured.** On the Validation Bench, reviews split in
+  batches found 23% of the severe bugs at $5.00 each, and reviews in one batch 51% at $1.03; most missed bugs
+  were never raised, or were called safe. Larger changes are also harder, so the split is a suspect, not a proven
+  cause. It goes against the ledger decision above, which stands as the default meanwhile. *Rejected:* replacing
+  the squad too (12 of the 97 severe bugs found came only from it); parallel readers (each pays again to read the
+  change). *Reopen when:* the trial's result is in: adopt it and retire the ledger decision, or delete the switch.
+- **The finder asks five open questions, with no code clues and no list of shapes.** It found 4 more severe bugs
+  than the four passes, for 12 points less precision. *Rejected*, each in a trial of the
+  questions outside the engine: giving it the removed calls and the outside users
+  found by a script (no gain: 43 severe bugs without them, 41 and 42 with them); asking it to insist for two more
+  rounds (1 more severe bug, 167 more comments); two or three finders in parallel (on 40 other pull requests, 45 of 54
+  severe bugs with three, 42 to 44 with one); a verifier over all its candidates (it dropped 39 right ones).
+  *Reopen when:* a run on pull requests newer than the model's training contradicts it, or the lost precision
+  makes readers ignore the comment.
+- **The code sent around a change is its enclosing function, behind a switch.** Of the steps measured, it reaches the most unsent code of
+  missed severe bugs for the text it adds. *Rejected:* whole changed files (2 more places of 37, for 18 times the text); call search in more
+  languages (reached none of them); a 16 KB cap (coverage falls from 11 places to 7); turning it on by default (its first gain did
+  not repeat). *Reopen when:* repeated runs on both sides show a gain: make it the default. If they show none, delete the switch. Evidence: [record](../research/2026-12-25-code-around-the-change-record.md).
 - **The mode is read like `model` and `effort`, with a workflow input and `WACHIMAN_MODE`.** It changes cost
   as they do, so it is not only a settings-file key. *Rejected:* one boolean per lens, or a higher `effort`
   in place of a mode ([record](../research/2026-12-12-k9-units-record.md#alternatives-rejected-for-the-mode-setting)).
@@ -105,6 +175,13 @@ lead and specialists on a risky change. The user reference is in
 - The estimate counts K9 calls (a K9 batch makes 1 + units calls) only for batches that run them, and never
   counts the squad, the ledger's growth or the verifier (`src/estimate.ts`); estimates were left unchanged
   on purpose with no measurement to base new ones on.
+- With the one reader, the estimate is too low for a large change: it still uses the mean cost of an ordinary
+  batch, and there is no measurement of a larger one.
+- With `finder`, 14 of 43 batches were read twice, 17% of the cost. The prompt asked for `files_reviewed` only for files
+  with nothing to flag, so files with a finding looked unread. The one reader now gets `ONE_READER_COVERAGE`
+  (`src/prompt-v2.ts`), which asks for both; the saving is not measured yet, and the batches without the one reader keep the old sentence.
+- With `finder`, the squad cost 16% and was the only source of 1 of the 41 severe bugs. `WACHIMAN_ADAPTIVE_SQUAD=0` turns it off;
+  the finder without it is not measured yet.
 - A batch retry runs no K9, nor does a batch launched with room for its review call only (`skipK9`);
   units already settled are not re-run, and K9 never marks a file reviewed. When a batch's review call fails, the K9 findings already paid for are posted and the batch's
   files are carried to the next review.

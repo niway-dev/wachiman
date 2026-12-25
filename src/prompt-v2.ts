@@ -113,3 +113,83 @@ export const FLOW_QUESTIONS_V2 = flowQuestionsV2();
 /** The thread paragraph, when threads wait for an answer on this part's files. */
 export const threadsParagraphV2 = (dir: string) =>
   `${dir}/threads.json lists the review threads on this part's files that wait for an answer (the owner wrote last). wachi_replies is how many replies Wachiman already wrote in a thread; at 1 this is the last reply allowed there, so end it with what Wachiman waits for from the owner. For each listed thread, decide whether the current code addresses it and add a thread_replies entry with a short reply. Answer no thread outside that file, and do not repeat a finding that already has an open thread.`;
+
+/**
+ * Coverage for the one reader: files with findings count too. "Found nothing worth flagging in goes in files_reviewed" was read to the
+ * letter, so every file with a finding looked unread, was read and paid for again, and could leave the review partial.
+ */
+export const ONE_READER_COVERAGE =
+  "Every file you examined, through its hunks and the code around them, goes in files_reviewed, also when you report a finding in it. A file you leave out is read again from the start.";
+
+/** What the finder must do before it lets a doubt go, and what makes a candidate (`finderTask`). */
+export const FINDER_CONTRACT = `How to work:
+- Read the code, not only the diff. For each changed function read the whole function, then search for who calls it and read what it calls. An answer about another file without opening that file is not an answer.
+- Report every candidate whose failure you can name: the input, state, order of events, platform or caller that sets it off, and the wrong result that follows. State both in its body. If you cannot name both, there is no candidate.
+- Do not clear a doubt with "it is probably handled elsewhere", "the framework does it" or "a test covers it". Clear it only after reading the line that prevents the failure. If you did not find that line, report the doubt with confidence "low" or "medium" and say in its body what you could not confirm.
+- A defect on an unchanged line counts when this change reaches it, relies on it, or makes it visible. Anchor it on the changed line that causes it.
+- Two failures with different fixes are two findings, even in the same hunk. One cause seen in several places is one finding.
+- No style, naming, missing-test or wording remarks, unless they show a defect. There is no limit on the number of findings.`;
+
+/**
+ * The review task of the finder (`WACHIMAN_EXP_ONE_READER=finder`, docs/features/patrol.md): the one reader with five questions, each asked
+ * over the whole change, in place of the four passes and the gap kinds. A later step filters, so its only job is to miss nothing.
+ */
+export function finderTask(graph: boolean): string {
+  const map = graph
+    ? " Use the <context-graph> as a shortcut to callers and callees, never as the full list: search for what it does not cover."
+    : "";
+  return `Find every defect this change introduces, exposes or leaves half done. A later step checks each finding and drops the wrong ones, so your job is to miss nothing: a wrong finding costs one check, a defect you keep to yourself reaches production.
+
+Go over all the files of this part several times, once per question, and return to the first file each time:
+1. For each changed line: which input, state, order of events or platform makes it wrong?
+2. For each removed or replaced line: what did it do, and which line of the new code still does it?
+3. For each changed function, type, field, event, setting or path: who else uses it or does the same job, and are they still right?
+4. For each call out of the change (a library, an API, a command, the operating system): what does it really require, return and throw?
+5. For each state the change writes: which path leaves it wrong for ever, and what happens when a step in the middle fails or two run at once?
+
+${FINDER_CONTRACT}
+
+Check the change against the repository instructions above too, and report a broken rule only when you can quote it.${map} Report findings only on this part's files.`;
+}
+
+/** What the one reader does with a candidate: it reports its doubts with their confidence, where `PROOF_DISCIPLINE_V2` lets it stay silent. */
+export const ONE_READER_CANDIDATES = `Report every candidate whose failure you can name: the input, state or order of events that sets it off, and the wrong result it gives. You do not have to prove it first. Set its confidence by what you read ("high", "medium" or "low"), and say in its body which premise you could not confirm. Drop a candidate only when you read the line that disproves it; "it is probably handled elsewhere" is not a reason until you have read where. A doubt you keep to yourself is a defect nobody else will look for. If you cannot name a failure, there is no candidate.`;
+
+/**
+ * The review task of the one reader (`WACHIMAN_EXP_ONE_READER`, docs/features/patrol.md): the same agent goes over the whole change
+ * several times in one conversation, each time looking for one thing, instead of once over a part. It replaces `reviewTaskV2`.
+ */
+export function oneReaderTask(graph: boolean, contractTrace = false): string {
+  const map = graph
+    ? " Use the <context-graph> as a shortcut to callers and callees, never as the full list: where it does not cover a symbol, search for it."
+    : "";
+  return `Review the files of this part yourself, in four passes over all of them, one pass after the other. Each pass looks for one thing, so go back to the first file when you start the next one, and do not end the review because an earlier pass already found something.
+
+1. Changed lines. Go hunk by hunk, and read the whole function or block around each one, unchanged lines included. For every changed line, ask which input, state, order of events or platform makes it wrong: an inverted or missing condition, an off-by-one, an absent value, a missing await, an error swallowed or reported as success, a value that is stale by the time it is used, a wrong variable copied from the line above. A defect on an unchanged line counts when this change reaches it or relies on it.
+2. Removed behaviour: what did the old code do that is now lost? Go through every line the change deletes or replaces, and every path it stops using. Say what each did, then find the line of the new code that still does it:
+   - Checks: a permission, policy, validation or limit the old path went through.
+   - Actions and information: a button, field, link, message or log that hung from something now removed, merged or hidden.
+   - Reach: the cases a broad mechanism covered (a full reload, a restart, a loop over everything) and its narrower replacement does not.
+   - Fallbacks: a default, timeout, retry or saved value used when the first source was empty or slow.
+   - Old data: what is already saved, queued, scheduled or linked in the old form. Can the new code still read it?
+   When you cannot find that line, it is a candidate.
+3. Other files: who else uses or mirrors this code? For every function, type, field, event, setting, file or path that changed, search the repository and read what you find, outside the change too. An answer without a search is not an answer:
+   - Callers and readers: does each one still get what it expects?
+   - Twins: other code that does the same job (another screen, backend, mode or provider, a retry or repair path). Which check, state or step does one have and the other not? Does what was fixed here also need fixing there?
+   - New values: a new kind, status, type or shape. Read every switch, allow-list, comparison and default that will receive it.
+   - New files and names: a new output, directory, package or route. Search for the name of the one it joins or replaces in build, cache, packaging, clean-up, deployment and test files: each place that lists the old one may need the new one.
+   - Stand-ins: a wrapper, subclass or proxy returned where the original was. Which methods or capability flags does it leave at a default that the original had set?
+   - Pairs: writer and reader, encode and decode, create and delete, two processes that decide the same thing. Do both sides apply the same rule?
+   - Surroundings: code that now runs in another thread, kind of request, tenant or moment. What did its old caller set up or catch?
+   For every call the change adds, read what it calls: what it needs first, what it returns and how it fails.
+4. Repository rules. Check the change against the repository instructions above. Report a broken rule only when you can quote it.
+
+Where defects hide; keep these in mind through passes 1 to 3:
+${GAP_KIND_PROMPTS.map((line) => `- ${line}`).join("\n")}
+
+Use Grep to find what you need and Read for the code around it.${map} Tests, stylesheets, documentation and messages count when they show a defect: a test that asserts something false, documentation that misleads, a UI control that does not do what it offers. Do not report minor wording, style or a missing test on its own.
+
+${ONE_READER_CANDIDATES}
+
+At the end, merge only the candidates that share one cause and one fix; two failures in the same hunk are two findings. Report findings only on this part's files: anchor a failure that shows up elsewhere on the changed line that causes it.${contractTrace ? `\n\n${CONTRACT_TRACE_TASK_V2}` : ""}`;
+}
