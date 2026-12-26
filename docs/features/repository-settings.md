@@ -114,7 +114,9 @@ and other review switches. Every key, its default and its precedence are in
   explained still arrived as a `Fix`, and a `Fix` keeps a [review loop](review-loop.md) open until someone
   answers it. The reviews said it themselves: "matches the documented behavior, please confirm". `Fix` is
   kept for a contradiction with a document, a named failing input, and an assertion that now lets a
-  named wrong result pass, which are the cases where the author has something to do. The price: a
+  named wrong result pass, which are the cases where the author has something to do. The contradiction
+  is checked first, even for a described change: otherwise the description settles it and the document
+  left behind is never read. The price: a
   pull request that describes a regression as intended gets no question, unless an input or a document shows
   it. *Rejected:* turning the rule off by default (it does find weakened tests); lowering every case
   to `Consider` (a weakened test would no longer hold a loop); capping the severity in code (the engine cannot

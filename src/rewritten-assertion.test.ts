@@ -141,7 +141,6 @@ describe("the batch prompt", () => {
     expect(cases).toHaveLength(4);
     const [contradicts, weaker, documented, undocumented] = cases;
     expect(contradicts).toContain('"fix" or higher');
-    // Without this, a described change went to case 3 and the document left behind was never read.
     expect(contradicts).toContain("even when the pull request describes");
     expect(weaker).toContain('"fix"');
     expect(documented).toMatch(/do\s+not report it/);
