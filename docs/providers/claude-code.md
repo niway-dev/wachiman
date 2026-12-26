@@ -157,8 +157,10 @@ batch.
 
 A live CI review returned “You've hit your weekly limit · resets 5am (UTC)”. Wachiman treats
 that refusal as `billing`, so the batch skips the retry and CI honors `on_provider_unavailable`.
-The classifier tests also cover “You've hit your limit” and the session and Opus variants
-from the Claude Code changelog and binary. Only the weekly variant was captured live.
+Tests also cover “You've hit your limit” and session, monthly and model limits from the
+Claude Code changelog and binary. Only the weekly variant was captured live. The binary
+shows “You've hit your fast limit” as a cooldown warning. Standard speed remains available,
+so that warning alone does not signal an account refusal.
 
 **Profiles.** `--profile default` runs your `claude` as your shell would, with its configuration
 directory (`CLAUDE_CONFIG_DIR` passes through). `--profile isolated[:<name>]` forces

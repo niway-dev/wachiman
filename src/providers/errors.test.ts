@@ -20,6 +20,13 @@ describe("classifyProviderError", () => {
     "You've hit your session limit",
     "You've hit your limit",
     "You've hit your Opus limit",
+    // Claude Code binary, not live captures.
+    "You've hit your monthly limit",
+    "You've reached your Fable limit",
+    "You've reached your Fable limit for this week. Switch models?",
+    // Constructed from the binary's "Sonnet limit" label, plus a synthetic two-word model.
+    "You've hit your Sonnet limit",
+    "You’ve reached your Future Pro limit",
     // agy 1.6.4 binary, not live captures.
     "Model quota reached",
     "You have exhausted your capacity on this model",
@@ -33,6 +40,8 @@ describe("classifyProviderError", () => {
   });
 
   test.each([
+    "You've hit your fast limit", // Claude Code binary cooldown warning.
+    "You've hit your own custom application limit",
     "the function has a limit",
     "session limit is 30 minutes",
     "quota check is missing",
@@ -90,6 +99,9 @@ describe("classifyProviderError", () => {
     "RESOURCE_EXHAUSTED (code 429): Quota exceeded per minute",
     "RESOURCE_EXHAUSTED (code 429): quota resets in 30 seconds",
     "last status: 429 Too Many Requests",
+    "You've hit your free usage limit",
+    "You've hit your rate limit",
+    "You've reached your API rate limit",
     "Rate limit reached for requests",
     "FreeUsageLimitError: Free usage limit reached",
     "Free usage limit exceeded for today",

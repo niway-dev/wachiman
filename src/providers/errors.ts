@@ -26,7 +26,9 @@ const PATTERNS: { class: Exclude<ProviderErrorClass, "other">; patterns: RegExp[
     patterns: [
       /credit balance/i, // "Your credit balance is too low to access the Anthropic API."
       /spend limit/i,
-      /\byou've hit your (?:weekly |session |opus )?limit\b/i,
+      // Claude's "fast limit" warning only pauses fast mode. Standard speed remains available.
+      // Leave rate and free usage limits to the retryable group below.
+      /\byou['’]ve (?:hit|reached) your (?!free usage limit\b)(?:(?!(?:fast|rate)\b)[a-z0-9-]{1,20} ){0,2}limit\b/i,
       /\bmodel quota reached\b/i,
       /\byou have exhausted your capacity on this model\b/i,
       // A long quota reset outlasts the single backoff even if the message also says 429.
