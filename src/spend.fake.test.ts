@@ -43,6 +43,7 @@ import { explicitConfig } from "./test-config";
 const HEAD = "head1234567";
 const FILE = { filename: "a.ts", additions: 1, deletions: 0, patch: "@@ -0,0 +1 @@\n+x" };
 const LEDGER = "https://ledger.test";
+const HOSTED = "https://ledger.wachiman-api.dev";
 const DAY = "2026-11-06";
 const WEEK = "2026-11-02";
 
@@ -117,7 +118,7 @@ function fakeLedger(events: string[], opts: LedgerOpts = {}) {
       events.push("token");
       return opts.noToken ? reply(typeof opts.noToken === "number" ? opts.noToken : 403, {}) : reply(200, { value: "jwt" });
     }
-    if (url === `${LEDGER}/v1/reserve`) {
+    if (url === `${LEDGER}/v1/reserve` || url === `${HOSTED}/v1/reserve`) {
       events.push("reserve");
       reserves.push(data!);
       const wanted = data!.wantedUsd as number;
@@ -533,6 +534,7 @@ describe("a limit refuses the run", () => {
       period: "day",
       over: {},
       says: ["daily spend limit", "$6.12 of $6.00", "today", "(in 5 h 12 min)"],
+      absent: ["in the workflow, change it there"],
       key: `limit:${DAY}`,
     },
     {
@@ -540,13 +542,14 @@ describe("a limit refuses the run", () => {
       period: "week",
       over: { accountSpentUsd: 31.5, accountLimitUsd: 30, resetsAt: inHours(3 * 24 + 5) },
       says: ["weekly spend limit", "$31.50 of $30.00", "this week", "(in 3 d 5 h)"],
+      absent: ["in the workflow, change it there"],
       key: `weekly_limit:${WEEK}`,
     },
     {
       reason: "repository_limit",
       period: "day",
       over: { period: "day" },
-      says: ["own daily limit", "`daily_budget_usd`", "(in 5 h 12 min)"],
+      says: ["own daily limit", "If the limit is `daily_budget_usd` in the workflow, change it there.", "(in 5 h 12 min)"],
       absent: ["$6.12", "$6.00", "the account has spent", "across its repositories"],
       key: `repository_limit:${DAY}`,
     },
@@ -554,7 +557,7 @@ describe("a limit refuses the run", () => {
       reason: "repository_limit",
       period: "week",
       over: { period: "week", resetsAt: inHours(24 + 2) },
-      says: ["own weekly limit", "`weekly_budget_usd`", "(in 1 d 2 h)"],
+      says: ["own weekly limit", "If the limit is `weekly_budget_usd` in the workflow, change it there.", "(in 1 d 2 h)"],
       absent: ["$6.12", "$6.00", "the account has spent", "across its repositories", "today"],
       key: `repository_limit:${WEEK}`,
     },
@@ -595,6 +598,22 @@ describe("a limit refuses the run", () => {
     const key = setup({ env: WITH_LEDGER, ledger: { reserve: () => body("limit") } });
     await expect(review(key.deps, "o/r", 7, [])).rejects.toThrow(SpendLimitReached);
     expect(key.posted[0]).not.toContain("estimate");
+  });
+
+  test("on the hosted ledger the notice links the account and its settings; on another ledger it names no address", async () => {
+    const hosted = setup({
+      env: { ...WITH_LEDGER, WACHIMAN_LEDGER_URL: HOSTED },
+      ledger: { reserve: () => body("weekly_limit") },
+    });
+    await expect(review(hosted.deps, "o/r", 7, [])).rejects.toThrow(SpendLimitReached);
+    expect(hosted.posted[0]).toContain("[Wachiman account](https://app.wachiman.dev/)");
+    expect(hosted.posted[0]).toContain("(https://app.wachiman.dev/settings)");
+    expect(hosted.posted[0]).toContain("not the balance of your model provider");
+    expect(hosted.notes[0]).toContain("https://app.wachiman.dev/settings");
+    const own = setup({ env: WITH_LEDGER, ledger: { reserve: () => body("weekly_limit") } });
+    await expect(review(own.deps, "o/r", 7, [])).rejects.toThrow(SpendLimitReached);
+    expect(own.posted[0]).not.toContain("app.wachiman.dev");
+    expect(own.posted[0]).toContain("the account's limits in your ledger");
   });
 
   test("a refusal that names no amounts still says which limit and when it resets", async () => {

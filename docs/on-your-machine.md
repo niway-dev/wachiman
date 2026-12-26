@@ -140,6 +140,8 @@ appear only in the files that a row, here or in the table above, names for that 
 | --- | --- | --- |
 | `github.com` | Links in review comments, help text, prompts and the missing-settings notice | `src/engine.ts`, `src/help.ts`, `src/init/prompt.ts`, `src/repo-settings.ts`, `src/review-format/render.ts`, `src/update-check/metadata.ts`, `src/upgrade/command.ts` |
 | `wachiman.dev` | The only other host an update notice can print, from a release's `wachimanRelease` links. A link is shown only if it is https on `wachiman.dev` or under `github.com/niway-dev/wachiman/`; anything else is dropped. Nothing requests it | `src/update-check/metadata.ts` |
+| `app.wachiman.dev` | Links to the hosted ledger's dashboard and its settings, in the notice for a reached spend limit. Nothing requests it | `src/engine.ts` |
+| `ledger.wachiman-api.dev` | The hosted ledger's address, compared with your `ledger_url` so that only its users see those links. It is requested only when your `ledger_url` names it (the ledger row above) | `src/engine.ts` |
 | `bun.sh` | An install hint shown when Bun is missing | `bin/launcher-args.js`, `scripts/verify-package.sh` |
 | `code.claude.com` | A link in the `wachiman doctor` output | `src/doctor/render.ts` |
 | `claude.dev` | A link in a comment of the `.wachiman.yml` that `wachiman init` writes | `src/init/settings.ts` |
