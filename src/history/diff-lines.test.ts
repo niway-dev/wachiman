@@ -160,10 +160,15 @@ describe("diffBlobLine", () => {
   test("an edited line still reads as edited when the hunk-header context contains U+2028 or a lone CR", () => {
     for (const sep of ["\u2028", "\r"]) {
       const dir = emptyRepo();
-      const before = [`const s = "a${sep}b";`, "const two = 2;", "const three = 3;", "const four = 4;", "return old;"].join("\n") + "\n";
-      const after = [`const s = "a${sep}b";`, "const two = 2;", "const three = 3;", "const four = 4;", "return fixed;"].join("\n") + "\n";
+      // Indented filler lines do not match git's default funcname rule, so line 1 lands in the `@@` header.
+      const before =
+        [`const s = "a${sep}b";`, "  const two = 2;", "  const three = 3;", "  const four = 4;", "  return old;"].join("\n") + "\n";
+      const after =
+        [`const s = "a${sep}b";`, "  const two = 2;", "  const three = 3;", "  const four = 4;", "  return fixed;"].join("\n") + "\n";
       const from = commit(dir, { "a.ts": before }, "before");
       const to = commit(dir, { "a.ts": after }, "after");
+      const raw = git(dir, "diff", "-w", "-U0", `${from}:a.ts`, `${to}:a.ts`);
+      expect(raw).toContain(`@@ -5 +5 @@ const s = "a${sep}b";`);
       expect(diffBlobLine(dir, from, "a.ts", to, "a.ts", 5)).toEqual({ kind: "edited" });
     }
   });
