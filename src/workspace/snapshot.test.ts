@@ -14,12 +14,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { withPrivateTmp } from "../../test/support/private-tmp";
 import { commit, emptyRepo, git, removeTempRepos, write } from "../../test/support/temp-repo";
 import { snapshotSibling, type SiblingSnapshot } from "./snapshot";
 
 const made: SiblingSnapshot[] = [];
 const parents: string[] = [];
-/** How many `wachiman-sibling-*` folders the temp dir holds: snapshots and the test repositories share the prefix. */
+/** How many `wachiman-sibling-*` folders the temp dir holds. Call it inside `withPrivateTmp`. */
 const siblingFolders = () => readdirSync(tmpdir()).filter((name) => name.startsWith("wachiman-sibling-")).length;
 afterAll(() => {
   removeTempRepos();
@@ -199,11 +200,12 @@ describe("snapshotSibling", () => {
 
   test("a commit that does not exist, or a name that is not a full id, is an error and leaves no directory", () => {
     const { dir } = sibling();
-    const before = siblingFolders();
-    expect(() => snapshotSibling(dir, "0".repeat(40), ["**"])).toThrow(/ls-tree/);
-    expect(() => snapshotSibling(dir, "HEAD", ["**"])).toThrow(/full commit id/);
-    expect(() => snapshotSibling(dir, "--all", ["**"])).toThrow(/full commit id/);
-    expect(siblingFolders()).toBe(before);
+    withPrivateTmp(() => {
+      expect(() => snapshotSibling(dir, "0".repeat(40), ["**"])).toThrow(/ls-tree/);
+      expect(() => snapshotSibling(dir, "HEAD", ["**"])).toThrow(/full commit id/);
+      expect(() => snapshotSibling(dir, "--all", ["**"])).toThrow(/full commit id/);
+      expect(siblingFolders()).toBe(0);
+    });
   });
 
   test("remove deletes the directory", () => {
@@ -232,10 +234,11 @@ describe("snapshotSibling", () => {
     expect(run.status).toBe(0);
     // The origin is gone: any attempt to fetch the blob would fail with a transport error, not the missing-object one.
     renameSync(origin, `${origin}.gone`);
-    const before = siblingFolders();
     try {
-      expect(() => snapshotSibling(clone, sha, ["src/**"])).toThrow(/object not present locally; Wachiman never fetches/);
-      expect(siblingFolders()).toBe(before);
+      withPrivateTmp(() => {
+        expect(() => snapshotSibling(clone, sha, ["src/**"])).toThrow(/object not present locally; Wachiman never fetches/);
+        expect(siblingFolders()).toBe(0);
+      });
     } finally {
       renameSync(`${origin}.gone`, origin);
     }

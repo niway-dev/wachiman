@@ -18,7 +18,7 @@ For working-tree review:
    fake Claude executable and isolated HOME, output versions, input files,
    cleanup after errors/interruption. No model or GitHub call.
 3. `bun test src/formats.test.ts`: both published versions and schema checks.
-4. `bun test`: committed-mode and all other regressions. Record exit and counts.
+4. `bun run test`: committed-mode and all other regressions. Record exit and counts.
 
 Copy durable proof counts into the PR; text captures stay uncommitted. A local
 macOS run does not establish native Linux or Windows compatibility. Do not
@@ -34,7 +34,7 @@ claim merge readiness without the independent review and current-head CI.
 3. For a terminal capture, use a temporary Git repository, scripted input and the test
    fake toolchain. Record whether the input is scripted or a real PTY. Capture local, both,
    invalid-answer and plain-output states before and after; keep exact output as text.
-4. `bun test` on a stable tree, with no concurrent source edits. Record exit, counts and runtime.
+4. `bun run test` on a stable tree, with no concurrent source edits. Record exit, counts and runtime.
 5. `npm pack --ignore-scripts --pack-destination <evidence-dir>`, then run
    `scripts/verify-package.sh --tarball <packed-file>` and again with `--without-bun`.
    `--bundled-bun` additionally downloads the real dependency; none of these publishes.

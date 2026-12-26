@@ -7,6 +7,7 @@ import { MAX_INSTRUCTION_BYTES } from "../engine";
 import { missingSettingsNotice, POLICY_EDIT_RULE } from "../repo-settings";
 import { spawnGit, type GitRunner } from "../evidence";
 import { validate } from "../../test/support/json-schema";
+import { withPrivateTmp } from "../../test/support/private-tmp";
 import { A_HEAD, branchRepo, commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
 import { personalMemoryDir, personalSourceFor } from "../memory/personal";
 import { entryId } from "../memory/entries";
@@ -31,20 +32,6 @@ import {
 setDefaultTimeout(30_000);
 
 afterAll(removeTempRepos);
-
-// Runs fn with TMPDIR pointing at a directory of its own, so snapshot counts are not disturbed by parallel test files.
-function withPrivateTmp(fn: () => void): void {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "wachiman-tmp-test-"));
-  const previous = process.env.TMPDIR;
-  process.env.TMPDIR = dir;
-  try {
-    fn();
-  } finally {
-    if (previous === undefined) delete process.env.TMPDIR;
-    else process.env.TMPDIR = previous;
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
 
 const snapshots: string[] = [];
 afterAll(() => snapshots.forEach(removeSnapshot));
