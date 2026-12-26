@@ -1,6 +1,26 @@
 name: CLI bench
 on:
   pull_request:
+    # Only what the bench runs: the launcher and the engine it starts, the files the engine loads,
+    # the install, and the bench itself. GitHub compares the whole pull request with its base, so a
+    # pull request that touched one of these at any point is still measured on its latest push.
+    paths:
+      - "bin/**"
+      - "src/**"
+      - "!src/**/*.test.ts"
+      # The two test files that the "tests: engine fakes" case times.
+      - "src/engine.fake.test.ts"
+      - "src/full-review.fake.test.ts"
+      - "skills/**"
+      - "templates/**"
+      - "package.json"
+      - "bunfig.toml"
+      - "tsconfig.json"
+      - "scripts/ci-install.sh"
+      - "scripts/cli-bench*.ts"
+      - "test/support/**"
+      - "test/fixtures/**"
+      - ".github/workflows/cli-bench.yml"
   push:
     branches: [main]
 permissions:
