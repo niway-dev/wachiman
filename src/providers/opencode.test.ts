@@ -2653,7 +2653,7 @@ describe("the closing message, run through a stub binary", () => {
     const result = await run(twoRuns([...reading(5), ...SUCCESS_STREAM("Done, no JSON.")], emit(...SUCCESS_STREAM("Still prose."))), 40);
     expect(result.terminalReason).toBe("error");
     expect(result.providerError).toBe("other");
-    expect(result.turns).toBe(7);
+    expect(result.turns).toBe(8);
   });
 
   test("a closing run that returns no step leaves the first run's result", async () => {
@@ -2672,6 +2672,46 @@ describe("the closing message, run through a stub binary", () => {
     const result = await run(binary, 40);
     expect(result.isError).toBe(false);
     expect(readFileSync(calls, "utf8").trim().split("\n")).toHaveLength(2);
+  });
+
+  test("a closing answer with a JSON typo gets a second closing message that names the fault", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "stub-closing-"));
+    const calls = join(dir, "calls");
+    const inputs = join(dir, "inputs");
+    const typo = '{"findings":[{"title":"t"]}]}';
+    const binary = stubBinary(
+      [
+        `cat >> ${inputs}`,
+        `echo x >> ${calls}`,
+        'case "$*" in',
+        "*--session*)",
+        `if [ "$(wc -l < ${calls})" -lt 3 ]; then`,
+        emit(...SUCCESS_STREAM(typo)),
+        "else",
+        emit(...SUCCESS_STREAM('{"findings":[{"title":"t"}]}')),
+        "fi",
+        ";;",
+        "*)",
+        emit(...reading(5)),
+        ";;",
+        "esac",
+      ].join("\n"),
+    );
+    const result = await run(binary, 5);
+    expect(result.isError).toBe(false);
+    expect(result.structuredOutput).toEqual({ findings: [{ title: "t" }] });
+    expect(result.turns).toBe(7);
+    expect(readFileSync(inputs, "utf8")).toContain("the reply is not valid JSON");
+  });
+
+  test("a closing answer that stays invalid is asked for at most twice", async () => {
+    const calls = join(mkdtempSync(join(tmpdir(), "stub-calls-")), "calls");
+    const binary = stubBinary(
+      `cat >/dev/null\necho x >> ${calls}\ncase "$*" in\n*--session*)\n${emit(...SUCCESS_STREAM("Still prose."))}\n;;\n*)\n${emit(...reading(5))}\n;;\nesac`,
+    );
+    const result = await run(binary, 5);
+    expect(result.terminalReason).toBe("turns");
+    expect(readFileSync(calls, "utf8").trim().split("\n")).toHaveLength(3);
   });
 
   test("a dropped item counts once, whatever it held", () => {

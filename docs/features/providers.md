@@ -157,6 +157,12 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
   small schema slips ([how a call runs](../providers/opencode.md#how-a-call-runs)). On the files that
   had gone unreviewed, calls that reached the cap then answered through the closing message. A larger turn cap was rejected as the fix: cost grew with the cap and
   labelled bugs found did not.
+- **The closing message is shared by both OpenCode adapters and is sent at most twice.** Of 38 calls
+  run with the first version, the 4 that still failed had all returned a complete answer with one
+  slip; one was a stray bracket in a 14 KB answer, which no repair fixes safely. A second closing
+  message that names the fault costs one turn, against repeating the batch. The free adapter had its
+  own run path and had not received the closing message; a forced five-turn call on the free tier
+  then answered through it in one more step.
 - **Adaptive effort is resolved in `wachiman local`, after the diff is read, through `setEffort`.** The
   adapters are built before the diff exists, so `auto` starts at a provisional `medium` and
   `applyAdaptiveEffort` (`src/local.ts`) sets the real effort on the provider, the verifier and the K9

@@ -1049,8 +1049,22 @@ export function resolveStructuredOutput(
     }
   }
   if (sawCandidate) return { diagnostic: describeSchemaMismatch(firstParsed, schema) };
+  const syntax = jsonSyntaxError(fallbackTail);
+  if (syntax) return { diagnostic: `the reply is not valid JSON (${syntax}); check every bracket, brace, comma and quote` };
   const tail = (fallbackTail ?? "").replace(/\s+/g, " ").trim().slice(-120);
   return { diagnostic: tail ? `no JSON object found in final step (tail: "${tail}")` : "final step emitted no text" };
+}
+
+/** The parser's complaint about a reply that looks like a JSON object but does not parse, else `undefined`. */
+function jsonSyntaxError(text: string | undefined): string | undefined {
+  const body = (text ?? "").trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
+  if (!body.startsWith("{")) return undefined;
+  try {
+    JSON.parse(body);
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message.slice(0, 160) : "syntax error";
+  }
 }
 
 /** First concise schema violation path for diagnostics when `matchesSchema` returns `false`. */
@@ -1265,6 +1279,8 @@ const CLOSING_STEPS = 2;
 const CLOSING_MIN_MS = 20_000;
 /** A call that took fewer steps than this did no reading worth keeping: it is retried or failed as before. */
 const CLOSING_MIN_STEPS = 4;
+/** Closing messages per call: the second one answers a first closing answer that was still not valid. */
+const CLOSING_ATTEMPTS = 2;
 
 /**
  * The message that asks a finished session for its answer, or `undefined` when the call already
@@ -1285,6 +1301,54 @@ export function closingPrompt(events: ReturnType<typeof readEvents>, schema: obj
   if (resolved?.value !== undefined) return undefined;
   const why = resolved?.diagnostic ? ` Your last reply was not accepted: ${resolved.diagnostic}.` : "";
   return `Your reading time is over: do not call any tool.${why} Reply now with ONLY the single valid JSON object for the schema you were given, from what you have already read. Report only what you verified; where the schema lets you mark something as not checked, do that for whatever you did not reach instead of guessing. No prose, no markdown fences.`;
+}
+
+/**
+ * Asks a session that ended without its answer for it, up to `CLOSING_ATTEMPTS` times: the second
+ * message carries what was wrong with the first closing answer. Returns the merged events, the last
+ * closing run that produced a step (`run`), and whether a closing run was killed by the time limit.
+ * What a closing run spent is counted even when its answer is not used.
+ */
+export async function closeCall(opts: {
+  events: ReturnType<typeof readEvents>;
+  schema: object | undefined;
+  maxTurns: number | undefined;
+  remaining: () => number;
+  spawn: (session: string, input: string) => ReturnType<typeof spawnCapture>;
+}): Promise<{ events: ReturnType<typeof readEvents>; run?: Awaited<ReturnType<typeof spawnCapture>>; timedOut: boolean }> {
+  let events = opts.events;
+  let run: Awaited<ReturnType<typeof spawnCapture>> | undefined;
+  const session = events.sessionId;
+  if (!opts.schema || !session) return { events, timedOut: false };
+  for (let attempt = 0; attempt < CLOSING_ATTEMPTS; attempt += 1) {
+    const prompt = closingPrompt(events, opts.schema, opts.maxTurns);
+    if (!prompt || opts.remaining() <= CLOSING_MIN_MS) break;
+    const closeRun = await opts.spawn(session, prompt);
+    traceCall(closeRun.stdout);
+    if (closeRun.signal === "SIGINT" || closeRun.signal === "SIGTERM") {
+      throw new InterruptedError(`opencode was stopped by ${closeRun.signal}`);
+    }
+    const closed = readEvents(closeRun.stdout ?? "");
+    const timedOut = closeRun.error?.code === "ETIMEDOUT";
+    const usage = {
+      input: events.usage.input + closed.usage.input,
+      output: events.usage.output + closed.usage.output,
+      cacheRead: events.usage.cacheRead + closed.usage.cacheRead,
+      cacheWrite: events.usage.cacheWrite + closed.usage.cacheWrite,
+    };
+    const hasUsage = events.hasUsage || closed.hasUsage;
+    if (timedOut || closed.stepFinishes === 0) return { events: { ...events, usage, hasUsage }, run, timedOut };
+    events = {
+      ...closed,
+      sessionId: session,
+      usage,
+      hasUsage,
+      stepFinishes: events.stepFinishes + closed.stepFinishes,
+      toolUses: events.toolUses + closed.toolUses,
+    };
+    run = closeRun;
+  }
+  return { events, run, timedOut: false };
 }
 
 let traceSeq = 0;
@@ -1678,48 +1742,32 @@ export class OpencodeProvider implements ProviderAdapter {
       // holds everything the call read, so one more message asks it for the JSON instead of
       // throwing the whole call away.
       const reachedCap = request.maxTurns !== undefined && events.stepFinishes >= request.maxTurns;
-      let closeTimedOut = false;
-      const closing = request.outputSchema && !timedOut ? closingPrompt(events, request.outputSchema, request.maxTurns) : undefined;
-      if (closing && events.sessionId && remaining() > CLOSING_MIN_MS) {
-        const closeEnv = {
-          ...env,
-          OPENCODE_CONFIG_CONTENT: JSON.stringify(
-            buildOpencodeConfig({ readDirs: expandReadDirs(readDirs), maxTurns: CLOSING_STEPS, systemPrompt: JSON_SYSTEM_PROMPT }),
-          ),
-        };
-        const closeRun = await spawnCapture(
-          this.binary,
-          buildOpencodeArgs({ model: this.opts.model, effort: this.effort, auth: this.auth, session: events.sessionId }),
-          { cwd: workDir, input: closing, env: closeEnv, maxBuffer: 256 * 1024 * 1024, timeoutMs: remaining(), killSignal: "SIGKILL" },
-        );
-        traceCall(closeRun.stdout);
-        if (closeRun.signal === "SIGINT" || closeRun.signal === "SIGTERM") {
-          throw new InterruptedError(`opencode was stopped by ${closeRun.signal}`);
-        }
-        const closed = readEvents(closeRun.stdout ?? "");
-        closeTimedOut = closeRun.error?.code === "ETIMEDOUT";
-        const first = events;
-        // What the closing run spent counts even when its answer does not.
-        const usage = {
-          input: first.usage.input + closed.usage.input,
-          output: first.usage.output + closed.usage.output,
-          cacheRead: first.usage.cacheRead + closed.usage.cacheRead,
-          cacheWrite: first.usage.cacheWrite + closed.usage.cacheWrite,
-        };
-        const hasUsage = first.hasUsage || closed.hasUsage;
-        if (!closeTimedOut && closed.stepFinishes > 0) {
-          events = {
-            ...closed,
-            usage,
-            hasUsage,
-            stepFinishes: first.stepFinishes + closed.stepFinishes,
-            toolUses: first.toolUses + closed.toolUses,
-          };
-          run = closeRun;
-          closedCall = true;
-        } else {
-          events = { ...first, usage, hasUsage };
-        }
+      const closeEnv = {
+        ...env,
+        OPENCODE_CONFIG_CONTENT: JSON.stringify(
+          buildOpencodeConfig({ readDirs: expandReadDirs(readDirs), maxTurns: CLOSING_STEPS, systemPrompt: JSON_SYSTEM_PROMPT }),
+        ),
+      };
+      const closedBy = await closeCall({
+        events,
+        schema: timedOut ? undefined : request.outputSchema,
+        maxTurns: request.maxTurns,
+        remaining,
+        spawn: (session, input) =>
+          spawnCapture(this.binary, buildOpencodeArgs({ model: this.opts.model, effort: this.effort, auth: this.auth, session }), {
+            cwd: workDir,
+            input,
+            env: closeEnv,
+            maxBuffer: 256 * 1024 * 1024,
+            timeoutMs: remaining(),
+            killSignal: "SIGKILL",
+          }),
+      });
+      events = closedBy.events;
+      const closeTimedOut = closedBy.timedOut;
+      if (closedBy.run) {
+        run = closedBy.run;
+        closedCall = true;
       }
       const durationMs = Date.now() - started;
       const succeeded = !timedOut && run.status === 0 && events.errors.length === 0 && events.stepFinishes > 0;
