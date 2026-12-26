@@ -811,6 +811,7 @@ kind: monorepo          # or single; metadata only, nothing reads it yet
 # mode: patrol         # the only mode; see "Review modes"
 # ranker: jev          # rank Consider findings with TypeSafe's Jev, see "The finding ranker"; CI only
 # context_graph: false # the context graph is on unless you set false; WACHIMAN_CONTEXT_GRAPH and `local --context-graph` / `--no-context-graph` win
+# publish_loop_summary: true # `wachiman loop` posts its summary on the branch's pull request; off unless set
 paths:                  # optional: places a person should always look at, see "Path rules" below
   - match: ".github/workflows/**"
     severity: critical
@@ -844,6 +845,7 @@ paths:                  # optional: places a person should always look at, see "
 - `effort` is `low`, `medium`, `high`, `xhigh` or `max`.
 - `mode` is `patrol` (see [Review modes](#review-modes)). `patrol-v2` and `detective` are retired and read as `patrol` with a notice; any other value is ignored with a warning and the review runs as patrol.
 - `context_graph` is `true` or `false` (see `WACHIMAN_CONTEXT_GRAPH` above for what it changes). The context graph is on when the key is absent. The environment variable and the `local` flags win over the file, and in Actions the file is read from the base commit like `model` and `effort`. Any other value is ignored with a warning and the graph stays on.
+- `publish_loop_summary` is `true` or `false`. With `true`, `wachiman loop` posts its "Review summary — local" comment on the branch's open pull request after every call, or edits the one it posted before (see [`loop`](cli.md#loop)). It is off when the key is absent. The loop reads it from the merge-base, never from the head, so a branch cannot turn publishing on for itself; `--publish` and `--no-publish` win over it. Any other value is ignored with a warning and the summary is not published. It is not a review input: nothing else changes.
 - A broken file never blocks a review. An `effort` that is not one of those values, a `model` that is
   not text, unparseable YAML or a file over 64 KB at the base commit (Actions) or the merge-base
   (local) is ignored with one warning (`ignored .wachiman.yml at the base commit <sha>: <reason>;

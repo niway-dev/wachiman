@@ -4,7 +4,7 @@
  * `init` writes it with plain string handling (`src/init/settings.ts`); everything that reads it
  * goes through `parseRepoSettings`, so what counts as valid is decided in one place. The keys are
  * `kind` (metadata), `model`, `verifier_model`, `effort`, `mode` (patrol), `context_graph` (docs/features/context-graph.md), `paths` (the maintainer's path rules, docs/features/repository-settings.md), `memory`,
- * `review` (review behavior switches, the repository-settings opt-in rule and its version 2 exceptions) and `prompt` (the repository's own review prompt). Unknown keys are ignored.
+ * `review` (review behavior switches, the repository-settings opt-in rule and its version 2 exceptions) `prompt` (the repository's own review prompt) and `publish_loop_summary` (docs/features/review-loop.md). Unknown keys are ignored.
  *
  * Where the file is read from is a spend decision, not a convenience: in Actions it comes from the
  * pull request's base commit and locally from the merge-base, never from the head, so a change
@@ -130,6 +130,13 @@ export interface RepoSettings {
   prompt?: OwnPromptSetting;
   /** Why a `review` or `prompt` value was ignored, one line each. Set only when something was. */
   reviewNotices?: string[];
+  /** `publish_loop_summary: true`: `wachiman loop` posts or updates its summary on the branch's open pull request after every call. */
+  publishLoopSummary?: boolean;
+  /**
+   * Why `publishLoopSummary` was ignored (not true or false). It is not a review input, so a bad value
+   * costs nothing beside it: `wachiman loop` does not publish and says why.
+   */
+  publishLoopSummaryNotice?: string;
 }
 
 /**
@@ -246,7 +253,7 @@ export function parseRepoSettings(content: string): RepoSettings {
   if (doc === null || doc === undefined) return {};
   if (typeof doc !== "object" || Array.isArray(doc)) {
     throw new UsageError(
-      `${SETTINGS_PATH} must be a mapping of settings (kind, model, verifier_model, effort, mode, ranker, context_graph, paths, memory, review, prompt), like \`effort: high\`.`,
+      `${SETTINGS_PATH} must be a mapping of settings (kind, model, verifier_model, effort, mode, ranker, context_graph, paths, memory, review, prompt, publish_loop_summary), like \`effort: high\`.`,
     );
   }
   const map = doc as Record<string, unknown>;
@@ -311,6 +318,12 @@ export function parseRepoSettings(content: string): RepoSettings {
   if (review.values) settings.review = review.values;
   const notices = [...prompt.notices, ...review.notices];
   if (notices.length > 0) settings.reviewNotices = notices;
+  const publish = map.publish_loop_summary;
+  if (publish !== undefined && publish !== null) {
+    if (typeof publish === "boolean") settings.publishLoopSummary = publish;
+    else
+      settings.publishLoopSummaryNotice = `${SETTINGS_PATH}: publish_loop_summary must be true or false, got ${JSON.stringify(publish)}; the loop summary is not published`;
+  }
   return settings;
 }
 
