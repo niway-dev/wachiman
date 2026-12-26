@@ -456,7 +456,13 @@ describe("reviewChange from a ReviewInput", () => {
     expect(auth.rejection?.kind).toBe("auth");
   });
 
-  test("a batch without a findings array stays unreviewed while another batch keeps its finding", async () => {
+  test.each([
+    ["findings", undefined],
+    ["files_reviewed", undefined],
+    ["files_skipped", undefined],
+    ["files_reviewed", "a.ts"],
+    ["files_skipped", null],
+  ] as const)("a batch with %s set to %j stays unreviewed while another batch keeps its finding", async (field, invalid) => {
     const input = branchInput({
       files: [
         { filename: "src/a.ts", additions: 1, deletions: 0, patch: "@@ -0,0 +1 @@\n+const a = 1;" },
@@ -469,7 +475,7 @@ describe("reviewChange from a ReviewInput", () => {
         files_reviewed: [path],
         findings: [{ path, line: 1, severity: "fix", topic: "bug", title: "Bug", body: "Details" }],
       });
-      return { costUsd: 0.1, structuredOutput: path === "src/a.ts" ? { ...output, findings: undefined } : output };
+      return { costUsd: 0.1, structuredOutput: path === "src/a.ts" ? { ...output, [field]: invalid } : output };
     };
     const provider = new FakeProvider([answer, answer, answer]);
     const { deps, logs } = coreDeps(provider);
@@ -481,7 +487,7 @@ describe("reviewChange from a ReviewInput", () => {
     expect(result.findings.map((f) => f.path)).toEqual(["src/b.ts"]);
     expect(result.execution.callsWithOutput).toBe(1);
     expect(result.execution.costUsdEstimate).toBeCloseTo(0.3);
-    expect(logs.some((line) => line.includes("findings array"))).toBe(true);
+    expect(logs.some((line) => line.includes(`${field} array`))).toBe(true);
   });
 
   test("budget spent after the first batch: the rest is not reached and partial is true", async () => {

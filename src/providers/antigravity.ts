@@ -205,17 +205,18 @@ export function buildSettings(readDirs: readonly string[]) {
   };
 }
 
-/**
- * Gemini's function-declaration schema validator rejects empty strings inside `enum`
- * (`INVALID_ARGUMENT: ...enum[0]: cannot be empty`, e.g. `hunk_ledger`'s `if_true_severity`).
- * Replace any `enum` that includes `""` with `{ type: "string", description }` naming the
- * non-empty choices so the model can still return `""` when the field does not apply.
- */
+const isRelaxedEnum = (choices: unknown): choices is unknown[] => Array.isArray(choices) && choices.includes("");
+
+function restoreGeminiEnum(value: unknown, schema: Record<string, unknown>) {
+  return isRelaxedEnum(schema.enum) && !schema.enum.includes(value) ? "" : value;
+}
+
+/** See docs/providers/antigravity.md#how-a-call-runs. */
 export function geminiSchema(schema: unknown): unknown {
   if (Array.isArray(schema)) return schema.map(geminiSchema);
   if (schema === null || typeof schema !== "object") return schema;
   const obj = schema as Record<string, unknown>;
-  const hasEmptyEnum = Array.isArray(obj.enum) && obj.enum.includes("");
+  const hasEmptyEnum = isRelaxedEnum(obj.enum);
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(obj)) {
     if (hasEmptyEnum && key === "description") continue;
@@ -320,11 +321,10 @@ export function readEvents(stdout: string) {
   return { result, toolSteps: toolSteps.size };
 }
 
-/** Prefer the native answer, then look for an independently valid answer in the final text. */
 function resolveAnswer(result: AgyResult, schema: object) {
   const text = typeof result.response === "string" ? result.response : "";
   const sources = result.structured_output == null ? [text] : [{ value: result.structured_output }, text];
-  return resolveStructuredOutput(sources, text, schema, "safe");
+  return resolveStructuredOutput(sources, text, schema, { diagnostics: "safe", normalizeValue: restoreGeminiEnum });
 }
 
 export class AntigravityProvider implements ProviderAdapter {

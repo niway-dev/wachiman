@@ -8672,22 +8672,21 @@ export async function runProvider(
     deps.log(costLogLine(dead, { trigger: limits.trigger }));
     throw error;
   }
-  // Review calls map findings during path normalization. A malformed answer leaves the files for retry.
   const required = schema && "required" in schema ? schema.required : undefined;
-  if (
-    !result.isError &&
-    result.structuredOutput !== undefined &&
-    Array.isArray(required) &&
-    required.includes("findings") &&
-    !Array.isArray((result.structuredOutput as Partial<ReviewOutput> | null)?.findings)
-  ) {
-    result = {
-      ...result,
-      isError: true,
-      terminalReason: result.terminalReason === "success" ? "error" : result.terminalReason,
-      structuredOutput: undefined,
-      errorText: "Review answer lacks a findings array.",
-    };
+  if (!result.isError && result.structuredOutput !== undefined && Array.isArray(required)) {
+    const output = result.structuredOutput as Partial<ReviewOutput> | null;
+    const invalid = (["findings", "files_reviewed", "files_skipped"] as const).find(
+      (field) => required.includes(field) && !Array.isArray(output?.[field]),
+    );
+    if (invalid) {
+      result = {
+        ...result,
+        isError: true,
+        terminalReason: result.terminalReason === "success" ? "error" : result.terminalReason,
+        structuredOutput: undefined,
+        errorText: `Review answer lacks a ${invalid} array.`,
+      };
+    }
   }
   // No completed cost report (a timeout, a kill): the spend is unknown, so count the request's cap,
   // exactly as a call that threw is counted, and keep the terminal reason.

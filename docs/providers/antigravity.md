@@ -43,7 +43,8 @@ agy --input-format stream-json --output-format stream-json
   were tested with a stub `agy` executable.
 - Before writing `--json-schema`, `geminiSchema()` converts any `enum` that contains `""` (such as
   `hunk_ledger`'s `if_true_severity`) to `{ type: "string", description }` naming the non-empty
-  choices, because Gemini rejects empty enum values with `INVALID_ARGUMENT`.
+  choices, because Gemini rejects empty enum values with `INVALID_ARGUMENT`. Before the answer is
+  checked, a value outside such an enum (`none`, `n/a`) becomes `""`. Any other enum stays strict.
 - Turns are the finished tool steps, else the result's `num_turns`, else 1.
 
 ## Why it is hardened differently

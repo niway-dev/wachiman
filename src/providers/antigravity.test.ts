@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdtempSync as mkdtempRaw, readFileSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { SCHEMA } from "../engine";
+import { HUNK_LEDGER_SCHEMA } from "../hunk-ledger";
 import {
   AntigravityProvider,
   agyModelAndEffort,
@@ -439,12 +440,12 @@ echo '${SUCCESS_LINE()}'`);
 
   const review = { files_reviewed: ["a.ts"], files_skipped: [], findings: [], contracts: [], thread_replies: [], summary: "" };
   const json = JSON.stringify(review);
-  const answer = async (fields: object, warnings: string[] = [], exit = 0) => {
+  const answer = async (fields: object, warnings: string[] = [], exit = 0, outputSchema: object = SCHEMA) => {
     const line = JSON.stringify({ event: "result", result: { status: "SUCCESS", usage: { input_tokens: 10 }, ...fields } });
     const binary = stubBinary(`cat >/dev/null\nprintf '%s\\n' '${line}'\nexit ${exit}`);
     return new AntigravityProvider({ model: "gemini-4-neon", effort: "high", binary, warn: (s) => warnings.push(s) }).run({
       ...request,
-      outputSchema: SCHEMA,
+      outputSchema,
     });
   };
 
@@ -496,14 +497,37 @@ echo '${SUCCESS_LINE()}'`);
     expect(result.usage?.input).toBe(10);
   });
 
-  test("a schema error never echoes an enum value or classifies it as a provider refusal", async () => {
-    const binary = stubBinary(
-      `cat >/dev/null\necho '{"event":"result","result":{"status":"SUCCESS","structured_output":{"choice":"PRIVATE rate limit"}}}'`,
-    );
-    const result = await new AntigravityProvider({ model: "gemini-4-neon", effort: "high", binary }).run({
-      ...request,
-      outputSchema: { type: "object", properties: { choice: { enum: ["", "ok"] } } },
+  test.each(["none", "n/a"])("keeps a ledger claim with relaxed severity %s without a drop warning", async (severity) => {
+    const schema = {
+      ...SCHEMA,
+      required: [...SCHEMA.required, "hunk_ledger"],
+      properties: { ...SCHEMA.properties, hunk_ledger: HUNK_LEDGER_SCHEMA },
+    };
+    const claim = { claim: "The change is safe", disposition: "safe", evidence: ["a.ts:1"], why: "Guarded", missing_evidence: "" };
+    const batch = (if_true_severity: string) => ({
+      ...review,
+      hunk_ledger: [{ hunk: "H1", claims: [{ ...claim, if_true_severity }] }],
     });
+    const warnings: string[] = [];
+    const fields = severity === "none" ? { structured_output: batch(severity) } : { response: JSON.stringify(batch(severity)) };
+    const result = await answer(fields, warnings, 0, schema);
+    expect(result.structuredOutput).toEqual(batch(""));
+    expect(warnings).toEqual([]);
+  });
+
+  test("restores only out-of-enum values on relaxed scalar properties", async () => {
+    const schema = { ...SCHEMA, properties: { ...SCHEMA.properties, choice: { enum: ["", "ok"] } } };
+    const warnings: string[] = [];
+    for (const choice of ["none", "ok", ""]) {
+      const result = await answer({ structured_output: { ...review, choice } }, warnings, 0, schema);
+      expect(result.structuredOutput).toEqual({ ...review, choice: choice === "none" ? "" : choice });
+    }
+    expect(warnings).toEqual([]);
+  });
+
+  test("a strict enum still fails without echoing its value or classifying it as a provider refusal", async () => {
+    const schema = { type: "object", properties: { choice: { enum: ["yes", "no"] } } };
+    const result = await answer({ structured_output: { choice: "PRIVATE rate limit" } }, [], 0, schema);
     expect(result.isError).toBe(true);
     expect(result.errorText).toContain("schema");
     expect(result.errorText).not.toContain("PRIVATE");
