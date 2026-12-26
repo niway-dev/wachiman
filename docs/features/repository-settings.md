@@ -1,7 +1,7 @@
 ---
 title: Repository settings
 description: The root `.wachiman.yml` and the instruction files, read from the base commit so a change never chooses what it is reviewed under.
-lastVerified: 2026-12-12
+lastVerified: 2026-12-26
 paths:
   - src/repo-settings.ts
   - src/init/settings.ts
@@ -109,6 +109,15 @@ and other review switches. Every key, its default and its precedence are in
   sections inside a larger file are not recognised: the notice and the `adr` topic are path-based, and a
   record is a file. *Reopen when:* a consumer must set the directory per run without committing a file; or
   the engine can tell an edit of a `## Decisions` section from an edit of the rest of its file.
+- **The comment rule posts one finding per file, and a pointer may carry one sentence of constraint.** A
+  change adds many comments at once (a median of 7 and up to 49 per review in the maintainers' own
+  reviews of one repository), so one finding per comment would bury the bugs. The pointer keeps the constraint
+  because agents rarely follow a bare link in time: in the maintainers' own agent sessions, an agent that read
+  a pointer and later edited that file, without the document already open, opened it before the first edit in
+  24 of 167 cases. That count is observational: it does not show that the edit was wrong. *Rejected:* a bare
+  link in place of every "why", which hides the constraint from whoever edits next; one finding per review,
+  which has no line to anchor to in the other files. *Reopen when:* authors leave most of these findings
+  unanswered, or a controlled test shows that a bare link is followed as often as the sentence is obeyed.
 - **A described change to a test's expectation is not a finding, and an undescribed one is a `Consider`.**
   The first rewritten-assertion rule set `Fix` as the floor and the cap, so a change the pull request
   explained still arrived as a `Fix`, and a `Fix` keeps a [review loop](review-loop.md) open until someone

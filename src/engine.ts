@@ -5801,6 +5801,7 @@ async function verifyFindings(
         contextGraph: ctx.contextGraph?.block,
         ...(evidence ? { evidence } : {}),
         ...(options.obligations ? { obligations: true } : {}),
+        ...(commentRuleOn(ctx) && candidates.some((c) => COMMENT_FINDING_TITLE.test(c.finding.title)) ? { commentRule: true } : {}),
       }) + siblings.section;
     dir = mkdtempSync(join(tmpdir(), "agent-verify-"));
     const runDir = dir;
@@ -7370,33 +7371,40 @@ that was renamed on one side. Read both types and report the mismatch if there i
 /**
  * The comment rule (`review.comments_point_to_docs`; repository-settings opt-in rule), added to the batch prompt only
  * for a repository that turned it on. A comment is allowed as a pointer to a document or as a
- * tool directive; any other added comment is a "consider" finding that names its category and
- * its action.
+ * tool directive; the other added comments of a file are one "consider" finding that names the
+ * category and the action of each (docs/features/repository-settings.md, Decisions).
  */
 export const COMMENT_PARAGRAPH = `## Comments in the added lines
 
 This repository allows a comment in code in two forms only: a pointer to the document that explains
-the code (\`// See docs/adr/0053-....md\`, or a link to a document), and a tool directive
+the code (\`// See docs/adr/0053-....md\`, or a link to a document; the same comment may say in one
+sentence what must not change, \`// Keep this order: docs/features/sync.md\`), and a tool directive
 (\`@ts-expect-error <reason>\`, \`eslint-disable ... -- <reason>\`, \`biome-ignore\`,
 \`prettier-ignore\`, a shebang, a type annotation such as \`/** @type {Foo} */\`, a license header).
 The explanation of why code is the way it is lives in a document, where it can be reviewed and kept
 current.
 
-Report each comment this part ADDS (a "+" line) that is neither of those. Do not report a comment
-the diff leaves unchanged or removes, or one inside a string. One finding per comment, with:
+Look at each comment this part ADDS (a "+" line) that is neither of those. Leave out a comment the
+diff leaves unchanged or removes, or one inside a string. Report them as one finding per file, never
+one per comment, on the line of the file's first such comment, with:
 - severity "consider", never higher: it must not block the merge. Its topic is "cleanup" or "docs".
-- a title that starts "Comment (<category>):", where the category is one of:
+- a title that starts "Comment (<category>):" and says how many comments of the file it covers. The
+  category is the one of the comment on that line, one of:
   - tautology: it repeats what the code says. Action: delete it.
   - stale: it contradicts the code next to it. Action: delete it, or move the true reason to a
     document and leave a pointer.
   - excuse: it justifies a hack or a workaround. Action: delete it and open an issue for the hack.
   - decision record: a real "why" that a person will need later. Action: move it to a document
-    (an ADR, a reference page) and leave a pointer in its place.
-- a body that names the action in one sentence.
+    (an ADR, a reference page) and leave a pointer in its place, with the constraint in one sentence
+    when breaking it would cause a defect.
+- a body with one short line per comment: its line number, its category and its action.
 Pick the category by what the comment does. A comment that fits none of them is not a finding.`;
 
 /** How `COMMENT_PARAGRAPH` tells the model to title a comment finding. */
 const COMMENT_FINDING_TITLE = /^Comment \((tautology|stale|excuse|decision record)\):/i;
+
+/** The batch prompt carried `COMMENT_PARAGRAPH`: a repository's own prompt that replaces patrol's leaves it out. */
+const commentRuleOn = (ctx: ReviewContext) => ctx.commentsPointToDocs === true && ctx.ownPrompt?.runs !== "instead";
 
 const NOT_REACHED_MARK = " (not reached by the previous review: whole diff)";
 
@@ -8282,12 +8290,7 @@ async function reviewBatch(
     const raw = !result.isError ? (result.structuredOutput as ReviewOutput | undefined) : undefined;
     const read =
       raw &&
-      checkOutput(
-        relativisePaths(raw, ctx.headDir),
-        deps.lineCounter ?? repoLineCounter(ctx.headDir),
-        deps.warn,
-        ctx.commentsPointToDocs === true && ctx.ownPrompt?.runs !== "instead",
-      );
+      checkOutput(relativisePaths(raw, ctx.headDir), deps.lineCounter ?? repoLineCounter(ctx.headDir), deps.warn, commentRuleOn(ctx));
     const reviewSource = callSource(
       deps,
       limits,

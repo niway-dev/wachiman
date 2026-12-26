@@ -982,22 +982,26 @@ review:
 It applies from the next review after the merge, because the file is read at the base commit. A
 pull request that turns it on is not reviewed under it, and one that turns it off still is.
 
-When on, the reviewer reports each comment the diff **adds** that is neither:
+When on, the reviewer reports the comments the diff **adds** that are neither:
 
-- a pointer to a document, such as `// See docs/adr/0053-....md` or a link to a document; nor
+- a pointer to a document, such as `// See docs/adr/0053-....md` or a link to a document. It may say in
+  one sentence what must not change: `// Keep this order: docs/features/sync.md`; nor
 - a tool directive: `@ts-expect-error <reason>`, `eslint-disable ... -- <reason>`, `biome-ignore`,
   `prettier-ignore`, a shebang, a type annotation such as `/** @type {Foo} */`, a license header.
 
-Each finding is `Consider` severity: the reviewer is told never to go higher, and the engine lowers a
-comment finding titled in that format that arrives as `Fix` or `Blocker` to `Consider`. Its title
-starts with `Comment (<category>):`, and its body names the action:
+There is one finding per file, on the line of its first such comment, not one per comment. It is
+`Consider` severity: the reviewer is told never to go higher, and the engine lowers a comment finding
+titled in that format that arrives as `Fix` or `Blocker` to `Consider`. Its title starts with
+`Comment (<category>):` and its body lists each comment with its line, its category and its action.
+With the [verifier](features/verify.md) on, it is told that the repository turned the rule on, so it
+does not drop the finding as a style preference:
 
 | Category | Meaning | Action |
 | --- | --- | --- |
 | `tautology` | The comment repeats what the code says. | Delete it. |
 | `stale` | The comment contradicts the code next to it. | Delete it, or move the true reason to a document and leave a pointer. |
 | `excuse` | The comment justifies a hack or workaround. | Delete it and open an issue for the hack. |
-| `decision record` | A real "why" that a person will need later. | Move it to a document and leave a pointer. |
+| `decision record` | A real "why" that a person will need later. | Move it to a document and leave a pointer, with the constraint in one sentence when breaking it would cause a defect. |
 
 The reviewer is a language model, so the categories are a judgement, not a lint rule. A repository
 that wants every prose comment rejected mechanically needs a linter; this setting asks for a review

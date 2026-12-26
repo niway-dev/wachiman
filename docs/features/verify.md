@@ -1,7 +1,7 @@
 ---
 title: Verifier
 description: One extra model call per review that tries to refute each finding; a finding is dropped only when it names a line at the head that the engine can check.
-lastVerified: 2026-12-12
+lastVerified: 2026-12-26
 paths:
   - src/verify.ts
   - src/engine.ts
@@ -131,6 +131,13 @@ the 2026-11-07 Martian bench Wachiman posted 1.5 wrong findings per right one ([
   minor defects are dropped as style nits.
   [Record](../research/2026-12-11-verify-record.md#three-grounds-that-never-refute).
 
+- **The verifier is told when the comment rule is on.** With `review.comments_point_to_docs`, the reviewer was
+  asked to report comments and the verifier, which did not know it, refuted them as style preferences:
+  1,327 of 1,358 such candidates in 139 reviews of one repository were paid for and then dropped. The
+  paragraph (`VERIFY_COMMENT_RULE`) is sent only when a candidate reports the rule, so every other prompt
+  is unchanged. *Rejected:* skipping the verifier for these findings, which posts a pointer or an old
+  comment misread as a violation; removing the style ground, which other findings need. *Reopen when:* the
+  verifier refutes almost none of them over a month, because then the check costs more than it finds.
 - **A promoted question reaches the verifier with what the first reader could not check, and head snippets
   the engine resolved itself, behind `WACHIMAN_EXP_VERIFY_EVIDENCE`.** The first reader writes the open
   question as `missing_evidence`; the verifier gets it as `<unchecked>` text, plus at most two 25-line head

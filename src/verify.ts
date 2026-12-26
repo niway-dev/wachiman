@@ -313,6 +313,18 @@ const VERIFY_SUPPORTED_STRICT = ` There is a concrete changed anchor, a reachabl
   the code; and no upstream normalizer or decoder, outer error or span handler, later refresh, or proven
   identity alias defeats it.`;
 
+/**
+ * The comment rule on (`review.comments_point_to_docs`): without it the verifier refutes the rule's findings as the
+ * style preferences `refuted` describes (docs/features/verify.md, Decisions).
+ */
+export const VERIFY_COMMENT_RULE = `This repository turned on a rule for comments in code: an added comment is allowed only as a pointer to
+a document (which may say in one sentence what must not change) or as a tool directive (\`@ts-expect-error\`,
+a lint or format directive, a shebang, a type annotation, a license header). A candidate whose title
+starts "Comment (" reports that rule. It is not a style preference, so the style ground above never
+refutes it, and neither does the comment being accurate, short or useful. Refute it only when none of the
+comments it lists breaks the rule: each is a pointer, a tool directive, text inside a string, or a
+comment this diff did not add. If at least one breaks it, answer \`supported\` and leave \`severity\` out.`;
+
 /** The prompt of the verifier call: the candidates with their code, then the hunks of the files they cite, then the context graph when there is one. */
 export function buildVerifyPrompt(p: {
   describe: string;
@@ -327,6 +339,8 @@ export function buildVerifyPrompt(p: {
   evidence?: VerifyEvidence;
   /** `WACHIMAN_EXP_OBLIGATIONS` on: the third-party speculation refutation and the stricter \`supported\`. Absent: the prompt is what it was. */
   obligations?: boolean;
+  /** The comment rule is on and a candidate reports it. Absent: the prompt is what it was. */
+  commentRule?: boolean;
 }): string {
   const cited = [...new Set(p.candidates.map((c) => c.finding.path))];
   let budget = VERIFY_DIFF_CHARS;
@@ -390,7 +404,7 @@ None of these refutes a claim:
 - a test that does not exercise the concrete trigger condition the candidate describes;
 - restating the premise of the defect (the code skips a check on purpose, say) without citing a real guard, caller or type in the head that prevents the failure;
 - calling a \`blocker\` or \`fix\` candidate a style nit, or dismissing a real minor defect (wrong runtime/log output, unsound type, performance/ReDoS/unbounded growth, accidental vendored/build-input change, deleted test assertion, or an unexercised error/escaping branch or dead mock hook) as style.
-${p.evidence ? `\n${VERIFY_EVIDENCE_PARAGRAPH}\n` : ""}
+${p.commentRule ? `\n${VERIFY_COMMENT_RULE}\n` : ""}${p.evidence ? `\n${VERIFY_EVIDENCE_PARAGRAPH}\n` : ""}
 Always fill \`checked\` with the lines you read to decide, each as \`{ "snapshot": "head" | "base",
 "path": <relative to that snapshot>, "line": <1 or more> }\`, and \`reason\` with one or two sentences
 a developer can follow. A \`supported\` verdict needs a reason and at least one checked line.

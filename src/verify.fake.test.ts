@@ -13,10 +13,11 @@ import {
   type ReviewOptions,
   type ReviewOutput,
 } from "./engine";
-import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
+import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 import { validate } from "../test/support/json-schema";
 import { loadConfig } from "./config";
 import { explicitConfig } from "./test-config";
+import { VERIFY_COMMENT_RULE } from "./verify";
 
 // docs/features/verify.md and docs/research/2026-12-12-verify-record.md: the verifier through the review core, with a fake provider. One test per
 // verifier acceptance check in docs/research/2026-12-12-cli-and-accounts-design-record.md ("Acceptance criteria it set").
@@ -143,6 +144,24 @@ const batch =
   });
 
 describe("the verifier through the review core", () => {
+  describe("the comment rule (review.comments_point_to_docs)", () => {
+    const comment = finding({ line: 4, title: "Comment (tautology): 2 comments to delete", severity: "consider", topic: "cleanup" });
+    const verifierPrompt = async (findings: Finding[], over: Partial<ReviewInput>) => {
+      const verifier = new FakeProvider([asVerifier([])]);
+      await reviewChange({ ...branchInput(), ...over }, options(), deps(new FakeProvider([batch(findings)]), verifier).deps);
+      expect(verifier.requests).toHaveLength(1);
+      return requestPromptText(verifier.requests[0]);
+    };
+
+    test("the verifier is told of the rule when a candidate reports it", async () => {
+      expect(await verifierPrompt([...three, comment, finding({ line: 5 })], { commentsPointToDocs: true })).toContain(VERIFY_COMMENT_RULE);
+    });
+    test("not told without a comment candidate, nor when the repository did not turn the rule on", async () => {
+      expect(await verifierPrompt([...three, finding({ line: 5 })], { commentsPointToDocs: true })).not.toContain(VERIFY_COMMENT_RULE);
+      expect(await verifierPrompt([...three, comment, finding({ line: 5 })], {})).not.toContain(VERIFY_COMMENT_RULE);
+    });
+  });
+
   test("five candidates: drops a proved refutation, degrades a bad one, marks pre-existing, moves a severity, leaves the unanswered inconclusive", async () => {
     const provider = new FakeProvider([batch(five)]);
     const verifier = new FakeProvider(

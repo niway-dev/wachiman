@@ -97,23 +97,27 @@ entry; do not stretch a claim to cover it.
 ## Comments in the added lines
 
 This repository allows a comment in code in two forms only: a pointer to the document that explains
-the code (`// See docs/adr/0053-....md`, or a link to a document), and a tool directive
+the code (`// See docs/adr/0053-....md`, or a link to a document; the same comment may say in one
+sentence what must not change, `// Keep this order: docs/features/sync.md`), and a tool directive
 (`@ts-expect-error <reason>`, `eslint-disable ... -- <reason>`, `biome-ignore`,
 `prettier-ignore`, a shebang, a type annotation such as `/** @type {Foo} */`, a license header).
 The explanation of why code is the way it is lives in a document, where it can be reviewed and kept
 current.
 
-Report each comment this part ADDS (a "+" line) that is neither of those. Do not report a comment
-the diff leaves unchanged or removes, or one inside a string. One finding per comment, with:
+Look at each comment this part ADDS (a "+" line) that is neither of those. Leave out a comment the
+diff leaves unchanged or removes, or one inside a string. Report them as one finding per file, never
+one per comment, on the line of the file's first such comment, with:
 - severity "consider", never higher: it must not block the merge. Its topic is "cleanup" or "docs".
-- a title that starts "Comment (<category>):", where the category is one of:
+- a title that starts "Comment (<category>):" and says how many comments of the file it covers. The
+  category is the one of the comment on that line, one of:
   - tautology: it repeats what the code says. Action: delete it.
   - stale: it contradicts the code next to it. Action: delete it, or move the true reason to a
     document and leave a pointer.
   - excuse: it justifies a hack or a workaround. Action: delete it and open an issue for the hack.
   - decision record: a real "why" that a person will need later. Action: move it to a document
-    (an ADR, a reference page) and leave a pointer in its place.
-- a body that names the action in one sentence.
+    (an ADR, a reference page) and leave a pointer in its place, with the constraint in one sentence
+    when breaking it would cause a defect.
+- a body with one short line per comment: its line number, its category and its action.
 Pick the category by what the comment does. A comment that fits none of them is not a finding.
 
 When the diff changes logic in a source file and also changes what an existing assertion in the
