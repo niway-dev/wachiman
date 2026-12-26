@@ -386,7 +386,7 @@ describe("the history annotation", () => {
         "Since the last run (1a2b3c4, 2026-11-04 18:02):",
         "  probably fixed  src/b.ts:40  Unchecked cast of the response  (id 0f0e0d0c0b)",
         "  not repeated    src/c.ts:7   Missing await on save           (id 77aa88bb99)",
-        "  unknown         2 finding(s) in files this run did not review (run without paths to settle them)",
+        "  unknown         2 finding(s) outside what this run reviewed (not settled)",
       ].join("\n"),
     );
     expect(text.indexOf("Since the last run")).toBeGreaterThan(text.indexOf("session-manager.ts"));
@@ -413,5 +413,16 @@ describe("the history annotation", () => {
     expect(renderTerminal(local(), { agentPrompt: false, history: a })).toContain(
       "Since the last run: this is the first saved run of this repository.",
     );
+    expect(renderMarkdown(local(), { history: a })).toContain("This is the first saved run of this repository.");
+  });
+
+  test("a repository with runs, but none this change compares with, says that instead", () => {
+    const a = { ...annotation(), settled: [], unknown: 0, lastRun: undefined, hasRepoRuns: true };
+    const text = renderTerminal(local(), { agentPrompt: false, history: a });
+    expect(text).toContain("Since the last run: no earlier comparable run for this change.");
+    expect(text).not.toContain("first saved run");
+    const md = renderMarkdown(local(), { history: a });
+    expect(md).toContain("No earlier comparable run for this change.");
+    expect(md).not.toContain("first saved run");
   });
 });

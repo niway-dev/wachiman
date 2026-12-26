@@ -7,6 +7,7 @@ import type { ReviewFile, ReviewResult, Severity, Topic } from "../engine";
 import type { ResultFinding } from "../formats";
 import type { FindingSource } from "../finding-sources";
 import { findingId } from "./fingerprint";
+import { seriesOf } from "./series";
 import type { HistoryRun, Settled, Tracking, VerdictLine } from "./types";
 
 export type Status = "new" | "open" | "probably-fixed" | "not-repeated" | "unknown";
@@ -27,6 +28,8 @@ export interface TrackedFinding {
   blobSha?: string;
   status: TrackedStatus;
   lastHead: string;
+  /** The base of the run that last saw it, so an exact rerun of the same range is told apart. */
+  lastBaseSha?: string;
   lastSeenAt: string;
   runs: number;
   reopened: number;
@@ -40,19 +43,21 @@ export interface Fingerprint {
 }
 
 export interface ReconcileInput {
-  /** Every tracked finding of the repository, settled ones included so they can reopen. */
+  /** Every tracked finding of this run's series, settled ones included so they can reopen. */
   open: TrackedFinding[];
   result: ReviewResult;
   files: ReviewFile[];
   key: string;
   fingerprint: (f: ResultFinding) => Fingerprint;
-  /** Whether the cited region of `t` changed in the file at `path` (the rename-mapped path). */
-  regionChanged: (path: string, t: TrackedFinding) => boolean;
+  /** This run's series; part of a new finding's id. */
+  series?: string;
+  /** Where the file of `t` is at this run's head. Defaults to the renames of `files`. */
+  resolvePath?: (t: TrackedFinding) => string;
   /**
-   * Whether the head `t` was last seen at is this run's head or one of its ancestors. The key
-   * has no branch: a finding from another line of history says nothing about this one.
+   * What this run can say of `t`, which it did not report, at `path` (rename-mapped); `reviewed` is
+   * whether the run covered that file. `unknown` is the answer whenever there is no evidence either way.
    */
-  isAncestor: (lastHead: string) => boolean;
+  settleFinding: (path: string, t: TrackedFinding, reviewed: boolean) => Settled["status"] | "unknown";
 }
 
 const SETTLED_STATUSES: readonly TrackedStatus[] = ["probably-fixed", "not-repeated"];
@@ -60,7 +65,7 @@ const SETTLED_STATUSES: readonly TrackedStatus[] = ["probably-fixed", "not-repea
 export function reconcile(p: ReconcileInput): { tracking: Tracking[]; settled: Settled[]; unknown: number; unknownIds: string[] } {
   const head = p.result.change.head.sha;
   const renames = new Map(p.files.filter((f) => f.previous_filename).map((f) => [f.previous_filename!, f.filename]));
-  const pathOf = (t: TrackedFinding) => renames.get(t.path) ?? t.path;
+  const pathOf = p.resolvePath ?? ((t: TrackedFinding) => renames.get(t.path) ?? t.path);
   const pool = [...p.open];
 
   const take = (match: (t: TrackedFinding) => boolean) => {
@@ -89,7 +94,7 @@ export function reconcile(p: ReconcileInput): { tracking: Tracking[]; settled: S
   const tracking: Tracking[] = p.result.findings.map((f, i) => {
     const fp = fps[i];
     const match = found[i];
-    const id = findingId(p.key, head, f.path, f.line, f.topic, fp.titleKey);
+    const id = findingId(p.key, head, f.path, f.line, f.topic, fp.titleKey, p.series);
     const parts = { titleKey: fp.titleKey, lineHash: fp.lineHash, lineText: fp.lineText, blobSha: fp.blobSha };
     if (!match) return { id, status: "new", firstId: id, firstHead: head, runs: 1, reopened: 0, ...parts };
     return {
@@ -105,8 +110,7 @@ export function reconcile(p: ReconcileInput): { tracking: Tracking[]; settled: S
   });
 
   // A file counts as reviewed only when the run expected it: a model that names a file outside
-  // its batch or the scope has not covered it. A finding last seen on a head that is not an
-  // ancestor of this one (another branch) is unknown here, never settled.
+  // its batch or the scope has not covered it.
   const expected = new Set(p.result.coverage.expected);
   const reviewed = new Set(p.result.coverage.reviewed.filter((f) => expected.has(f)));
   const settled: Settled[] = [];
@@ -114,18 +118,9 @@ export function reconcile(p: ReconcileInput): { tracking: Tracking[]; settled: S
   for (const t of pool) {
     if (SETTLED_STATUSES.includes(t.status)) continue; // settled earlier, and not seen again: stays settled
     const path = pathOf(t);
-    if (!reviewed.has(path) || !p.isAncestor(t.lastHead)) {
-      unknownIds.push(t.firstId);
-      continue;
-    }
-    settled.push({
-      firstId: t.firstId,
-      status: p.regionChanged(path, t) ? "probably-fixed" : "not-repeated",
-      path,
-      line: t.line,
-      title: t.title,
-      lastHead: t.lastHead,
-    });
+    const status = p.settleFinding(path, t, reviewed.has(path));
+    if (status === "unknown") unknownIds.push(t.firstId);
+    else settled.push({ firstId: t.firstId, status, path, line: t.line, title: t.title, lastHead: t.lastHead });
   }
   return { tracking, settled, unknown: unknownIds.length, unknownIds };
 }
@@ -169,16 +164,23 @@ export function countVerdicts(findings: ReplayedFinding[]): VerdictCounts {
   return counts;
 }
 
-/** The state after `runs` (in `savedAt` order) and the developer's verdicts. */
+/**
+ * The state after `runs` (in `savedAt` order) and the developer's verdicts, one row per first id. A
+ * run settles, or calls unknown, only a finding its own series has seen: runs saved before series
+ * could say that of another branch's findings.
+ */
 export function replay(runs: HistoryRun[], verdicts: Map<string, VerdictLine>): Replayed {
   const state = new Map<string, TrackedFinding>();
   const sources = new Map<string, FindingSource[] | undefined>();
+  const seenInSeries = new Map<string, Set<string>>();
   for (const run of runs) {
     const head = run.result.change.head.sha;
+    const series = seriesOf(run);
     run.result.findings.forEach((f, i) => {
       const t = run.tracking[i];
       if (!t) return;
       sources.set(t.firstId, "sources" in f ? f.sources : undefined);
+      seenInSeries.set(t.firstId, (seenInSeries.get(t.firstId) ?? new Set()).add(series));
       state.set(t.firstId, {
         firstId: t.firstId,
         firstHead: t.firstHead,
@@ -193,17 +195,19 @@ export function replay(runs: HistoryRun[], verdicts: Map<string, VerdictLine>): 
         blobSha: t.blobSha,
         status: "open",
         lastHead: head,
+        lastBaseSha: run.result.change.base?.sha,
         lastSeenAt: run.savedAt,
         runs: t.runs,
         reopened: t.reopened,
       });
     });
+    const own = (id: string) => (seenInSeries.get(id)?.has(series) ? state.get(id) : undefined);
     for (const s of run.settled ?? []) {
-      const t = state.get(s.firstId);
+      const t = own(s.firstId);
       if (t) t.status = s.status;
     }
     for (const id of run.unknownIds ?? []) {
-      const t = state.get(id);
+      const t = own(id);
       if (t) t.status = "unknown";
     }
   }

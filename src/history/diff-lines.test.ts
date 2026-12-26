@@ -142,7 +142,7 @@ describe("renamesBetween", () => {
     const edited = numbered(40).slice(20);
     edited[0] = "changed();";
     const to = commit(dir, { "ñandú.ts": text(edited), "kept.ts": "kept, edited\n", "added.ts": "added\n" }, "after");
-    expect([...renamesBetween(dir, from, to)].sort()).toEqual([
+    expect([...renamesBetween(dir, from, to)!].sort()).toEqual([
       ["a b.ts", "c d.ts"],
       ["señal.ts", "ñandú.ts"],
     ]);
@@ -154,17 +154,17 @@ describe("renamesBetween", () => {
       stdout: ["C075", "a.ts", "b.ts", "R085", "c.ts", "d.ts", "T", "e.ts", "R100", "f.ts", "g.ts", ""].join("\0"),
       stderr: "",
     });
-    expect([...renamesBetween("/x", "a", "b", fake)]).toEqual([
+    expect([...renamesBetween("/x", "a", "b", fake)!]).toEqual([
       ["c.ts", "d.ts"],
       ["f.ts", "g.ts"],
     ]);
   });
 
-  test("the same head and an unknown commit give an empty map", () => {
+  test("the same head has no renames; an unknown commit is no answer rather than none", () => {
     const dir = emptyRepo();
     const head = commit(dir, { "a.ts": "a\n" }, "a");
-    expect(renamesBetween(dir, head, head).size).toBe(0);
-    expect(renamesBetween(dir, "d".repeat(40), head).size).toBe(0);
+    expect(renamesBetween(dir, head, head)).toEqual(new Map());
+    expect(renamesBetween(dir, "d".repeat(40), head)).toBeUndefined();
   });
 });
 

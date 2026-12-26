@@ -331,7 +331,8 @@ describe("wachiman loop", () => {
     commit(s.repo.dir, { "src/a.ts": A_FIXED_LINE2 }, "fix on the stacked branch");
     s.script(2, ["src/a.ts"], []);
     expect(s.local("--base", a1, "--format", "json").code).toBe(0);
-    expect(s.history().stdout).toContain("probably-fixed");
+    // The stacked branch is another series: its review says nothing about the finding, in the history either.
+    expect(s.history().stdout).not.toContain("probably-fixed");
     // Back on the loop's branch, a commit to an unrelated file: the Blocker is still there and still open.
     git(s.repo.dir, "switch", "-q", "feat/x");
     commit(s.repo.dir, { "docs/note.md": "a note\n" }, "unrelated file");
@@ -369,7 +370,7 @@ describe("wachiman loop", () => {
     expect(fourth.open.map((f: { path: string }) => f.path).sort()).toEqual(["src/a.ts", "src/b.ts"]);
   }, 300_000);
 
-  test("a finding that a review outside the loop already settled is released by a loop round that reads the fixed file and does not report it", () => {
+  test("a fix seen only on a stacked branch does not settle the finding; it is released by a loop round that reads the fixed file", () => {
     const s = scenario();
     s.script(1, BRANCH_FILES, [BLOCKER]);
     expect(s.loop("--base", "main", "--max-rounds", "5").code).toBe(10);
@@ -378,7 +379,7 @@ describe("wachiman loop", () => {
     commit(s.repo.dir, { "src/a.ts": A_FIXED_LINE2 }, "fix on the stacked branch");
     s.script(2, ["src/a.ts"], []);
     expect(s.local("--base", a1, "--format", "json").code).toBe(0);
-    expect(s.history().stdout).toContain("probably-fixed");
+    expect(s.history().stdout).not.toContain("probably-fixed");
     // The same fix lands on the loop's branch: the loop round reads it and the Blocker is gone.
     git(s.repo.dir, "switch", "-q", "feat/x");
     commit(s.repo.dir, { "src/a.ts": A_FIXED_LINE2 }, "fix line two");

@@ -5,6 +5,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { relative, resolve } from "node:path";
+import { LEGACY_REPO_SERIES } from "./series";
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -52,7 +53,20 @@ export function lineHashOf(headDir: string, path: string, line: number): { hash:
   return { hash: sha256(text), text };
 }
 
-/** Ten hex digits, short enough to type after `--verdict`. */
-export function findingId(key: string, headSha: string, path: string, line: number, topic: string, titleKeyOf: string): string {
-  return sha256([key, headSha, path, String(line), topic, titleKeyOf].join("\n")).slice(0, 10);
+/**
+ * Ten hex digits, short enough to type after `--verdict`. The series keeps two branches at one commit
+ * apart; the legacy series adds nothing, so ids made before series stay as they were.
+ */
+export function findingId(
+  key: string,
+  headSha: string,
+  path: string,
+  line: number,
+  topic: string,
+  titleKeyOf: string,
+  series?: string,
+): string {
+  const parts = [key, headSha, path, String(line), topic, titleKeyOf];
+  if (series !== undefined && series !== LEGACY_REPO_SERIES) parts.push(series);
+  return sha256(parts.join("\n")).slice(0, 10);
 }

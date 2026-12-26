@@ -54,6 +54,11 @@ export interface HistoryRun {
   engine: { version: string };
   repository: HistoryRepository;
   result: ReviewResult;
+  /**
+   * Which earlier runs this one is compared with (docs/features/finding-tracking.md). Optional, so the run format
+   * stays `/1`: a run saved before it has none, and `seriesOf` derives it from `result.change`.
+   */
+  series?: string;
   /** The provider credential of this run when recorded; absent in old runs (readers default to subscription). */
   credential?: string;
   /** One per `result.findings[i]`, same order. */

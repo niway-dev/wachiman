@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ReviewFile, ReviewResult } from "../engine";
 import { titleKey } from "./fingerprint";
-import { reconcile, replay } from "./match";
+import { reconcile, replay, type TrackedFinding } from "./match";
 import { HISTORY_RUN_FORMAT, type HistoryRun, type VerdictLine } from "./types";
 
 interface F {
@@ -23,15 +23,20 @@ interface Step {
   /** Tracked findings (by first title) whose cited region changed. */
   changed?: string[];
   blobs?: Record<string, string>;
-  /** Heads that are not ancestors of this run's head. */
+  /** Heads this run has no ancestry evidence for. */
   otherBranch?: string[];
+  /** `change.head.ref`; absent = a run of the legacy series. */
+  branch?: string;
+  base?: string;
+  series?: string;
+  resolvePath?: (t: TrackedFinding) => string;
 }
 
 /** Runs `reconcile` on a hand-built result and appends the run it would have saved. */
 function step(runs: HistoryRun[], s: Step) {
   const result = {
     format: "wachiman.review-result/1",
-    change: { head: { sha: s.head } },
+    change: { head: { sha: s.head, ref: s.branch }, ...(s.base ? { base: { sha: s.base } } : {}) },
     coverage: { reviewed: s.reviewed, expected: s.expected ?? s.reviewed, skipped: [] },
     findings: s.findings.map((f) => ({
       path: f.path,
@@ -52,8 +57,12 @@ function step(runs: HistoryRun[], s: Step) {
       const text = textOf.get(`${f.path}:${f.line}:${f.title}`);
       return { titleKey: titleKey(f.title), lineHash: text ? `H:${text}` : undefined, lineText: text, blobSha: s.blobs?.[f.path] };
     },
-    regionChanged: (_path, t) => (s.changed ?? []).includes(t.title),
-    isAncestor: (lastHead) => !(s.otherBranch ?? []).includes(lastHead),
+    series: s.series,
+    resolvePath: s.resolvePath,
+    settleFinding: (_path, t, reviewed) => {
+      if (!reviewed || (s.otherBranch ?? []).includes(t.lastHead)) return "unknown";
+      return (s.changed ?? []).includes(t.title) ? "probably-fixed" : "not-repeated";
+    },
   });
   runs.push({
     format: HISTORY_RUN_FORMAT,
@@ -271,6 +280,25 @@ describe("reconcile", () => {
     expect(out.tracking.map((t) => t.status)).toEqual(["open", "new"]);
   });
 
+  test("the series is part of a new finding's id", () => {
+    const id = (series?: string) => step([], { head: "h1", findings: [A], reviewed: ["src/a.ts"], series }).tracking[0].firstId;
+    expect(id("branch:a")).not.toBe(id("branch:b"));
+    expect(id("legacy:repo")).toBe(id());
+  });
+
+  test("a resolved path is used both to match and to settle", () => {
+    const runs: HistoryRun[] = [];
+    step(runs, { head: "h1", findings: [A, { ...A, line: 30, title: "Second", text: "another();" }], reviewed: ["src/a.ts"] });
+    const out = step(runs, {
+      head: "h2",
+      findings: [{ ...A, path: "src/moved.ts" }],
+      reviewed: ["src/moved.ts"],
+      resolvePath: () => "src/moved.ts",
+    });
+    expect(out.tracking[0]).toMatchObject({ status: "open", matchedBy: "line" });
+    expect(out.settled).toMatchObject([{ title: "Second", path: "src/moved.ts", status: "not-repeated" }]);
+  });
+
   test("severity and confidence are not identity", () => {
     const runs: HistoryRun[] = [];
     step(runs, { head: "h1", findings: [{ ...A, severity: "fix" }], reviewed: ["src/a.ts"] });
@@ -299,6 +327,35 @@ describe("replay", () => {
     expect(byTitle[C.title]).toMatchObject({ status: "unknown", firstHead: "h2", lastHead: "h2", runs: 1 });
     expect(state.findings.map((f) => f.title)).toEqual([A.title, B.title, C.title]);
     expect(state.counts).toEqual({ correct: 0, partial: 0, wrong: 1, unjudged: 2 });
+  });
+});
+
+describe("replay across series", () => {
+  const found = { head: "a1", branch: "a", findings: [A], reviewed: ["src/a.ts"] };
+  // `step` reconciles against every run, as runs saved before series did: that is what gets them here.
+  const elsewhere = { head: "b1", branch: "b", findings: [], reviewed: ["src/a.ts"] };
+
+  test("a run of another series cannot settle a finding", () => {
+    const runs: HistoryRun[] = [];
+    step(runs, found);
+    expect(step(runs, { ...elsewhere, changed: [A.title] }).settled).toHaveLength(1);
+    expect(replay(runs, new Map()).findings.map((f) => f.status)).toEqual(["open"]);
+  });
+
+  test("a run of another series cannot turn a finding unknown", () => {
+    const runs: HistoryRun[] = [];
+    step(runs, found);
+    expect(step(runs, { ...elsewhere, reviewed: [] }).unknownIds).toHaveLength(1);
+    expect(replay(runs, new Map()).findings.map((f) => f.status)).toEqual(["open"]);
+  });
+
+  test("one row per first id; a series that has seen it can settle it", () => {
+    const runs: HistoryRun[] = [];
+    step(runs, { ...found, base: "base1" });
+    step(runs, { head: "b1", branch: "b", base: "base2", findings: [A], reviewed: ["src/a.ts"] });
+    expect(replay(runs, new Map()).findings).toMatchObject([{ status: "open", runs: 2, lastBaseSha: "base2" }]);
+    step(runs, { head: "b2", branch: "b", findings: [], reviewed: ["src/a.ts"], changed: [A.title] });
+    expect(replay(runs, new Map()).findings.map((f) => f.status)).toEqual(["probably-fixed"]);
   });
 });
 

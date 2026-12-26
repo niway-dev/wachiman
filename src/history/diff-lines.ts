@@ -22,15 +22,20 @@ const PINNED_DIFF = [
   "--indent-heuristic",
 ];
 
-/** Paths renamed from `fromHead` to `toHead`, old to new; empty when git cannot compare them. */
-export function renamesBetween(repoDir: string, fromHead: string, toHead: string, git: GitRunner = spawnGit): Map<string, string> {
+/** Paths renamed from `fromHead` to `toHead`, old to new; undefined when git cannot compare them. */
+export function renamesBetween(
+  repoDir: string,
+  fromHead: string,
+  toHead: string,
+  git: GitRunner = spawnGit,
+): Map<string, string> | undefined {
   const renames = new Map<string, string>();
   if (fromHead === toHead) return renames;
   const out = git(
     ["diff", "--name-status", "-M", "-z", "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative", fromHead, toHead],
     { cwd: repoDir, timeoutMs: GIT_TIMEOUT_MS },
   );
-  if (out.status !== 0 || out.error || out.outputCut) return renames;
+  if (out.status !== 0 || out.error || out.outputCut) return undefined;
   const fields = out.stdout.split("\0");
   for (let i = 0; i + 1 < fields.length;) {
     const status = fields[i++];

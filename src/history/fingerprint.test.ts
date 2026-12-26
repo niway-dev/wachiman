@@ -66,4 +66,12 @@ describe("findingId", () => {
     expect(findingId("k", "h", "src/a.ts", 2, "bug", "t")).toBe(a);
     expect(findingId("k", "h", "src/a.ts", 3, "bug", "t")).not.toBe(a);
   });
+
+  test("the series tells two branches at one commit apart; the legacy series leaves the id as it was", () => {
+    const id = (series?: string) => findingId("k", "h", "src/a.ts", 2, "bug", "t", series);
+    expect(id("branch:a")).not.toBe(id("branch:b"));
+    expect(id("branch:a")).not.toBe(id());
+    expect(id("legacy:repo")).toBe(id());
+    expect(id()).toBe(findingId("k", "h", "src/a.ts", 2, "bug", "t"));
+  });
 });

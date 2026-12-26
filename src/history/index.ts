@@ -5,8 +5,10 @@
 import { spawnGit, type GitRunner } from "../evidence";
 import type { ReviewInput, ReviewResult } from "../engine";
 import type { HistoryAnnotation } from "../sinks/common";
+import { diffBlobLine, isLineInPatchHunks, pathExistsInCommit, renamesBetween } from "./diff-lines";
 import { lineHashOf, readHeadFileLines, stripWhitespace, titleKey } from "./fingerprint";
-import { reconcile, replay } from "./match";
+import { reconcile, replay, type TrackedFinding } from "./match";
+import { LEGACY_REPO_SERIES, resolveSeries, seriesOf } from "./series";
 import { HISTORY_RUN_FORMAT, prune, readRuns, readVerdicts, repositoryKey, writeRun } from "./store";
 
 export { historyRoot, historySettings } from "./store";
@@ -28,7 +30,7 @@ export interface SaveRunParams {
 }
 
 /**
- * Compares the finished run with the repository's earlier runs, saves it, prunes old ones and
+ * Compares the finished run with the earlier runs of its series, saves it, prunes old ones and
  * returns what the report should say. Reads the snapshot (`input.headDir`), which must still exist.
  */
 export function saveRun(p: SaveRunParams): HistoryAnnotation {
@@ -37,44 +39,89 @@ export function saveRun(p: SaveRunParams): HistoryAnnotation {
   const repository = repositoryKey(p.repoDir, git);
   const runs = readRuns(p.root, repository.key, p.warn);
   const verdicts = readVerdicts(p.root, repository.key);
-  const blobOf = (path: string) => p.input.files.find((f) => f.filename === path)?.sha;
+  const series = resolveSeries(p.result.change, p.repoDir, git);
+  const seriesRuns = runs.filter((r) => seriesOf(r) === series);
+  const fileByPath = new Map(p.input.files.map((f) => [f.filename, f]));
+  const inputRenames = new Map(p.input.files.filter((f) => f.previous_filename).map((f) => [f.previous_filename!, f.filename]));
 
   const head = p.result.change.head.sha;
-  const ancestors = new Map<string, boolean>();
-  const treeHeads = new Set(runs.filter((r) => r.result.change.kind === "working-tree").map((r) => r.result.change.head.sha));
+  const base = p.result.change.base?.sha;
+  // A working tree's head is a tree that is never written to the repository: git cannot be asked about it.
+  const treeHeads = new Set(seriesRuns.filter((r) => r.result.change.kind === "working-tree").map((r) => r.result.change.head.sha));
+  const ephemeral = (sha: string) => p.result.change.kind === "working-tree" || treeHeads.has(sha);
+
+  const ancestry = new Map<string, boolean>();
   // Exit 0 = ancestor (or the same commit); 1 = not; anything else (an unknown commit) cannot be proven.
-  const isAncestor = (lastHead: string) => {
-    // Fingerprints still match; missing findings on ephemeral trees stay unknown.
-    if (p.result.change.kind === "working-tree" || treeHeads.has(lastHead)) return false;
-    let known = ancestors.get(lastHead);
+  const isAncestor = (a: string, b: string) => {
+    const pair = `${a} ${b}`;
+    let known = ancestry.get(pair);
     if (known === undefined) {
-      known = git(["merge-base", "--is-ancestor", lastHead, head], { cwd: p.repoDir, timeoutMs: 30_000 }).status === 0;
-      ancestors.set(lastHead, known);
+      known = git(["merge-base", "--is-ancestor", a, b], { cwd: p.repoDir, timeoutMs: 30_000 }).status === 0;
+      ancestry.set(pair, known);
     }
     return known;
   };
+  // A branch is amended and rebased, so only a head ahead of this one is out of order there. A run that
+  // names no branch may come from any line of history, so it has to be behind this one.
+  const inOrder = (lastHead: string) =>
+    series === LEGACY_REPO_SERIES ? isAncestor(lastHead, head) : lastHead === head || !isAncestor(head, lastHead);
+
+  const renames = new Map<string, Map<string, string>>();
+  const resolvePath = (t: TrackedFinding) => {
+    let since = renames.get(t.lastHead);
+    if (!since) {
+      since = (ephemeral(t.lastHead) ? undefined : renamesBetween(p.repoDir, t.lastHead, head, git)) ?? inputRenames;
+      renames.set(t.lastHead, since);
+    }
+    return since.get(t.path) ?? t.path;
+  };
+
+  const settleFinding = (path: string, t: TrackedFinding, reviewed: boolean) => {
+    if (ephemeral(t.lastHead) || !inOrder(t.lastHead)) return "unknown";
+    // Before the coverage check: a deleted file is in no batch.
+    if (pathExistsInCommit(p.repoDir, head, path, git) === false) return "probably-fixed";
+    if (!reviewed) return "unknown";
+
+    // Where the cited code is now.
+    let now: number[];
+    if (t.lineText !== undefined) {
+      const lines = readHeadFileLines(p.input.headDir, path);
+      if (!lines) return "unknown";
+      now = lines.flatMap((l, i) => (stripWhitespace(l) === t.lineText ? [i + 1] : []));
+      if (now.length === 0) return "probably-fixed";
+    } else if (t.line === 0) {
+      const blob = fileByPath.get(path)?.sha;
+      if (blob === undefined || t.blobSha === undefined) return "unknown";
+      return blob !== t.blobSha ? "probably-fixed" : "not-repeated";
+    } else {
+      // A short or repeated line has no text to search for: follow its number through the diff.
+      const line = diffBlobLine(p.repoDir, t.lastHead, t.path, head, path, t.line, git);
+      if (line.kind === "error") return "unknown";
+      if (line.kind === "edited") return "probably-fixed";
+      now = [line.mappedLine];
+    }
+
+    // The reviewer only had the chance to repeat it if it read that line: the same range again, or a line of this diff.
+    if (base !== undefined && t.lastBaseSha === base && t.lastHead === head) return "not-repeated";
+    const patch = fileByPath.get(path)?.patch;
+    return now.some((line) => isLineInPatchHunks(patch, line)) ? "not-repeated" : "unknown";
+  };
 
   const out = reconcile({
-    isAncestor,
-    open: replay(runs, verdicts).findings,
+    open: replay(seriesRuns, verdicts).findings,
     result: p.result,
     files: p.input.files,
     key: repository.key,
+    series,
+    resolvePath,
+    settleFinding,
     fingerprint: (f) => {
       const line = lineHashOf(p.input.headDir, f.path, f.line);
-      return { titleKey: titleKey(f.title), lineHash: line?.hash, lineText: line?.text, blobSha: blobOf(f.path) };
-    },
-    // The cited line is gone from the file; without a line hash (line 0, a short or repeated
-    // line) the file's blob is all there is to compare, so any edit counts.
-    regionChanged: (path, t) => {
-      if (t.lineText !== undefined) {
-        const lines = readHeadFileLines(p.input.headDir, path);
-        return !lines || !lines.some((l) => stripWhitespace(l) === t.lineText);
-      }
-      const blob = blobOf(path);
-      return blob === undefined || t.blobSha === undefined || blob !== t.blobSha;
+      return { titleKey: titleKey(f.title), lineHash: line?.hash, lineText: line?.text, blobSha: fileByPath.get(f.path)?.sha };
     },
   });
+  // The run the report says it is compared with: never one that is ahead of this head.
+  const last = seriesRuns.findLast((r) => ephemeral(r.result.change.head.sha) || inOrder(r.result.change.head.sha));
 
   const savedAt = now().toISOString();
   writeRun(p.root, {
@@ -84,6 +131,7 @@ export function saveRun(p: SaveRunParams): HistoryAnnotation {
     repository,
     result: p.result,
     ...(p.credential !== undefined ? { credential: p.credential } : {}),
+    ...(series !== LEGACY_REPO_SERIES ? { series } : {}),
     tracking: out.tracking,
     settled: out.settled,
     unknown: out.unknown,
@@ -97,7 +145,6 @@ export function saveRun(p: SaveRunParams): HistoryAnnotation {
     p.warn(`history: old runs could not be pruned (${error instanceof Error ? error.message : error})`);
   }
 
-  const last = runs.at(-1);
   return {
     byIndex: new Map(
       out.tracking.map((t, i) => [
@@ -108,5 +155,6 @@ export function saveRun(p: SaveRunParams): HistoryAnnotation {
     settled: out.settled,
     unknown: out.unknown,
     lastRun: last ? { head: last.result.change.head.sha, savedAt: last.savedAt } : undefined,
+    hasRepoRuns: runs.length > 0,
   };
 }

@@ -27,7 +27,7 @@ export function seriesFromChange(change: Partial<ReviewChange> | undefined): str
   return change.head?.sha ? `head:${change.head.sha}` : LEGACY_REPO_SERIES;
 }
 
-export function seriesOf(run: Pick<HistoryRun, "result"> & { series?: string }): string {
+export function seriesOf(run: Pick<HistoryRun, "series" | "result">): string {
   return run.series ?? seriesFromChange(run.result?.change);
 }
 

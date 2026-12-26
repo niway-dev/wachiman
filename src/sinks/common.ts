@@ -332,7 +332,10 @@ export interface HistoryAnnotation {
   byIndex: Map<number, HistoryEntry>;
   settled: Settled[];
   unknown: number;
+  /** The earlier run of the same series; absent when there is none. */
   lastRun?: { head: string; savedAt: string };
+  /** The repository had saved runs, of any series, before this one. */
+  hasRepoRuns?: boolean;
 }
 
 const SETTLED_WORDS: Record<Settled["status"], string> = { "probably-fixed": "probably fixed", "not-repeated": "not repeated" };
@@ -345,13 +348,15 @@ export function historyLabel(entry: HistoryEntry) {
 
 const pad = (text: string, width: number) => text + " ".repeat(Math.max(0, width - text.length));
 
-const UNKNOWN_HINT = "finding(s) in files this run did not review (run without paths to settle them)";
+const UNKNOWN_HINT = "finding(s) outside what this run reviewed (not settled)";
 
 /** The "Since the last run" block, as plain text (terminal, and stderr for `--format json`). */
 export function sinceLastRunText(a: HistoryAnnotation) {
   const head = a.lastRun
     ? `Since the last run (${sha7(a.lastRun.head)}, ${a.lastRun.savedAt.slice(0, 16).replace("T", " ")}):`
-    : "Since the last run: this is the first saved run of this repository.";
+    : a.hasRepoRuns
+      ? "Since the last run: no earlier comparable run for this change."
+      : "Since the last run: this is the first saved run of this repository.";
   const rows = a.settled.map((s) => ({ word: SETTLED_WORDS[s.status], where: location(s), title: neutralise(s.title), id: s.firstId }));
   const wordWidth = Math.max(...rows.map((r) => r.word.length), "unknown".length);
   const whereWidth = Math.max(0, ...rows.map((r) => r.where.length));
@@ -387,7 +392,9 @@ export function thisRunText(result: ReviewResult, a: HistoryAnnotation) {
 export function sinceLastRunMarkdown(a: HistoryAnnotation) {
   const head = a.lastRun
     ? `Compared with the run at \`${sha7(a.lastRun.head)}\` (${a.lastRun.savedAt.slice(0, 16).replace("T", " ")}).`
-    : "This is the first saved run of this repository.";
+    : a.hasRepoRuns
+      ? "No earlier comparable run for this change."
+      : "This is the first saved run of this repository.";
   const bullets = a.settled.map((s) => `- ${SETTLED_WORDS[s.status]}: \`${location(s)}\` ${neutralise(s.title)} (id \`${s.firstId}\`)`);
   if (a.unknown > 0) bullets.push(`- unknown: ${a.unknown} ${UNKNOWN_HINT}`);
   return bullets.length > 0 ? `${head}\n\n${bullets.join("\n")}` : head;

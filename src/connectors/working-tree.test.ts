@@ -220,7 +220,7 @@ test("history matches working-tree findings and never asks ancestry about epheme
       const result = {
         ...template,
         change: committed
-          ? { ...b.input.change, kind: "branch", head: { sha: b.input.change.base.sha }, workingTree: undefined }
+          ? { ...b.input.change, kind: "branch", head: { sha: b.input.change.base.sha, ref: "main" }, workingTree: undefined }
           : b.input.change,
         findings: findings ? [{ ...template.findings[0], path: "a.ts", line: 1, title: "same finding" }] : [],
         coverage: { ...template.coverage, expected: ["a.ts"], reviewed: ["a.ts"] },
