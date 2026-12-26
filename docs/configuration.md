@@ -1017,11 +1017,19 @@ review:
 
 It applies from the next review after the merge, because the file is read at the base commit.
 
-When on, a diff that changes logic in a source file and also changes the expected value of an
-existing assertion in the test that covers it (`toBe(true)` becomes `toBe(false)`) gets a question
-at `Fix` at least: does the new expectation match the documented behavior? The reviewer is told to ask it as a
-question, and to cap it at `Fix` when the pull request documents the change; that is
-an instruction to the model, which the engine does not enforce. The prompt also names the assertion's file and
+When on, a diff that changes logic in a source file and also changes what an existing assertion in the
+test that covers it expects (`toBe(true)` becomes `toBe(false)`) is read under these cases, the first
+that applies:
+
+| Case | What the review does |
+| --- | --- |
+| A document in the repository still states the old behavior, even when the pull request describes the change, or the reviewer can name an input that now gives a wrong result | Reports it at `Fix` or higher, with the line or the input |
+| The assertion checks less than before (an exact value became a partial match) and the reviewer can name a wrong result that now passes | Reports it at `Fix` |
+| The pull request or a document describes the new behavior | Reports nothing |
+| Nothing describes the new behavior | Asks whether it is intended, at `Consider` |
+
+These are instructions to the model, which the engine does not enforce. To avoid the question, say in the
+pull request that the behavior changes. The prompt also names the assertion's file and
 line, found by a text match on the diff; a diff that only adds test cases does not trigger it. The match
 compares the whole assertion line, so a rename or an added `await` inside an assertion also counts, and
 an assertion split over several lines, a table row or `test.each` is not seen. A comment-only change to a

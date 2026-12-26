@@ -95,5 +95,5 @@ export function renderRewrittenAssertionHint(files: readonly BatchFile[]): strin
   const more = assertions.length > MAX_LISTED ? ` (and ${assertions.length - MAX_LISTED} more)` : "";
   return `The engine noticed that this part changes logic in ${sources.slice(0, MAX_LISTED).join(", ")} and, in the same diff, changes
 an existing assertion at ${where}${more}. Apply the rule on rewritten
-assertions to it if the expected value moved. This is a text match on the whole assertion line, not a verdict.`;
+assertions to it if what it expects changed. This is a text match on the whole assertion line, not a verdict.`;
 }

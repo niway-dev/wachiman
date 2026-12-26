@@ -135,12 +135,19 @@ describe("the batch prompt", () => {
     expect(prompt(rewritten)).not.toContain(REWRITTEN_ASSERTION_RULE);
     expect(prompt(rewritten)).not.toContain("The engine noticed that this part changes logic");
   });
-  test("on: carries the rule, at severity fix and never a blocker", () => {
+  test("on: carries the rule, which leaves out a documented change and never sets fix as the floor", () => {
     expect(prompt([SOURCE], true)).toContain(REWRITTEN_ASSERTION_RULE);
-    expect(REWRITTEN_ASSERTION_RULE).toContain('"fix" at least');
-    expect(REWRITTEN_ASSERTION_RULE).toContain('cap it at "fix"');
-    expect(REWRITTEN_ASSERTION_RULE).toContain('never a "blocker"');
-    expect(REWRITTEN_ASSERTION_RULE).toContain('"fix" is the floor');
+    const cases = REWRITTEN_ASSERTION_RULE.split(/\n(?=\d\. )/).slice(1);
+    expect(cases).toHaveLength(4);
+    const [contradicts, weaker, documented, undocumented] = cases;
+    expect(contradicts).toContain('"fix" or higher');
+    // Without this, a described change went to case 3 and the document left behind was never read.
+    expect(contradicts).toContain("even when the pull request describes");
+    expect(weaker).toContain('"fix"');
+    expect(documented).toMatch(/do\s+not report it/);
+    expect(undocumented).toContain('"consider"');
+    expect(undocumented).not.toContain('"fix"');
+    expect(REWRITTEN_ASSERTION_RULE).not.toContain("floor");
   });
   test("on: carries the hint only when an assertion was rewritten next to a source change", () => {
     expect(prompt([SOURCE, REWRITTEN_TEST], true)).toContain("src/stock.test.ts:24");

@@ -109,6 +109,17 @@ and other review switches. Every key, its default and its precedence are in
   sections inside a larger file are not recognised: the notice and the `adr` topic are path-based, and a
   record is a file. *Reopen when:* a consumer must set the directory per run without committing a file; or
   the engine can tell an edit of a `## Decisions` section from an edit of the rest of its file.
+- **A described change to a test's expectation is not a finding, and an undescribed one is a `Consider`.**
+  The first rewritten-assertion rule set `Fix` as the floor and the cap, so a change the pull request
+  explained still arrived as a `Fix`, and a `Fix` keeps a [review loop](review-loop.md) open until someone
+  answers it. The reviews said it themselves: "matches the documented behavior, please confirm". `Fix` is
+  kept for a contradiction with a document, a named failing input, and an assertion that now lets a
+  named wrong result pass, which are the cases where the author has something to do. The price: a
+  pull request that describes a regression as intended gets no question, unless an input or a document shows
+  it. *Rejected:* turning the rule off by default (it does find weakened tests); lowering every case
+  to `Consider` (a weakened test would no longer hold a loop); capping the severity in code (the engine cannot
+  tell the four cases apart). *Reopen when:* a regression ships that a pull request described as intended
+  and this rule kept silent about, or judged findings of case 2 are mostly wrong.
 
 ## Gotchas
 

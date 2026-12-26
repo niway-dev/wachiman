@@ -67,10 +67,10 @@ Above all of them sit the engine's own rules, which the instructions are told ne
   does, how the result reaches the user, what happens when background work finishes or the user
   goes Back, what happens when a new async call, handler, window or file read fails), and the
   rule that the pull request body is the author's claim to verify, not a summary,
-- the opt-in **rewritten-assertion rule** (`review.rewritten_assertions`, off by default; a source
-  change plus a changed expected value in its test is a Fix at least, worded as a question about the
-  documented behavior; the model is told to cap it at Fix when the pull request documents the change, and the
-  engine does not enforce that),
+- the **rewritten-assertion rule** (`review.rewritten_assertions`, on by default since v2.0.0; for a source
+  change plus a changed expectation in its test: a Fix only when it contradicts a document, a named input
+  fails or the assertion got weaker, nothing when the change is described, and a Consider question when it is
+  not; the engine does not enforce that),
 - the **evidence rules** (cite the line behind every premise of a Blocker or a Fix; suggest a fix
   only for the failure shown; check all callers of a shared contract),
 - the **output format**, a fixed schema.

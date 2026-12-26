@@ -7292,18 +7292,25 @@ to report or do.`;
 
 /**
  * The test guidance for a rewritten assertion (`review.rewritten_assertions`; repository-settings opt-in rule), added to
- * the batch prompt only for a repository that turned it on: a source change and, in the same diff, a changed
- * expected value in the test that covers it. At least "fix", worded as a question; when the pull
- * request documents the behavior change, it is capped at "fix" and never a blocker.
+ * the batch prompt unless a repository turned it off: a source change and, in the same diff, a changed
+ * expectation in the test that covers it. A documented change is not a finding, an undocumented one is a
+ * "consider" question, and only a contradiction, a named failure or a weaker assertion is a "fix"
+ * (docs/features/repository-settings.md, Decisions).
  */
-export const REWRITTEN_ASSERTION_RULE = `When the diff changes logic in a source file and also changes the expected value of an existing
-assertion in the test that covers it (a new literal after toBe, toEqual, assertEqual and the like,
-not a new test case), rate that test change "fix" at least, topic "tests", and ask whether the new
-expectation matches the documented behavior; do not declare a bug unless you can name the input
-that fails. If the pull request's title or body, or a doc in the diff, documents the behavior
-change, cap it at "fix": it is a question, never a "blocker", even when you can name the input.
-Without such documentation, "fix" is the floor, and a named failing input is the only reason to
-go higher.`;
+export const REWRITTEN_ASSERTION_RULE = `When the diff changes logic in a source file and also changes what an existing assertion in the
+test that covers it expects (a new literal after toBe, toEqual, assertEqual and the like, or a
+looser matcher; not a new test case), take the first of these cases that applies, topic "tests":
+1. Search the repository's documents for the behavior the old expectation held. If one still states it,
+or you can name the input that now gives a wrong result, report it, "fix" or higher by the severity
+rules, and cite the line of the document or the input. This holds even when the pull request describes
+the change: the document was left behind.
+2. The assertion checks less than it did (an exact value became a partial match, a range or a
+truthiness check): report it as "fix" and name a wrong result that the old assertion caught and the
+new one lets pass. If you cannot name one, go on to the next case.
+3. The pull request's title or body, or a document in the repository, describes the new behavior: do
+not report it. A finding that says the expectation matches the documentation and asks to confirm it
+gives the author nothing to do.
+4. Nothing describes the new behavior: ask whether it is intended, as a question at "consider".`;
 
 /** Placed before the evidence slice; the slice itself comes from `renderEvidenceSlice`. */
 const EVIDENCE_PARAGRAPH = `The engine searched the repository head for the symbols this part's added lines call, and lists

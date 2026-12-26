@@ -1825,7 +1825,7 @@ describe("review modes", () => {
       "Review every file of this part, including tests",
       "## Conventions the siblings share",
       "## Comments in the added lines",
-      "When the diff changes logic in a source file and also changes the expected value",
+      "When the diff changes logic in a source file and also changes what an existing assertion in the",
     ];
     const taskyInput = (over: Partial<ReviewInput> = {}) => {
       const input = branchInput({ commentsPointToDocs: true, siblingConventions: true, rewrittenAssertions: true, ...over });
