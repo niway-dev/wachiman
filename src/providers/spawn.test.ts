@@ -12,6 +12,31 @@ describe("spawnCapture", () => {
     expect(r.error).toBeUndefined();
   });
 
+  test("line mode drains the final partial line and closes stdin when stdout ends", async () => {
+    const lines: string[] = [];
+    const r = await spawnCapture("sh", ["-c", "read first; printf 'one\ntwo'; exec 1>&-; cat >/dev/null"], {
+      ...opts,
+      input: "start\n",
+      timeoutMs: 1000,
+      onStdoutLine(line) {
+        lines.push(line);
+        return undefined;
+      },
+    });
+    expect(r.error).toBeUndefined();
+    expect(r.stdout).toBe("");
+    expect(lines).toEqual(["one", "two"]);
+  });
+
+  test("line mode limits each line even if it arrives in pieces", async () => {
+    const r = await spawnCapture("sh", ["-c", "printf '1234'; sleep 0.05; printf '5678'"], {
+      ...opts,
+      maxBuffer: 6,
+      onStdoutLine: () => undefined,
+    });
+    expect(r.error?.code).toBe("ENOBUFS");
+  });
+
   test("kills a call at the time limit and reports ETIMEDOUT", async () => {
     const started = Date.now();
     const r = await spawnCapture("sh", ["-c", "sleep 5"], { ...opts, timeoutMs: 100 });

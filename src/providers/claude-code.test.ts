@@ -1101,7 +1101,7 @@ describe("Claude closing message", () => {
       `#!${process.execPath}
 import { appendFileSync, writeFileSync } from "node:fs";
 const dir=${JSON.stringify(dir)};
-const replies=${JSON.stringify(replies)};
+const replies=[${replies.map((reply) => (typeof reply === "string" ? `() => { ${reply} }` : JSON.stringify(reply))).join(",")}];
 appendFileSync(dir+"/invocations","x");
 writeFileSync(dir+"/args",JSON.stringify(process.argv.slice(2)));
 let n=0;
@@ -1109,7 +1109,7 @@ for await (const line of console) {
   if (!line) continue;
   appendFileSync(dir+"/inputs",line+"\\n");
   const reply=replies[n++];
-  if (typeof reply === "string") { eval(reply); continue; }
+  if (typeof reply === "function") { reply(); continue; }
   if (!reply) process.exit(4);
   for (const event of reply) console.log(JSON.stringify(event));
 }
@@ -1197,6 +1197,21 @@ writeFileSync(dir+"/eof","yes");
     const limited = stub([cap], [{ ...bad, total_cost_usd: 0.46 }]);
     expect((await limited.provider.run(request)).terminalReason).toBe("turns");
     limited.ended(2);
+  });
+
+  test("both CI modes keep their original persistence settings and close after one answer", async () => {
+    for (const auth of ["api-key", "oauth-token"] as const) {
+      const s = stub([answer]);
+      const provider = new ClaudeCodeProvider({ model: "m", auth, requireApiKey: false, binary: s.binary });
+      const result = await provider.run(request);
+      expect(result).toMatchObject({
+        terminalReason: "success",
+        costUsd: answer.total_cost_usd,
+        structuredOutput: answer.structured_output,
+      });
+      expect(s.args()).not.toContain("--no-session-persistence");
+      s.ended(1);
+    }
   });
 
   test("a refusal keeps the API error text and stderr", async () => {

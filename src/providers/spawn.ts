@@ -109,6 +109,7 @@ export function spawnCapture(
     if (opts.onStdoutLine)
       child.stdout.on("end", () => {
         if (partial) consume("\n");
+        if (!child.stdin.writableEnded) child.stdin.end();
       });
     child.stderr.on("data", collect("stderr"));
     // A child that exits before reading its prompt closes the pipe: the exit status says what happened.
