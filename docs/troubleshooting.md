@@ -324,7 +324,7 @@ plus those files, and does not pay again for the files already read. A file that
 and came back not reviewed gets one more try; if it comes back not reviewed again, the review lists it
 as "Not reviewed after two tries" and the next push no longer carries it. Ask for it by path.
 If more than about 110 files are left unread, the list does not fit in the marker: the review logs a
-warning, writes no list, and the next plain run starts again from the last complete review.
+warning, writes no list, and the next plain run starts again from the last earlier review that left a marker, so the files it did not reach are not resumed.
 
 ### "The agent ran out of its budget"
 

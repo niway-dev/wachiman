@@ -14,8 +14,8 @@ approves, never requests changes and never blocks a merge, including when a find
 | What you do | What happens |
 | --- | --- |
 | Open a pull request, or mark a draft ready for review | The automatic review runs. |
-| Push more commits | If your caller lists `synchronize` (the templates do), a review of only the commits that are new since the last complete review. See [Reviews on push](#reviews-on-push). Otherwise nothing. |
-| Comment `/wachiman review` (as the operator) | A review of what is new since the last complete review, or of the whole pull request if there is none. |
+| Push more commits | If your caller lists `synchronize` (the templates do), a review of only the commits that are new since the last review, plus the files a partial review did not reach. See [Reviews on push](#reviews-on-push). Otherwise nothing. |
+| Comment `/wachiman review` (as the operator) | A review of what is new since the last review, plus the files a partial review did not reach, or of the whole pull request if there is none. |
 | Comment `/wachiman review --mode patrol` (as the operator) | A full review of the current head, not only what is new since the last review, and it runs even when the head was already reviewed, within the configured budgets. `/wachiman detective` and `/wachiman patrol-v2` are retired words that do the same, with a notice. See [review modes](configuration.md#review-modes). |
 | Comment `/wachiman review <path> [path…]` | A review of only those paths. See [Limit a review to some paths](#limit-a-review-to-some-paths). |
 | Comment `/wachiman review --budget N --head <sha>` (as the operator) | Approves a budget of `N` dollars for the review of that one head, after a skipped review offered it. See [how to approve a budget](costs.md#how-to-approve-a-budget). |
@@ -321,7 +321,7 @@ line a batch prints starts with `batch i/n:`, so lines from batches that overlap
 With `synchronize` in the caller's `pull_request` types (both templates have it) and
 `review_on_push` left at `true`, every push to an open pull request starts the automatic review
 job. It is the same incremental review as `/wachiman review`, so it covers only what is new since the
-last complete review ([reviews on push](features/review-on-push.md)). It still skips
+last review, plus the files a partial review did not reach ([reviews on push](features/review-on-push.md)). It still skips
 drafts, forks, Dependabot and the skipped branch prefixes. A running review is not cancelled by a newer push: cancelling it would throw away the calls
 already paid. It finishes its review of the older commit, which can still spend its remaining
 batches; GitHub keeps one pending run, which then reviews only what changed after it.
@@ -390,10 +390,12 @@ push posts one "Automatic reviews paused" notice and no review, and `/wachiman r
 
 | The operator comments… | …and the engine does |
 | --- | --- |
-| `/wachiman review`, a complete review exists, the head moved ahead of it | Reviews only the files that changed since the commit of the last complete review. The first line says "changes since `…`". |
-| `/wachiman review`, no complete review yet | Reviews the whole pull request. |
-| `/wachiman review`, head unchanged since the last complete review | Posts "Already reviewed at `…`. Push changes, or ask `/wachiman review <paths>`." No model call. |
-| `/wachiman review`, the branch was rewritten since the last complete review (a rebase, a force-push) | Compares the pull request's lines as in [Reviews on push](#reviews-on-push): no model call if they are the same, only the files that differ otherwise, the whole pull request if that cannot be compared. |
+| `/wachiman review`, the last review was complete, the head moved ahead of it | Reviews only the files that changed since the commit of that review. The first line says "changes since `…`". |
+| `/wachiman review`, the last review was partial, the head moved ahead of it | Reviews the files that changed since the commit of that review, plus the files it did not reach, each with its whole diff. The first line says "changes since `…`" and "the N files the previous review did not reach". |
+| `/wachiman review`, the last review was partial, the head did not move | Reviews only the files it did not reach, not the whole pull request. |
+| `/wachiman review`, no review that left a marker yet | Reviews the whole pull request. |
+| `/wachiman review`, head unchanged since a complete review | Posts "Already reviewed at `…`. Push changes, or ask `/wachiman review <paths>`." No model call. |
+| `/wachiman review`, the branch was rewritten since the last review (a rebase, a force-push) | Compares the pull request's lines as in [Reviews on push](#reviews-on-push): no model call if they are the same, only the files that differ otherwise, the whole pull request if that cannot be compared. |
 | `/wachiman review`, but every changed file is excluded | Posts "Nothing to review at `…`", saying the files are lockfiles, build output, generated, or outside the requested paths. With [`review.lockfile_check`](configuration.md#the-lockfile-check-reviewlockfile_check) on and a lockfile finding, it posts that finding as a review instead, with no model call. |
 
 Every **unscoped** review moves the starting point for the next one. A complete review moves it
@@ -417,7 +419,7 @@ review already read. A **scoped** review does not move it: after one, the next p
 
 **Check what you typed.** If none of the words after `review` name a changed file, the engine
 does not refuse: it runs an unscoped review instead. A mistyped path therefore starts a full
-incremental review and spends budget on it. (If the head has not moved since the last complete
+incremental review and spends budget on it. (If the head has not moved since a complete
 review, you get "Already reviewed" and nothing is spent.) The ignored words are written to the
 job log, not to the pull request.
 

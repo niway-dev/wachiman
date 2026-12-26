@@ -562,7 +562,7 @@ When a run starts is decided by the caller. The caller template listens for `pul
 type `opened`, `ready_for_review` and `synchronize`, `pull_request_review_comment` of type `created`
 and `issue_comment` of type `created`, so a
 pull request gets an automatic review when it is opened or marked ready and one for each push, which
-covers only the commits new since the last complete review ([reviews on push](features/review-on-push.md)).
+covers only the commits new since the last review, plus the files a partial review did not reach ([reviews on push](features/review-on-push.md)).
 The reusable workflow cannot add a trigger: a caller that does not list `synchronize` gets no push
 reviews, and one that does not list `pull_request_review_comment` gets no thread replies, whatever the
 pinned release is.
