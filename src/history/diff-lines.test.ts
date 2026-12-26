@@ -63,6 +63,26 @@ describe("diffBlobLine", () => {
     expect(follow(storage(), deleted, 72)).toEqual({ kind: "edited" });
   });
 
+  test.each([
+    ["the first of two copies", ["x();", "x();"], ["x();"]],
+    ["the middle of three copies", ["x();", "  x();", "x();"], ["x();"]],
+    ["one copy, the other edited", ["x();", "x();"], ["x();", "y();"]],
+    ["one of two repeated blocks", ["a();", "b();", "a();", "b();"], ["a();", "b();"]],
+  ])("which copy survived is unknown after removing %s", (_, run, left) => {
+    const around = (middle: string[]) => ["before();", ...middle, "after();"];
+    for (let line = 2; line < 2 + run.length; line++) expect(follow(around(run), around(left), line)).toEqual({ kind: "unknown" });
+    expect(follow(around(run), around(left), 1)).toEqual({ kind: "unchanged", mappedLine: 1 });
+  });
+
+  test("removing every copy of a repeated line is an edit", () => {
+    expect(follow(["a();", "x();", "x();", "b();"], ["a();", "b();"], 2)).toEqual({ kind: "edited" });
+    expect(follow(["a();", "x();", "x();", "b();"], ["a();", "b();"], 3)).toEqual({ kind: "edited" });
+  });
+
+  test("an edit elsewhere leaves a repeated line in place", () => {
+    expect(follow(["x();", "x();", "a();"], ["x();", "x();", "b();"], 1)).toEqual({ kind: "unchanged", mappedLine: 1 });
+  });
+
   test("the developer's inter-hunk context does not turn an untouched line between two edits into an edited one", () => {
     const dir = emptyRepo();
     git(dir, "config", "diff.interHunkContext", "20");
@@ -112,19 +132,19 @@ describe("diffBlobLine", () => {
     });
   });
 
-  test("a line under 1, an unknown commit and a missing path are errors", () => {
+  test("a line under 1, an unknown commit and a missing path are unknown", () => {
     const dir = emptyRepo();
     const head = commit(dir, { "a.ts": "a\n" }, "a");
     const gone = "d".repeat(40);
-    expect(diffBlobLine(dir, head, "a.ts", head, "a.ts", 0)).toEqual({ kind: "error" });
-    expect(diffBlobLine(dir, head, "a.ts", head, "a.ts", 1.5)).toEqual({ kind: "error" });
-    expect(diffBlobLine(dir, gone, "a.ts", head, "a.ts", 1)).toEqual({ kind: "error" });
-    expect(diffBlobLine(dir, head, "a.ts", head, "missing.ts", 1)).toEqual({ kind: "error" });
+    expect(diffBlobLine(dir, head, "a.ts", head, "a.ts", 0)).toEqual({ kind: "unknown" });
+    expect(diffBlobLine(dir, head, "a.ts", head, "a.ts", 1.5)).toEqual({ kind: "unknown" });
+    expect(diffBlobLine(dir, gone, "a.ts", head, "a.ts", 1)).toEqual({ kind: "unknown" });
+    expect(diffBlobLine(dir, head, "a.ts", head, "missing.ts", 1)).toEqual({ kind: "unknown" });
   });
 
-  test("a cut output is an error, not an unchanged line", () => {
+  test("a cut output is unknown, not an unchanged line", () => {
     const cut: GitRunner = () => ({ status: 0, stdout: "", stderr: "", outputCut: true });
-    expect(diffBlobLine("/x", "a".repeat(40), "a.ts", "b".repeat(40), "a.ts", 1, cut)).toEqual({ kind: "error" });
+    expect(diffBlobLine("/x", "a".repeat(40), "a.ts", "b".repeat(40), "a.ts", 1, cut)).toEqual({ kind: "unknown" });
   });
 });
 

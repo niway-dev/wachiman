@@ -1,7 +1,7 @@
 ---
 title: Finding tracking
 description: Which earlier runs a local history run is compared with, when a finding is the same as an earlier one, and when an earlier finding is labelled probably fixed, not repeated or unknown.
-lastVerified: 2026-12-25
+lastVerified: 2026-12-26
 paths:
   - src/history/match.ts
   - src/history/fingerprint.ts
@@ -31,13 +31,19 @@ decides any of this. The user guide is [local review](../local-review.md#keep-a-
    match that changes topic keeps its first id and stores the latest topic.
 5. An unmatched open finding is settled by the first rule that answers (`settleFinding`, `src/history/index.ts`):
    - a working-tree run, or a finding last seen on one: `unknown`;
-   - this head is behind the head it was last seen at: `unknown`;
-   - its file was deleted since then: `probably-fixed`, although no batch holds a deleted file;
+   - this head is behind the head it was last seen at, or git cannot tell their order: `unknown`, and that
+     run is not the "since the last run" one;
+   - its file was deleted since then, although no batch holds a deleted file: `probably-fixed` when no line
+     added since holds the cited text (with no cited text: no file was added), else `unknown`, because the
+     code may have moved (`removedWithoutMove`, `src/history/diff-lines.ts`);
    - its file was not reviewed: `unknown`;
    - the cited code changed: `probably-fixed`. A unique line is searched by its text; a short or repeated
-     one is followed through a whitespace-ignoring diff of the two blobs; `line: 0` compares the file's blob;
-   - the code is unchanged: `not-repeated` if the run reviewed the same base and head again or the line is
-     inside a hunk of its diff (`line: 0` needs neither), else `unknown`. Git failing is also `unknown`.
+     one is followed through a whitespace-ignoring diff of the two blobs; `line: 0` compares the file's blob.
+     When a removal could have taken another copy instead (some of a run of identical lines, or one of a
+     repeated block), which copy survived is not known: `unknown`;
+   - the code is unchanged: `not-repeated` if the run reviewed the same base and head again, or every line
+     with the cited text is inside a hunk of its diff (`line: 0` needs neither), else `unknown`. Git failing
+     is also `unknown`.
 
 ## Modes & flags
 
@@ -77,6 +83,9 @@ decides any of this. The user guide is [local review](../local-review.md#keep-a-
   reviewer as inconsistent about a line it never saw); one "absent" status (hides the difference).
   *Reopen when:* most absences are `unknown` and the count no longer measures consistency.
   Evidence: [record](../research/2026-12-11-history-record.md#what-not-repeated-measures).
+- **Ambiguous evidence is `unknown`.** A move git does not report as a rename, a commit git cannot read
+  or two copies of a line must not read as a fix. *Rejected:* trusting git's rename pairing and line
+  alignment. *Reopen when:* most real fixes read as `unknown`.
 - **A short or repeated line is followed through git, not the whole file.** *Rejected:* comparing the
   file's blob (any edit in the file released the finding). *Reopen when:* moved blocks read as fixed.
 - **A second run at the same head adds a file.** Two runs at one head are two samples, which shows a
@@ -88,7 +97,9 @@ decides any of this. The user guide is [local review](../local-review.md#keep-a-
 
 - A line identifies a finding only when its text is at least 8 characters without whitespace and occurs
   once in the file; otherwise the finding can match only by title and topic (`src/history/fingerprint.ts`).
-- The same defect found on two branches is two findings, each with its own id and verdict.
+- The same defect found on two branches is two findings, each with its own id and verdict. Runs saved
+  before series could give both one id: then only the series that reported it last can settle it.
+- A working-tree run saved before runs carried a series is not compared with new runs.
 - A branch name reused for new work continues the old series until retention removes it.
 - `--commit <older commit>` names no branch, so its series is that short SHA: it is not compared with the
   branch's runs, and the report says there is no earlier comparable run for this change.
@@ -96,4 +107,4 @@ decides any of this. The user guide is [local review](../local-review.md#keep-a-
   `not-repeated` or `unknown`, never `probably-fixed`. Record a verdict.
 - A settled finding keeps its label until a run reports it again, even if its code changes later.
 - Matching never crosses files: a function extracted into another module is `probably-fixed` in the old
-  file and `new` in the other ([record](../research/2026-12-11-history-record.md#what-matching-does-not-cover)).
+  file (`unknown` if that file is deleted) and `new` in the other ([record](../research/2026-12-11-history-record.md#what-matching-does-not-cover)).

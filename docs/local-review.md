@@ -427,9 +427,10 @@ and sizes, never finding text.
   cited line has the same text (the topic may differ), or the topic matches and the title is the
   same once digits and punctuation are ignored.
   No model decides that. An earlier finding this run did not repeat is `probably fixed` (the file
-  was deleted, or was reviewed and the cited code changed), `not repeated` (the code is unchanged and
+  was deleted and the code did not move, or was reviewed and the cited code changed), `not repeated` (the code is unchanged and
   the run's diff showed it again: the reviewer just did not say it) or `unknown` (no evidence: the file
-  was not reviewed, the line is outside the diff, a working-tree run, or an older head). It says
+  was not reviewed, the line is outside the diff, a working-tree run, an older head, or the code may
+  have moved or been one of several copies). It says
   "probably" because a fix is inferred, never observed: a fix that only adds lines, such as a guard
   above the cited one, is not `probably fixed`. With
   `--format json`, stdout is unchanged; stderr lists this run's findings with their labels and ids

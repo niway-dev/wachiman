@@ -8,8 +8,8 @@
  * never count.
  *
  * The command sets the status from the round's own result and the code, not from the history: a
- * finding the round reported again is `open`; one in a file deleted since it was reported is
- * `probably-fixed`; in a file the round read, one it did not report is `probably-fixed` when its
+ * finding the round reported again is `open`; one in a file deleted since it was reported, its code
+ * not moved elsewhere, is `probably-fixed`; in a file the round read, one it did not report is `probably-fixed` when its
  * cited line is gone or edited and `not-repeated` (still counts) when the line is still there; a file
  * the round did not read keeps the previous status, so an `unknown` Blocker or Fix from a state
  * written by the first version stays open until its file is read. A short or repeated cited line is

@@ -1,7 +1,7 @@
 ---
 title: Local review history
 description: The opt-in review history on the laptop, how each run is stored, and the `wachiman history` command; how findings are matched across runs is in finding tracking.
-lastVerified: 2026-12-25
+lastVerified: 2026-12-26
 paths:
   - src/history/index.ts
   - src/history/store.ts
@@ -81,6 +81,7 @@ how findings are matched and labelled is in [finding tracking](finding-tracking.
 - **Runs in parallel share the directory without a lock.** Two worktrees of one repository write one
   history. Each write has its own temp and run file name, a file another process pruned is skipped, and
   pruning keeps a verdict newer than the cutoff and leaves `verdicts.jsonl` alone if it grew meanwhile.
+  A residual race remains: a verdict appended between that size check and the rewrite is lost.
   *Rejected:* a lock file (a killed run leaves it behind and blocks the next one). *Reopen when:* a run
   or a verdict is lost to a concurrent write.
 - **The key is the remote, not the clone path.** Clones and worktrees of one remote share a history, and

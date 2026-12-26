@@ -378,7 +378,8 @@ wachiman loop --max-rounds 5 --format json
   --reason "<why>"`). The loop decides from each round's own result and the code, not from the
   history. In a file the round read, a finding it reported again is open; one it did not report is
   released as `probably-fixed` when its cited line is gone and stays open (`not-repeated`) when the
-  line is still there. A finding in a file deleted since it was reported is released too. A file the
+  line is still there. A finding in a file deleted since it was reported is released too, unless the
+  code may have moved to another file. A file the
   round did not read keeps its previous state, so a Blocker or Fix left `unknown` by a state from the
   first version of the loop stays open while its file is not read. A short or repeated cited line is
   followed through the diff, ignoring whitespace; only a `line: 0` finding compares the file's blob,

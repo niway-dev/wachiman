@@ -359,6 +359,32 @@ describe("replay across series", () => {
   });
 });
 
+describe("replay of a first id two series share", () => {
+  test.each([["settled"], ["unknownIds"]])("a run's %s does not apply to a row another series reported last", (kind) => {
+    const runs: HistoryRun[] = [];
+    const found: F = { path: "a.ts", line: 2, title: "Off by one" };
+    const id = step(runs, { head: "a1", branch: "a", findings: [found], reviewed: ["a.ts"] }).tracking[0].firstId;
+    step(runs, { head: "b1", branch: "b", findings: [], reviewed: [] });
+    // As a run saved before series did: branch b reported the finding under the id of branch a.
+    Object.assign(runs[1], {
+      result: { ...runs[0].result, change: { head: { sha: "b1", ref: "b" } } },
+      tracking: runs[0].tracking.map((t) => ({ ...t, status: "open", runs: 2 })),
+      unknownIds: [],
+    });
+    step(runs, { head: "a2", branch: "a", findings: [], reviewed: [] });
+    Object.assign(
+      runs[2],
+      kind === "settled"
+        ? {
+            settled: [{ firstId: id, status: "probably-fixed", path: "a.ts", line: 2, title: found.title, lastHead: "a1" }],
+            unknownIds: [],
+          }
+        : { settled: [], unknownIds: [id] },
+    );
+    expect(replay(runs, new Map()).findings).toMatchObject([{ firstId: id, status: "open", lastHead: "b1" }]);
+  });
+});
+
 describe("replay robustness", () => {
   test("a run without settled or unknownIds does not throw", () => {
     const runs: HistoryRun[] = [];

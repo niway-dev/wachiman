@@ -16,7 +16,7 @@ import { neutralise, SEVERITY, TOPIC, type ReviewResult } from "../engine";
 import { spawnGit } from "../evidence";
 import { readReviewResultFormat } from "../formats";
 import { wachimanHome } from "../accounts/config";
-import { diffBlobLine, pathExistsInCommit, renamesBetween } from "../history/diff-lines";
+import { diffBlobLine, pathExistsInCommit, removedWithoutMove, renamesBetween } from "../history/diff-lines";
 import { MIN_LINE_CHARS, stripWhitespace, titleKey } from "../history/fingerprint";
 import { replay, type ReplayedFinding } from "../history/match";
 import { historyRoot, readRuns, readVerdicts, repositoryKey } from "../history/store";
@@ -150,7 +150,8 @@ function headOf(repoDir: string): string {
  * The status of a finding the round did not report, in a file it read, by the evidence the history
  * settles with: a unique cited line is gone or still there; a short or repeated one is followed
  * through the diff from where it was last reported; a `line: 0` finding, or a state with no sighting,
- * compares the file's blob. Undefined keeps the status it had: nothing to compare, or git failed.
+ * compares the file's blob. Undefined keeps the status it had: nothing to compare, git failed, or which
+ * copy of a repeated line was removed is ambiguous.
  */
 function unreportedStatus(
   repoDir: string,
@@ -165,7 +166,7 @@ function unreportedStatus(
   }
   if (e.line >= 1 && e.seenAt) {
     const line = diffBlobLine(repoDir, e.seenAt.head, e.seenAt.path, head, e.path, e.line);
-    if (line.kind === "error") return undefined;
+    if (line.kind === "unknown") return undefined;
     return line.kind === "edited" ? "probably-fixed" : "not-repeated";
   }
   if (fp?.blobSha === undefined) return undefined;
@@ -399,8 +400,8 @@ function memoryCandidatesOf(state: LoopState, home: string, key: string, repoDir
 /**
  * The new ledger and the decision after a round. The loop decides from the round's own result and the
  * code, never from the history's settled map (a review outside the loop writes to the same history).
- * Reported again means open. Not reported, with its file deleted since it was reported, means
- * probably fixed. Otherwise a round that reads the file says probably fixed when the cited line is
+ * Reported again means open. Not reported, with its file deleted since it was reported and the cited
+ * code not moved elsewhere, means probably fixed. Otherwise a round that reads the file says probably fixed when the cited line is
  * gone or edited and not repeated, which still counts, when it is there; a round that does not read
  * the file keeps the previous state.
  */
@@ -423,12 +424,17 @@ function settle(
   const findings = result.findings as unknown as Reported[];
 
   const prior = state.ledger.map((e) => ({ ...e, path: renames.get(e.path) ?? e.path }));
-  // Deleted since it was reported, not merely absent: a finding can be about a removed file. A state
-  // with no sighting asks the previous round's head.
+  // Deleted since it was reported, not merely absent: a finding can be about a removed file. And not
+  // moved: a move git does not report as a rename looks like a deletion. A state with no sighting asks
+  // the previous round's head.
   const priorPath = new Map(state.ledger.map((e) => [e.id, e.path]));
   const deleted = (e: LedgerEntry) => {
     const was = e.seenAt ?? { head: rangeFrom, path: priorPath.get(e.id)! };
-    return pathExistsInCommit(repoDir, head, e.path) === false && pathExistsInCommit(repoDir, was.head, was.path) === true;
+    return (
+      pathExistsInCommit(repoDir, head, e.path) === false &&
+      pathExistsInCommit(repoDir, was.head, was.path) === true &&
+      removedWithoutMove(repoDir, was.head, was.path, head, fingerprintOf(e)?.lineText)
+    );
   };
   // A reported finding is the ledger entry with its id, or failing that the one in the same file with the same topic and title.
   const reportedBy = new Map<string, Reported>();

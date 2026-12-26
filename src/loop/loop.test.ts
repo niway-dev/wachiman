@@ -462,6 +462,33 @@ describe("wachiman loop", () => {
     expect(second.released).toEqual([expect.objectContaining({ path: "src/a.ts", why: "probably-fixed" })]);
   }, 300_000);
 
+  test("a Blocker whose file moved without git calling it a rename is not released", () => {
+    const s = scenario();
+    s.script(1, BRANCH_FILES, [BLOCKER]);
+    expect(s.loop("--base", "main", "--max-rounds", "5").code).toBe(10);
+    git(s.repo.dir, "rm", "-q", "src/a.ts");
+    const others = Array.from({ length: 40 }, (_, i) => `export const other${i} = "${i}";`).join("\n");
+    commit(s.repo.dir, { "src/moved.ts": `${others}\nexport const b = 20;\n` }, "move and rewrite");
+    s.script(2, ["src/a.ts", "src/moved.ts"], []);
+    const r = s.loop("--max-rounds", "5", "--format", "json");
+    expect(r.code).toBe(10);
+    expect(JSON.parse(r.stdout).open).toEqual([expect.objectContaining({ path: "src/a.ts", status: "open" })]);
+    expect(JSON.parse(r.stdout).released).toEqual([]);
+  }, 300_000);
+
+  test("a Blocker on one of two identical adjacent lines keeps its status when one is removed", () => {
+    const s = scenario();
+    commit(s.repo.dir, { "src/a.ts": "start();\ni++;\ni++;\nstop();\n" }, "count twice");
+    s.script(1, BRANCH_FILES, [BLOCKER]);
+    expect(s.loop("--base", "main", "--max-rounds", "5").code).toBe(10);
+    commit(s.repo.dir, { "src/a.ts": "start();\ni++;\nstop();\n" }, "count once");
+    s.script(2, ["src/a.ts"], []);
+    const r = s.loop("--max-rounds", "5", "--format", "json");
+    expect(r.code).toBe(10);
+    expect(JSON.parse(r.stdout).open).toEqual([expect.objectContaining({ path: "src/a.ts", status: "open" })]);
+    expect(JSON.parse(r.stdout).released).toEqual([]);
+  }, 300_000);
+
   test("a loop state written without cited-line fingerprints still decides: unchanged lines keep the Blocker open, changed lines release it", () => {
     const s = scenario();
     s.script(1, BRANCH_FILES, [BLOCKER]);

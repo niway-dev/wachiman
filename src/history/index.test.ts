@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ReviewInput, ReviewResult } from "../engine";
+import { spawnGit, type GitResult, type GitRunner } from "../evidence";
 import { commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
 import { buildReport } from "../memory/report";
 import { refreshIndex } from "../store";
@@ -40,6 +41,7 @@ interface Reviewed {
   base?: string;
   /** Defaults to `path`. */
   reviewed?: string[];
+  git?: GitRunner;
 }
 
 let clock = Date.now();
@@ -85,6 +87,7 @@ function review(home: string, repo: string, findings: (string | { title: string;
     now: () => new Date(clock++),
     ...(opts.usageRunId ? { usageRunId: opts.usageRunId } : {}),
     ...(opts.credential ? { credential: opts.credential } : {}),
+    ...(opts.git ? { git: opts.git } : {}),
     warn: () => {},
   });
   return { ...readRuns(historyRoot(home), repositoryKey(repo).key, () => {}).at(-1)!, annotation };
@@ -224,6 +227,80 @@ describe("saveRun settles a finding on line evidence", () => {
     git(repo, "commit", "-q", "-m", "rename");
     const after = review(home, repo, [], { reviewed: [] });
     expect(after).toMatchObject({ settled: [], unknown: 1 });
+  });
+});
+
+describe("saveRun settles nothing when the evidence is ambiguous", () => {
+  const found = "Reads one past the end";
+  const others = Array.from({ length: 40 }, (_, i) => `export const other${i} = "${i}";`).join("\n");
+  /** `git`, except that the calls `broken` picks give `answer`. */
+  const faulty =
+    (broken: (args: string[]) => boolean, answer: GitResult): GitRunner =>
+    (args, opts) =>
+      broken(args) ? answer : spawnGit(args, opts);
+  const timedOut: GitResult = { status: null, stdout: "", stderr: "", error: "ETIMEDOUT", timedOut: true };
+
+  /** A finding reported on `src/a.ts` at `feat`, then the file removed with `after` put in place. */
+  function removed(name: string, before: string, after: Record<string, string>, git_?: GitRunner) {
+    const { home, repo } = setup(name, CLEAN);
+    commit(repo, { "src/old.ts": "export const kept = 1;\n" }, "old");
+    branch(repo, "feat");
+    commit(repo, { "src/a.ts": before }, "a");
+    review(home, repo, [found]);
+    git(repo, "rm", "-q", "src/a.ts");
+    commit(repo, after, "remove");
+    return review(home, repo, [], { reviewed: [], ...(git_ ? { git: git_ } : {}) });
+  }
+
+  test.each([
+    ["moved into a new file that git does not call a rename", BROKEN, { "src/b.ts": `${others}\n  ${BAD}\n` }],
+    ["moved into a file that was already there", BROKEN, { "src/old.ts": `export const kept = 1;\n${BAD}\n` }],
+    ["holding a short line, while a file was added", long("i++;"), { "src/b.ts": "export const b = 1;\n" }],
+  ])("a removed file %s is unknown", (_, before, after) => {
+    expect(removed("moved", before, after)).toMatchObject({ settled: [], unknown: 1 });
+  });
+
+  test("a removed file whose cited line no new content holds is probably fixed", () => {
+    expect(statuses(removed("gone", BROKEN, { "src/b.ts": "export const b = 1;\n" }))).toEqual(["probably-fixed"]);
+  });
+
+  test.each([
+    ["the rename lookup fails", (args: string[]) => args.includes("--name-status")],
+    ["the content lookup fails", (args: string[]) => args.includes("--no-renames")],
+  ])("a removed file is unknown when %s", (_, broken) => {
+    expect(removed("lookup", BROKEN, {}, faulty(broken, timedOut))).toMatchObject({ settled: [], unknown: 1 });
+  });
+
+  test.each([
+    ["does not know the commit", { status: 128, stdout: "", stderr: "fatal: bad object" }],
+    ["times out", timedOut],
+  ])("a head whose order git %s settles nothing and is not the last run", (_, answer) => {
+    const { home, repo } = setup("unordered", CLEAN);
+    branch(repo, "feat");
+    commit(repo, { "src/a.ts": BROKEN }, "a");
+    review(home, repo, [found]);
+    commit(repo, { "src/a.ts": CLEAN }, "fix");
+    const next = review(home, repo, [], { git: faulty((args) => args[0] === "merge-base", answer) });
+    expect(next).toMatchObject({ settled: [], unknown: 1 });
+    expect(next.annotation.lastRun).toBeUndefined();
+  });
+
+  test("the surviving copy of two identical adjacent lines is not fixed by the other's removal", () => {
+    const { home, repo } = setup("adjacent", CLEAN);
+    branch(repo, "feat");
+    commit(repo, { "src/a.ts": long("i++;\ni++;") }, "a");
+    review(home, repo, [found]);
+    commit(repo, { "src/a.ts": long("i++;") }, "drop one");
+    expect(review(home, repo, [])).toMatchObject({ settled: [], unknown: 1 });
+  });
+
+  test("a unique cited line that gains a copy far down the file is unknown, not not-repeated", () => {
+    const { home, repo } = setup("copied", long(BAD));
+    branch(repo, "feat");
+    const first = commit(repo, { "src/a.ts": long(BAD, "export const a = 1;") }, "a");
+    review(home, repo, [found]);
+    commit(repo, { "src/a.ts": long(BAD, `  ${BAD}`) }, "copy");
+    expect(review(home, repo, [], { base: first })).toMatchObject({ settled: [], unknown: 1 });
   });
 });
 
@@ -414,7 +491,8 @@ describe("saveRun when pruning fails", () => {
     const home = temp("wachiman-hist-home-");
     const repo = emptyRepo();
     git(repo, "remote", "add", "origin", "https://github.com/o/prune.git");
-    commit(repo, { "src/a.ts": "export {};\n" }, "base");
+    const earlier = commit(repo, { "src/a.ts": "export {};\n" }, "base");
+    commit(repo, { "src/a.ts": "export const next = 1;\n" }, "next");
     const repository = repositoryKey(repo);
     const root = historyRoot(home);
     const old = {
@@ -424,7 +502,7 @@ describe("saveRun when pruning fails", () => {
       repository,
       result: {
         format: "wachiman.review-result/1",
-        change: { head: { sha: "a".repeat(40), ref: "main" } },
+        change: { head: { sha: earlier, ref: "main" } },
         coverage: { reviewed: [], expected: [], skipped: [] },
         findings: [],
       },
@@ -465,7 +543,7 @@ describe("saveRun when pruning fails", () => {
       now,
       warn: (l) => warnings.push(l),
     });
-    expect(annotation.lastRun?.head).toBe("a".repeat(40));
+    expect(annotation.lastRun?.head).toBe(earlier);
     // The old run was removed before the verdicts cleanup failed; the new one is on disk.
     expect(readRuns(root, repository.key, () => {}).map((r) => r.result.change.head.sha)).toEqual([sha]);
     expect(warnings).toHaveLength(1);

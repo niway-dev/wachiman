@@ -166,13 +166,13 @@ export function countVerdicts(findings: ReplayedFinding[]): VerdictCounts {
 
 /**
  * The state after `runs` (in `savedAt` order) and the developer's verdicts, one row per first id. A
- * run settles, or calls unknown, only a finding its own series has seen: runs saved before series
- * could say that of another branch's findings.
+ * run settles, or calls unknown, only a finding its own series reported last: runs saved before series
+ * could say that of another branch's findings, and two branches of them can share a first id.
  */
 export function replay(runs: HistoryRun[], verdicts: Map<string, VerdictLine>): Replayed {
   const state = new Map<string, TrackedFinding>();
   const sources = new Map<string, FindingSource[] | undefined>();
-  const seenInSeries = new Map<string, Set<string>>();
+  const lastSeries = new Map<string, string>();
   for (const run of runs) {
     const head = run.result.change.head.sha;
     const series = seriesOf(run);
@@ -180,7 +180,7 @@ export function replay(runs: HistoryRun[], verdicts: Map<string, VerdictLine>): 
       const t = run.tracking[i];
       if (!t) return;
       sources.set(t.firstId, "sources" in f ? f.sources : undefined);
-      seenInSeries.set(t.firstId, (seenInSeries.get(t.firstId) ?? new Set()).add(series));
+      lastSeries.set(t.firstId, series);
       state.set(t.firstId, {
         firstId: t.firstId,
         firstHead: t.firstHead,
@@ -201,7 +201,7 @@ export function replay(runs: HistoryRun[], verdicts: Map<string, VerdictLine>): 
         reopened: t.reopened,
       });
     });
-    const own = (id: string) => (seenInSeries.get(id)?.has(series) ? state.get(id) : undefined);
+    const own = (id: string) => (lastSeries.get(id) === series ? state.get(id) : undefined);
     for (const s of run.settled ?? []) {
       const t = own(s.firstId);
       if (t) t.status = s.status;

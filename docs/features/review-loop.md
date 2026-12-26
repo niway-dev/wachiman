@@ -1,7 +1,7 @@
 ---
 title: Review loop
 description: `wachiman loop` runs one local review round per call and says whether the agent should keep fixing; the CLI keeps the books and never edits code.
-lastVerified: 2026-12-25
+lastVerified: 2026-12-26
 paths:
   - src/loop/
   - skills/wachiman-loop/SKILL.md
@@ -26,10 +26,11 @@ including when to ask the owner and how to record [repository memory](repository
    history id, the name the agent and the CLI share.
 3. A round with no new commit makes no model call: it re-reads the verdicts and reports again.
 4. The loop sets each finding's status from the round's own result and the code: reported again is
-   `open`; its file deleted is `probably-fixed`; in a file the round read, not reported and its cited
+   `open`; its file deleted, and the code not moved elsewhere, is `probably-fixed`; in a file the round read, not reported and its cited
    line edited or gone is `probably-fixed`, still there is `not-repeated` (still counts); a file the
    round did not read keeps its status. The line is judged as [finding tracking](finding-tracking.md)
-   judges it, from the head and path it was last reported at.
+   judges it, from the head and path it was last reported at; where the history would say `unknown` for
+   ambiguous evidence, the loop keeps the status.
 5. `evaluate` (`stop-rule.ts`, pure) keeps the loop open while a Blocker or Fix is `new`, `open` or
    `not-repeated`, not refuted by the verifier, and not judged `wrong` with a reason.
 6. A round prints, as terminal text or JSON (`wachiman.loop-round/1`): the round number, the findings

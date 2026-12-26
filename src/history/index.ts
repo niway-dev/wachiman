@@ -5,7 +5,7 @@
 import { spawnGit, type GitRunner } from "../evidence";
 import type { ReviewInput, ReviewResult } from "../engine";
 import type { HistoryAnnotation } from "../sinks/common";
-import { diffBlobLine, isLineInPatchHunks, pathExistsInCommit, renamesBetween } from "./diff-lines";
+import { diffBlobLine, isLineInPatchHunks, pathExistsInCommit, removedWithoutMove, renamesBetween } from "./diff-lines";
 import { lineHashOf, readHeadFileLines, stripWhitespace, titleKey } from "./fingerprint";
 import { reconcile, replay, type TrackedFinding } from "./match";
 import { LEGACY_REPO_SERIES, resolveSeries, seriesOf } from "./series";
@@ -50,21 +50,21 @@ export function saveRun(p: SaveRunParams): HistoryAnnotation {
   const treeHeads = new Set(seriesRuns.filter((r) => r.result.change.kind === "working-tree").map((r) => r.result.change.head.sha));
   const ephemeral = (sha: string) => p.result.change.kind === "working-tree" || treeHeads.has(sha);
 
-  const ancestry = new Map<string, boolean>();
-  // Exit 0 = ancestor (or the same commit); 1 = not; anything else (an unknown commit) cannot be proven.
+  const ancestry = new Map<string, boolean | undefined>();
+  // Exit 0 = ancestor (or the same commit), 1 = not; anything else (an unknown commit, a timeout) is no answer.
   const isAncestor = (a: string, b: string) => {
     const pair = `${a} ${b}`;
-    let known = ancestry.get(pair);
-    if (known === undefined) {
-      known = git(["merge-base", "--is-ancestor", a, b], { cwd: p.repoDir, timeoutMs: 30_000 }).status === 0;
-      ancestry.set(pair, known);
+    if (!ancestry.has(pair)) {
+      const { status } = git(["merge-base", "--is-ancestor", a, b], { cwd: p.repoDir, timeoutMs: 30_000 });
+      ancestry.set(pair, status === 0 ? true : status === 1 ? false : undefined);
     }
-    return known;
+    return ancestry.get(pair);
   };
   // A branch is amended and rebased, so only a head ahead of this one is out of order there. A run that
-  // names no branch may come from any line of history, so it has to be behind this one.
+  // names no branch may come from any line of history, so it has to be behind this one. With no answer
+  // from git, neither is proven.
   const inOrder = (lastHead: string) =>
-    series === LEGACY_REPO_SERIES ? isAncestor(lastHead, head) : lastHead === head || !isAncestor(head, lastHead);
+    series === LEGACY_REPO_SERIES ? isAncestor(lastHead, head) === true : lastHead === head || isAncestor(head, lastHead) === false;
 
   const renames = new Map<string, Map<string, string>>();
   const resolvePath = (t: TrackedFinding) => {
@@ -81,7 +81,7 @@ export function saveRun(p: SaveRunParams): HistoryAnnotation {
     // Before the coverage check: a deleted file is in no batch. Deleted since it was last seen, not merely
     // absent: a finding can be about a removed file.
     if (pathExistsInCommit(p.repoDir, head, path, git) === false && pathExistsInCommit(p.repoDir, t.lastHead, t.path, git) === true)
-      return "probably-fixed";
+      return removedWithoutMove(p.repoDir, t.lastHead, t.path, head, t.lineText, git) ? "probably-fixed" : "unknown";
     if (!reviewed) return "unknown";
 
     // Where the cited code is now.
@@ -98,15 +98,16 @@ export function saveRun(p: SaveRunParams): HistoryAnnotation {
     } else {
       // A short or repeated line has no text to search for: follow its number through the diff.
       const line = diffBlobLine(p.repoDir, t.lastHead, t.path, head, path, t.line, git);
-      if (line.kind === "error") return "unknown";
+      if (line.kind === "unknown") return "unknown";
       if (line.kind === "edited") return "probably-fixed";
       now = [line.mappedLine];
     }
 
-    // The reviewer only had the chance to repeat it if it read that line: the same range again, or a line of this diff.
+    // The reviewer only had the chance to repeat it if it read that line: the same range again, or a line of
+    // this diff. With several copies of the line, which one is the cited code is unknown, so all of them.
     if (base !== undefined && t.lastBaseSha === base && t.lastHead === head) return "not-repeated";
     const patch = fileByPath.get(path)?.patch;
-    return now.some((line) => isLineInPatchHunks(patch, line)) ? "not-repeated" : "unknown";
+    return now.every((line) => isLineInPatchHunks(patch, line)) ? "not-repeated" : "unknown";
   };
 
   const out = reconcile({
