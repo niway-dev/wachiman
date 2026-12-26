@@ -9,8 +9,8 @@
 export type ProviderErrorClass = "billing" | "auth" | "rate_limit" | "other";
 
 /**
- * The patterns, checked in this order; the first class with a match wins. All are matched
- * case-insensitively.
+ * The patterns, checked in this order; the first class with a match wins. Only the UNAUTHENTICATED
+ * status token is case-sensitive.
  *
  * See errors.test.ts for live captures and messages read from CLI binaries. Add new live
  * refusals there before adjusting these lists. A bare
@@ -26,13 +26,13 @@ const PATTERNS: { class: Exclude<ProviderErrorClass, "other">; patterns: RegExp[
     patterns: [
       /credit balance/i, // "Your credit balance is too low to access the Anthropic API."
       /spend limit/i,
-      // Claude's "fast limit" warning only pauses fast mode. Standard speed remains available.
-      // Leave rate and free usage limits to the retryable group below.
-      /\byou['’]ve (?:hit|reached) your (?!free usage limit\b)(?:(?!(?:fast|rate)\b)[a-z0-9-]{1,20} ){0,2}limit\b/i,
+      // See docs/features/providers.md for quota windows and Claude cooldowns.
+      /^[ \t]*(?:(?:api )?error:[ \t]*)?you['’]ve (?:hit|reached) your (?:(?!(?:fast|rate|free)\b)[a-z0-9-]{1,20} ){0,2}limit\b/im,
       /\bmodel quota reached\b/i,
       /\byou have exhausted your capacity on this model\b/i,
-      // A long quota reset outlasts the single backoff even if the message also says 429.
-      /\bresource_exhausted\b.*?\bquota\b.{0,100}?\bresets? in [1-9]\d*\s*(?:hours?\b|days?\b|[hd](?=\b|\d))/i,
+      /\bresource_exhausted\b[^.!?]{0,120}?\b(?:daily|weekly|monthly) quota\b/i,
+      /\bresource_exhausted\b[^.!?]{0,120}?\bquota\b[\s\S]{0,120}?\bper\s{1,8}(?:day|week|month)\b/i,
+      /\bresource_exhausted\b[^.!?]{0,120}?\bquota\b[\s\S]{0,100}?\bresets?\s{1,8}in\s{1,8}[1-9]\d{0,5}\s{0,8}(?:hours?\b|days?\b|[hd](?=\b|\d))/i,
       /(?<!free[\s_-])usage limit/i,
       /usage_limit_reached/i,
       /purchase credits/i,
@@ -42,7 +42,7 @@ const PATTERNS: { class: Exclude<ProviderErrorClass, "other">; patterns: RegExp[
     class: "auth",
     patterns: [
       /authentication_error/i,
-      /\bunauthenticated:/i,
+      /\bUNAUTHENTICATED:/,
       /invalid x-api-key/i,
       /invalid api key/i,
       /invalid_api_key/i,

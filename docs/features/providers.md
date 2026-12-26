@@ -301,9 +301,14 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
   slugs or a repo needs a different model family routed to Codex.
 - **Explicit account limits take precedence over temporary throttling.** Claude subscription
   refusals and Antigravity model quota refusals count as `billing` because a short backoff cannot
-  restore the account. *Rejected:* treating every `RESOURCE_EXHAUSTED` as billing. A per-minute
-  limit can clear on retry. *Reopen when:* a live refusal contradicts the binary fixtures or
-  a provider exposes the reset window as a structured field.
+  restore the account. A daily, weekly or monthly quota or a reset in hours or days outlasts
+  the retry. Antigravity joins errors and stderr on separate lines, so the classifier checks
+  nearby text across line breaks. Claude's fast-mode cooldown still allows standard speed.
+  Rate limits and free usage limits stay retryable. A refusal counts only at the start of a line,
+  because the text of a failed call can quote the reviewed product. *Rejected:* treating every
+  `RESOURCE_EXHAUSTED` as billing. A per-minute limit can clear on retry. *Reopen when:* a live
+  refusal contradicts the binary fixtures or a provider exposes the reset window as a structured
+  field.
 - **OpenAI underscore error codes share the Anthropic provider-error classes.** `usage_limit_reached`
   maps to `billing`; `invalid_api_key`, `refresh_token_reused`, `refresh_token_revoked`,
   `token_expired` and `access token could not be refreshed` map to `auth`. *Rejected:* relying on

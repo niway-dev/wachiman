@@ -27,6 +27,8 @@ describe("classifyProviderError", () => {
     // Constructed from the binary's "Sonnet limit" label, plus a synthetic two-word model.
     "You've hit your Sonnet limit",
     "You’ve reached your Future Pro limit",
+    "stderr follows\n  Error: You've hit your weekly limit",
+    "  API Error: You’ve reached your Fable limit",
     // agy 1.6.4 binary, not live captures.
     "Model quota reached",
     "You have exhausted your capacity on this model",
@@ -35,6 +37,14 @@ describe("classifyProviderError", () => {
     "RESOURCE_EXHAUSTED: quota will reset in 1 day",
     "RESOURCE_EXHAUSTED (code 429): quota resets in 3h15m",
     "RESOURCE_EXHAUSTED (code 429): Model quota reached",
+    "RESOURCE_EXHAUSTED (code 429):\nYour quota resets in 2 hours",
+    "RESOURCE_EXHAUSTED\nstatus ERROR\nYour quota will reset in 1 day",
+    "RESOURCE_EXHAUSTED: Quota exceeded for quota metric ... per day",
+    "RESOURCE_EXHAUSTED: Quota exceeded for requests per week",
+    "RESOURCE_EXHAUSTED: Quota exceeded for requests per month",
+    "RESOURCE_EXHAUSTED: daily quota exceeded",
+    "RESOURCE_EXHAUSTED: weekly quota exceeded",
+    "RESOURCE_EXHAUSTED: monthly quota exceeded",
   ])("account refusal: %s", (text) => {
     expect(classifyProviderError(text)).toBe("billing");
   });
@@ -47,6 +57,12 @@ describe("classifyProviderError", () => {
     "quota check is missing",
     "The quota resets in 2 hours according to the test",
     "Reject unauthenticated requests",
+    "- Unauthenticated: returns 200 instead of 401",
+    "unauthenticated: example",
+    'the banner says "You\'ve reached your upload limit"',
+    "You've hit your fast-mode limit",
+    "You've hit your free-tier limit",
+    "You've hit your rate-based limit",
   ])("review prose: %s", (text) => {
     expect(classifyProviderError(text)).toBe("other");
   });
@@ -81,6 +97,7 @@ describe("classifyProviderError", () => {
     "Not logged in · Please run /login",
     // agy 1.6.4 binary status with synthetic detail.
     "UNAUTHENTICATED: sign in again",
+    "status ERROR\nUNAUTHENTICATED: sign in again",
     "invalid_api_key",
     "refresh_token_reused",
     "refresh_token_revoked",
@@ -98,6 +115,12 @@ describe("classifyProviderError", () => {
     // Synthetic retryable messages.
     "RESOURCE_EXHAUSTED (code 429): Quota exceeded per minute",
     "RESOURCE_EXHAUSTED (code 429): quota resets in 30 seconds",
+    "RESOURCE_EXHAUSTED: Quota exceeded for quota metric ... per second",
+    "RESOURCE_EXHAUSTED: Quota exceeded for quota metric ... per minute",
+    "RESOURCE_EXHAUSTED: try again. The test quota resets in 2 hours",
+    "RESOURCE_EXHAUSTED " + "x".repeat(256) + " quota resets in 2 hours",
+    "You've hit your free-usage limit",
+    "You've hit your rate-limit",
     "last status: 429 Too Many Requests",
     "You've hit your free usage limit",
     "You've hit your rate limit",
@@ -116,6 +139,11 @@ describe("classifyProviderError", () => {
   ])("rate_limit: %s", (text) => {
     expect(classifyProviderError(text)).toBe("rate_limit");
   });
+
+  test("repeated statuses in 200 kB of text do not cause a quadratic scan", () => {
+    const text = "RESOURCE_EXHAUSTED: ".repeat(10_000);
+    expect(classifyProviderError(text)).toBe("rate_limit");
+  }, 1000);
 
   test("is case-insensitive", () => {
     expect(classifyProviderError("CREDIT BALANCE IS TOO LOW")).toBe("billing");
