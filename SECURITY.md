@@ -76,7 +76,7 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
   `CLAUDE_CODE_OAUTH_TOKEN`, a token made with `claude setup-token`
   ([Anthropic's page](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token)).
   When it is present the agent gets it and never the API key; the engine only passes the variable
-  to the unmodified `claude` binary, never reads `~/.claude` or the keychain, and never calls the
+  to the unmodified `claude` binary, never reads Claude credential files or the keychain, and never calls the
   API with the token itself ([model providers](docs/features/providers.md#decisions)).
   What changes for the trust assumptions: the token is tied to one person's subscription and shares
   that plan's usage limits; anyone who can change the workflow on a branch of the same repository can

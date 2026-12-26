@@ -42,9 +42,10 @@ itself sends nothing. Claude Code's own metrics, error reports, feedback survey,
 marketplace auto-install are switched off in every call (see section 7 for what is verified).
 
 **The local transcript.** Claude Code normally keeps each session's transcript, which holds the
-reviewed code, in plain text under the profile's `projects/` folder for 30 days. Wachiman passes
-`--no-session-persistence` to every call, so no transcript is written. Wachiman itself keeps
-nothing either, unless you turn on the history (section 5).
+reviewed code, in plain text under the profile's `projects/` folder for 30 days. For [calls that can resume](providers/claude-code.md#when-the-turn-cap-stops-a-call),
+Claude writes a temporary transcript there. Wachiman removes it when the call ends, including on
+Ctrl-C. A crash or forced kill of Wachiman can leave it behind. Other local calls use
+`--no-session-persistence`. Review history is a separate opt-in (section 5).
 
 A request to your employer can be this short:
 
@@ -53,7 +54,8 @@ I would like to run Wachiman (https://github.com/niway-dev/wachiman) on my lapto
 branches before I open pull requests. It runs Claude Code under my <personal Pro | company Team>
 Claude account, with training turned off, and Anthropic keeps the data for 30 days. It sends the
 branch's diff and the files the model reads to Anthropic only; nothing goes to GitHub or anywhere
-else, no transcript is kept on disk, no review text is stored unless I turn the history on, and a local log of what each run costs (figures, file paths and branch names, no code) stays on this machine. Can I use it on <repository>?
+else. Claude can write a temporary transcript during each call. Wachiman removes it at the end,
+though a crash may leave it behind. Review history is optional. A local log of what each run costs (figures, file paths and branch names, no code) stays on this machine. Can I use it on <repository>?
 ```
 
 ## 3. Install

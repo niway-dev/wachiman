@@ -518,7 +518,7 @@ describe("wachiman local", () => {
     for (const [name, value] of Object.entries(SUBSCRIPTION_ENV)) expect(env[name]).toBe(value);
     for (const name of ["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "GH_TOKEN", "GITHUB_TOKEN"]) expect(env).not.toHaveProperty(name);
     const args = (r.read("args") ?? "").split("\n");
-    for (const flag of ["--no-session-persistence", "--restricted", "--strict-mcp-config"]) expect(args).toContain(flag);
+    for (const flag of ["--session-id", "--restricted", "--strict-mcp-config"]) expect(args).toContain(flag);
     expect(args[args.indexOf("--tools") + 1]).toBe("Read,Glob,Grep");
     const dirs = (r.read("dirs") ?? "").split("\n").filter(Boolean);
     expect(dirs.length).toBe(2);

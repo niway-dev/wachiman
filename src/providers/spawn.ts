@@ -32,6 +32,8 @@ export function spawnCapture(
     timeoutMs: number;
     maxBuffer: number;
     killSignal?: NodeJS.Signals;
+    /** For callers that need to stop the child and clean up its session on interruption. */
+    onSpawn?: (pid: number, cancel: () => void) => void;
     /**
      * Called with each stdout chunk as it arrives. `cancel(code)` kills the child through the same
      * path as the time limit and makes the outcome carry `error.code` (default `ECANCELLED`).
@@ -103,6 +105,7 @@ export function spawnCapture(
         setTimeout(() => finish(status, signal), PIPE_GRACE_MS).unref();
       }
     });
+    if (child.pid !== undefined) opts.onSpawn?.(child.pid, cancel);
     child.stdin.end(opts.input);
   });
 }

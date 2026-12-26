@@ -163,7 +163,7 @@ const scrub = (text: string) =>
   text
     .replace(/(wachiman-review|wachiman-snapshot|wachiman-site|wachiman-home|wachiman-user)-[A-Za-z0-9]+/g, "$1-X")
     .replace(/\b[0-9a-f]{7,40}\b/g, "SHA");
-const scrubArgs = (args: string[]) => args.map(scrub);
+const scrubArgs = (args: string[]) => args.map((arg, i) => (args[i - 1] === "--session-id" ? "SESSION" : scrub(arg)));
 
 const SECTION = "## Workspace contracts and sibling repositories";
 /** How many directories a batch is given with no feature at all: the head, and whatever else the provider adds. */

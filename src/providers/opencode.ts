@@ -29,6 +29,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { TokenUsage } from "../cost";
 import { containsSecretValue } from "../secrets";
+import { CLOSING_ATTEMPTS, CLOSING_MIN_MS, CLOSING_STEPS, closingMessage } from "./closing";
 import { InterruptedError } from "./claude-code";
 import { classifyProviderError, type ProviderErrorClass } from "./errors";
 import { CACHE_WRITE_MULTIPLIER, parsePrice, type Price } from "./codex";
@@ -1288,14 +1289,8 @@ const SLEEP = (ms: number) => new Promise<void>((resolvePromise) => setTimeout(r
 const JSON_SYSTEM_PROMPT =
   "You have read-only tools (read, glob, grep). Batch independent file reads and greps in parallel turns when exploring. When finished, respond with ONLY a single valid JSON object matching the requested schema: omit optional keys instead of setting them to null, include no extra keys, and do not wrap JSON in markdown fences.";
 
-/** Steps of the closing message: one to write the answer, and OpenCode's forced last step behind it. */
-const CLOSING_STEPS = 2;
-/** Below this much time left, a closing message would be killed before it answered. */
-const CLOSING_MIN_MS = 20_000;
 /** A call that took fewer steps than this did no reading worth keeping: it is retried or failed as before. */
 const CLOSING_MIN_STEPS = 4;
-/** Closing messages per call: the second one answers a first closing answer that was still not valid. */
-const CLOSING_ATTEMPTS = 2;
 
 /**
  * The message that asks a finished session for its answer, or `undefined` when the call already
@@ -1314,8 +1309,7 @@ export function closingPrompt(events: ReturnType<typeof readEvents>, schema: obj
       )
     : undefined;
   if (resolved?.value !== undefined) return undefined;
-  const why = resolved?.diagnostic ? ` Your last reply was not accepted: ${resolved.diagnostic}.` : "";
-  return `Your reading time is over: do not call any tool.${why} Reply now with ONLY the single valid JSON object for the schema you were given, from what you have already read. Report only what you verified; where the schema lets you mark something as not checked, do that for whatever you did not reach instead of guessing. No prose, no markdown fences.`;
+  return closingMessage(resolved?.diagnostic);
 }
 
 /**

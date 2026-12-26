@@ -8,7 +8,9 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UsageError } from "../config";
-import type { TokenUsage } from "../cost";
+import { addUsage, NO_USAGE, type TokenUsage } from "../cost";
+import { claudeSession } from "./claude-session";
+import { CLOSING_ATTEMPTS, CLOSING_MIN_MS, CLOSING_STEPS, closingMessage } from "./closing";
 import { assembleSplitUserPrompt, locatePrompt } from "./locate";
 import { classifyProviderError } from "./errors";
 import { execChildEnv, execSettings } from "../exec/sandbox";
@@ -26,6 +28,8 @@ import {
 } from "./types";
 
 const BINARY = "claude";
+/** Same floor as the engine's MIN_BATCH_USD, without importing the engine into an adapter. */
+const CLOSING_MIN_USD = 0.05;
 const SETTINGS_FILE = "claude-code.settings.json";
 const KEY_SHAPE = /sk-ant-[a-z0-9]+-[A-Za-z0-9_-]{20,}/;
 
@@ -221,7 +225,9 @@ export function buildClaudeArgs(opts: {
   /** Static system instructions (`--system-prompt`), passed only for split requests. */
   systemPrompt?: string;
   prompt?: string;
-  /** False in subscription mode: `--no-session-persistence` keeps the transcript out of the profile's `projects/`. */
+  sessionId?: string;
+  resume?: boolean;
+  /** False for non-resumable subscription calls: `--no-session-persistence` keeps the transcript out of the profile's `projects/`. */
   sessionPersistence?: boolean;
   /**
    * `wachiman local --exec` only: the bounded `Bash(<command>:*)` rules the call may run. Unset (every
@@ -252,6 +258,7 @@ export function buildClaudeArgs(opts: {
     exec ? [tools, ...opts.execTools!].join(",") : tools,
     "--disallowedTools",
     exec ? "Read(//proc/**),Grep(//proc/**),Glob(//proc/**)" : "Bash,Read(//proc/**),Grep(//proc/**),Glob(//proc/**)",
+    ...(opts.sessionId ? [opts.resume ? "--resume" : "--session-id", opts.sessionId] : []),
     ...(opts.sessionPersistence === false ? ["--no-session-persistence"] : []),
     ...(opts.systemPrompt === undefined ? [] : ["--system-prompt", opts.systemPrompt]),
     "--output-format",
@@ -262,6 +269,7 @@ export function buildClaudeArgs(opts: {
 }
 
 interface ClaudeResult {
+  session_id?: string;
   is_error: boolean;
   subtype: string;
   /** Claude Code 2.1.316 also sends this (`max_turns` for the turn cap). */
@@ -271,7 +279,7 @@ interface ClaudeResult {
   duration_ms: number;
   result?: string;
   structured_output?: unknown;
-  /** Token counts of the whole call; `input_tokens` excludes the cache fields. */
+  /** Token counts of this process; `input_tokens` excludes the cache fields. */
   usage?: {
     input_tokens?: number;
     output_tokens?: number;
@@ -400,10 +408,8 @@ export class ClaudeCodeProvider implements ProviderAdapter {
     const prompt = split
       ? assembleSplitUserPrompt(request, request.cwd, request.addDirs, { shell: false })
       : locatePrompt(request.prompt, request.cwd, request.addDirs, { shell: false });
-    const args = buildClaudeArgs({
+    const base = {
       addDirs: [request.cwd, ...request.addDirs],
-      budgetUsd: request.maxBudgetUsd,
-      maxTurns: request.maxTurns,
       model: this.opts.model,
       effort: this.opts.effort ?? DEFAULT_EFFORT,
       settings: exec ? writeExecSettings(workDir, request.execTools!) : findEngineSettings(this.settingsDir),
@@ -411,27 +417,90 @@ export class ClaudeCodeProvider implements ProviderAdapter {
       ...(exec ? { execTools: request.execTools } : {}),
       schema: request.outputSchema,
       ...(split ? { systemPrompt: request.systemPrompt } : {}),
-      prompt: request.promptViaStdin ? undefined : prompt,
-      sessionPersistence: !this.subscription,
-    });
+    };
     const timeoutMs = request.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_S * 1000;
+    const session =
+      request.outputSchema && request.maxTurns !== undefined && timeoutMs > CLOSING_MIN_MS && request.maxBudgetUsd >= CLOSING_MIN_USD
+        ? claudeSession(workDir, childEnv)
+        : undefined;
     const started = Date.now();
-    let run: SpawnOutcome;
-    try {
-      run = await spawnCapture(this.binary, args, {
+    const invoke = async (input: string, budgetUsd: number, remainingMs: number, resume: boolean) => {
+      const args = buildClaudeArgs({
+        ...base,
+        budgetUsd,
+        maxTurns: resume ? CLOSING_STEPS : request.maxTurns,
+        prompt: request.promptViaStdin ? undefined : input,
+        sessionPersistence: !!session || !this.subscription,
+        ...(session ? { sessionId: session.id, resume } : {}),
+      });
+      const run = await spawnCapture(this.binary, args, {
         cwd: workDir,
-        input: request.promptViaStdin ? prompt : undefined,
+        input: request.promptViaStdin ? input : undefined,
         env: childEnv,
         maxBuffer: 64 * 1024 * 1024,
-        // The kill is immediate, with no graceful exit to escalate from: `claude -p` prints its
-        // result only when it ends, so a SIGTERM grace period would save nothing.
-        timeoutMs,
+        timeoutMs: remainingMs,
         killSignal: "SIGKILL",
+        onSpawn: session?.onSpawn,
       });
+      if (session?.interrupted) throw new InterruptedError(`claude was stopped by ${session.interrupted}`);
+      return this.resultOf(run, remainingMs, Date.now() - started);
+    };
+    try {
+      const first = await invoke(prompt, request.maxBudgetUsd, timeoutMs, false);
+      if (!session || first.terminalReason !== "turns" || (first.raw as ClaudeResult).session_id !== session.id) return first;
+
+      // A resume reports session dollars, but only this process's turns and usage. The
+      // CLI enforces --max-budget-usd against the new process alone.
+      let result = first;
+      let diagnostic: string | undefined;
+      for (let attempt = 0; attempt < CLOSING_ATTEMPTS; attempt++) {
+        const remainingMs = timeoutMs - (Date.now() - started);
+        const remainingUsd = request.maxBudgetUsd - result.costUsd;
+        if (!result.costKnown || remainingMs <= CLOSING_MIN_MS || remainingUsd < CLOSING_MIN_USD) break;
+        let closed: ProviderResult;
+        try {
+          closed = await invoke(closingMessage(diagnostic), remainingUsd, remainingMs, true);
+        } catch (error) {
+          if (error instanceof InterruptedError) throw error;
+          return { ...result, costKnown: false, durationMs: Date.now() - started };
+        }
+        const raw = closed.raw as ClaudeResult;
+        const sameSession = raw.session_id === session.id;
+        const known = sameSession && !!closed.costKnown && closed.costUsd >= result.costUsd;
+        const totals = {
+          costKnown: known,
+          costUsd: known ? closed.costUsd : result.costUsd,
+          turns: result.turns + closed.turns,
+          usage: addUsage(result.usage ?? NO_USAGE, closed.usage ?? NO_USAGE),
+          durationMs: closed.terminalReason === "timeout" ? closed.durationMs : result.durationMs + closed.durationMs,
+        };
+        result = { ...first, ...totals };
+        if (!sameSession) break;
+        if (raw.subtype === "error_max_structured_output_retries") {
+          diagnostic = "the answer did not match the required schema";
+          continue;
+        }
+        if (closed.terminalReason !== "success" && closed.terminalReason !== "turns") break;
+        if (closed.terminalReason === "success") {
+          // OpenCode imports InterruptedError from here. Load its validator only on this path.
+          const { matchesSchema } = await import("./opencode");
+          if (closed.structuredOutput !== undefined && matchesSchema(closed.structuredOutput, request.outputSchema)) {
+            return { ...closed, ...totals };
+          }
+          diagnostic = closed.structuredOutput === undefined ? "missing structured answer" : "the answer did not match the required schema";
+        }
+      }
+      return result;
     } finally {
-      rmSync(workDir, { recursive: true, force: true });
+      try {
+        rmSync(workDir, { recursive: true, force: true });
+      } finally {
+        session?.dispose();
+      }
     }
-    const durationMs = Date.now() - started;
+  }
+
+  private resultOf(run: SpawnOutcome, timeoutMs: number, durationMs: number): ProviderResult {
     if ((run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") {
       // Nothing was printed, so the spend is unknown: say so, and let the engine count the cap.
       return {
