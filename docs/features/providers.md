@@ -299,7 +299,7 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
   Antigravity and OpenCode checks. The same helper backs local verifier checks. *Rejected:* applying
   any file model and letting preflight reject it later. *Reopen when:* Codex accepts `#variant`
   slugs or a repo needs a different model family routed to Codex.
-- **The last Codex turn determines whether a stream error still applies.** Codex 0.174.0 emitted
+- **Only a completed Codex turn clears the latest failure.** Codex 0.174.0 emitted
   `error` while reconnecting to a local stub, then completed with a valid answer. Keeping the first
   error would make the engine discard that answer and retry. *Rejected:* matching the wording of
   reconnect notices, which can also precede a failure. *Reopen when:* Codex distinguishes retries

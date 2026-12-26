@@ -145,9 +145,9 @@ not been checked with a packet capture.
 ## Reconnects
 
 Codex can emit an `error` while it retries a disconnected stream. If the turn then completes
-and Codex exits successfully with a valid answer, Wachiman keeps the answer. A `turn.failed`
-supplies the failure reason. An unresolved `error` in the last turn or a nonzero exit still
-fails the call. Usage includes every reported turn.
+and Codex exits successfully with a valid answer, Wachiman keeps the answer. The latest `error` or
+`turn.failed` supplies the failure reason until a `turn.completed` clears it. Starting another
+turn does not clear it. A nonzero exit still fails the call. Usage includes every reported turn.
 
 We tested Codex CLI 0.174.0 against a local Responses API stub that cut the first stream and
 answered the second request. The adapter returned the structured answer and counted the

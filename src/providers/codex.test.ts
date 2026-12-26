@@ -206,13 +206,13 @@ describe("readEvents", () => {
     expect(readEvents([reconnect, '{"type":"turn.completed"}'].join("\n"))).toMatchObject({ failure: null, completedTurns: 0 });
   });
 
-  test("only the last turn decides failure while usage accumulates across turns", () => {
+  test("the latest failure survives until completion while usage accumulates across turns", () => {
     const unfinished = [recoveredTurn, '{"type":"turn.started"}', reconnect, reconnect.replace("1/3", "2/3")].join("\n");
     const usage = { input_tokens: 100, output_tokens: 10 };
-    expect(readEvents(unfinished)).toMatchObject({ failure: "Reconnecting... 1/3 (stream disconnected before completion)", usage });
+    expect(readEvents(unfinished)).toMatchObject({ failure: "Reconnecting... 2/3 (stream disconnected before completion)", usage });
     const failed = unfinished + '\n{"type":"turn.failed","error":{"message":"connection lost"}}';
     expect(readEvents(failed)).toMatchObject({ failure: "connection lost", usage });
-    expect(readEvents(failed + '\n{"type":"turn.started"}\n{"type":"error","message":"offline"}').failure).toBe("offline");
+    expect(readEvents(failed + '\n{"type":"error","message":"offline"}').failure).toBe("offline");
     expect(readEvents(failed + "\n" + recoveredTurn)).toMatchObject({ failure: null, usage: { input_tokens: 200, output_tokens: 20 } });
   });
 
@@ -440,20 +440,28 @@ exit ${status}`);
     });
   }
 
-  test("an unresolved error after a completed turn fails even with an answer and exit zero", async () => {
-    const binary = stubBinary(`
+  for (const [ending, failure] of [
+    ["exit 0", '{"type":"turn.failed","error":{"message":"usage_limit_reached"}}'],
+    ["kill -9 $$", '{"type":"error","message":"usage_limit_reached"}'],
+  ]) {
+    test(`an unfinished turn preserves the last failure despite an older answer (${ending})`, async () => {
+      const binary = stubBinary(`
 out=$(${flagValue("--output-last-message")})
 cat >/dev/null
 echo '{}' > "$out"
-printf '%s\\n' '${recoveredTurn}' '{"type":"turn.started"}' '{"type":"error","message":"stream disconnected"}'`);
-    const result = await new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary }).run(request);
-    expect(result).toMatchObject({
-      isError: true,
-      terminalReason: "error",
-      errorText: "stream disconnected",
-      usage: { input: 100, output: 10 },
+printf '%s\\n' '${recoveredTurn}' '${reconnect}' '${failure}' '{"type":"turn.started"}'
+${ending}`);
+      const result = await new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary }).run(request);
+      expect(result).toMatchObject({
+        structuredOutput: {},
+        isError: true,
+        terminalReason: "error",
+        errorText: "usage_limit_reached",
+        providerError: "billing",
+        usage: { input: 100, output: 10 },
+      });
     });
-  });
+  }
 
   test("maps the events and the last message, runs outside the head, and strips GitHub tokens", async () => {
     const binary = stubBinary(`
