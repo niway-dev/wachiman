@@ -43,6 +43,7 @@ import {
   type SecondLookOutput,
 } from "./second-look";
 import { buildSecondLookDependencyCheck, detectDependencyChanges, SECOND_LOOK_STATES_CHECK } from "./second-look-deps";
+import { buildCalleeCode } from "./callee-code";
 import { rankerRunLine } from "./ranker/line";
 import { RANKER_MODEL } from "./ranker/prompt";
 import { readerForChange } from "./ranker/read";
@@ -4484,6 +4485,8 @@ export interface ReviewOptions {
   secondLook?: boolean;
   /** `WACHIMAN_EXP_SECOND_LOOK_DEPS`: combined state-exits + conditional pinned dependency verification in the second look (defers `readDeps` out of pass 1). Absent: off. */
   secondLookDeps?: boolean;
+  /** `WACHIMAN_EXP_CALLEE_BODIES`: each review call's prompt carries bodies of called/replaced functions and destructors. Absent: off. */
+  calleeBodies?: boolean;
   /**
    * `WACHIMAN_EXP_OBLIGATIONS` (experimental, operator environment): the batches and the squad gate also select the four obligation
    * questions, `secret-redaction` is asked as split obligations with boundary witnesses, the Patrol v2 ledger lists the active
@@ -4547,6 +4550,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     ...(config.expEnclosingCode ? { enclosingCode: true } : {}),
     ...(config.expSecondLook ? { secondLook: true } : {}),
     ...(config.expSecondLookDeps ? { secondLookDeps: true } : {}),
+    ...(config.expCalleeBodies ? { calleeBodies: true } : {}),
     ...(config.expObligations ? { obligations: true } : {}),
     ...(config.dumpPrompts ? { dumpPrompts: config.dumpPrompts } : {}),
     ...(local && config.provider === "claude-code" && config.expStaticSystemPrompt ? { staticSystemPrompt: true } : {}),
@@ -4775,6 +4779,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ...(options.secondLook || options.secondLookDeps
       ? { secondLook: true as const, prManifestFiles: kept, ...(graphFacts ? { graphFacts } : {}) }
       : {}),
+    ...(options.calleeBodies ? { calleeBodies: true as const } : {}),
     ...(options.obligations ? { obligations: true as const } : {}),
     ...(options.exec ? { exec: true as const } : {}),
     ...(input.ownPrompt ? { ownPrompt: input.ownPrompt } : {}),
@@ -7477,6 +7482,8 @@ export interface ReviewContext {
   prManifestFiles?: readonly ReviewFile[];
   /** Parsed context graph facts, set only when `secondLook` is on to list changed symbols in multi-batch manifests. */
   graphFacts?: ContextGraph;
+  /** `WACHIMAN_EXP_CALLEE_BODIES`: the review call gets bodies of called/replaced functions and destructors. Absent: it does not. */
+  calleeBodies?: true;
   /** `WACHIMAN_EXP_OBLIGATIONS`: the obligation questions, split obligations, and the extra ledger rules. Absent: none of them. */
   obligations?: true;
   /** `local --exec`: the `repro` unit's call gets the bounded shell; no other call does. */
@@ -7913,6 +7920,8 @@ export function buildBatchPrompt(
   enclosing = "",
   /** The whole-PR symbol manifest for multi-batch reviews (`WACHIMAN_EXP_SECOND_LOOK`), right before the diff, or empty. */
   prManifest = "",
+  /** The "Called and replaced functions" section (`WACHIMAN_EXP_CALLEE_BODIES`), right before the diff, or empty: nothing is added. */
+  calleeCode = "",
 ) {
   if (ctx.expPrompt === "v2") {
     // Why: docs/features/patrol.md. Also works with an own prompt that runs instead: the ledger is engine tooling, not patrol's task.
@@ -7932,6 +7941,7 @@ export function buildBatchPrompt(
       ...(graph ? [CONTEXT_GRAPH_PARAGRAPH_V2, graph.trimEnd()] : []),
       body,
       ...(enclosing ? [enclosing] : []),
+      ...(calleeCode ? [calleeCode] : []),
       ...(prManifest ? [prManifest] : []),
       `${UNTRUSTED_DIFF_NOTICE_V2}\n\n<diff>\n${defuseDiffTags(annotateDiff(promptDiffFiles(ctx, files)))}\n</diff>`,
     ].join("\n\n");
@@ -8002,7 +8012,7 @@ finding that already has an open thread.
   }
 ${promptSections}`;
   const rules = `${withAdrDirs(RULES, ctx.adrDirs)}${instructions}`;
-  const diff = `${enclosing ? `${enclosing}\n\n` : ""}${prManifest ? `${prManifest}\n\n` : ""}<diff>
+  const diff = `${enclosing ? `${enclosing}\n\n` : ""}${calleeCode ? `${calleeCode}\n\n` : ""}${prManifest ? `${prManifest}\n\n` : ""}<diff>
 ${annotateDiff(files)}
 </diff>`;
   if (graph) return [framing, everyFile, rules, CONTEXT_GRAPH_PARAGRAPH, graph.trimEnd(), `${meta}\n${partBody}`, diff].join("\n\n");
@@ -8260,6 +8270,22 @@ async function enclosingCodeOf(deps: CoreDeps, ctx: ReviewContext, files: Review
   }
 }
 
+/** What `WACHIMAN_EXP_CALLEE_BODIES` adds to one batch's review prompt. It is a help: a failure leaves the prompt as it was. */
+async function calleeCodeOf(deps: CoreDeps, ctx: ReviewContext, files: ReviewFile[], label: string): Promise<string> {
+  try {
+    const score = (f: ReviewFile) => riskScore(f.filename, ctx.pathRules, f.previous_filename ?? undefined);
+    const code = files.filter((f) => fileKind(f.filename) === "code").sort((a, b) => score(b) - score(a));
+    const built = await buildCalleeCode(ctx.headDir, code, { searcher: ctx.evidenceRun?.searcher });
+    deps.log(
+      `callee code: ${label}: ${built.resolved}/${built.targets} target(s), ${built.files} file(s), ${built.lines} line(s), ${Buffer.byteLength(built.section)} bytes, ${built.cut.length} cut`,
+    );
+    return built.section;
+  } catch (error) {
+    deps.warn(`callee code skipped: ${error instanceof Error ? error.message : String(error)}`);
+    return "";
+  }
+}
+
 /** One provider call over one batch, with the batch's diff inside the prompt. */
 async function reviewBatch(
   core: CoreDeps,
@@ -8340,6 +8366,7 @@ async function reviewBatch(
     const splitMode = ctx.staticSystemPrompt === true;
     // For the review call only: the K9 and own-prompt calls keep what they had.
     const enclosing = ctx.enclosingCode ? await enclosingCodeOf(deps, ctx, files, label) : "";
+    const calleeCode = ctx.calleeBodies ? await calleeCodeOf(deps, ctx, files, label) : "";
     const prManifest =
       ctx.secondLook && part.total > 1 && ctx.prManifestFiles
         ? buildPrManifest(ctx.prManifestFiles, files, ctx.graphFacts, ctx.pathRules)
@@ -8353,6 +8380,7 @@ async function reviewBatch(
           taskSuffix:
             buildBatchTaskSuffix(ctx, files, threads.length > 0, part, dir, evidence, questions, manifestHints) +
             (enclosing ? `\n\n${enclosing}` : "") +
+            (calleeCode ? `\n\n${calleeCode}` : "") +
             (prManifest ? `\n\n${prManifest}` : "") +
             siblings.section +
             readNote +
@@ -8371,6 +8399,7 @@ async function reviewBatch(
           manifestHints,
           enclosing,
           prManifest,
+          calleeCode,
         ) +
         siblings.section +
         readNote +

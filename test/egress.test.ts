@@ -77,6 +77,11 @@ const NOT_A_CALL: { file: string; rules: string[]; reason: string }[] = [
     reason: 'Lists "push" among the Array members a receiver of unknown type most likely means; it spawns nothing.',
   },
   {
+    file: "src/callee-code.ts",
+    rules: ["git network verb"],
+    reason: 'Lists "push" and "clone" among common collection/value helper names skipped during callee lookup; it spawns nothing.',
+  },
+  {
     file: "scripts/cli-bench.ts",
     rules: ["provider CLI"],
     reason:

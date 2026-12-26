@@ -14,19 +14,29 @@ Previous trials showed that sending the enclosing function around each change (`
 
 Design and build an opt-in experimental switch (default OFF) that makes the reviewer read the full body (including tail lines, fallback returns, and destructors) of functions called by changed production lines, then measure it under Validation Bench `PROTOCOL.md` before any default changes.
 
-## Candidate Designs to Decide Before Coding
+## Implemented Design
 
-1. **Inline callee bodies + explicit callee question in the first read:** extract definitions called by newly added/modified lines (using tree-sitter where vendored and ripgrep + declaration parsing for other languages, bounded and redacted like `src/enclosing-code.ts`) and pair them with a direct question in `finderTask` asking what the called function's tail lines, fallback branches, and destructor do.
-2. **Targeted second look on called bodies:** keep the first read lean and run a focused follow-up pass (same session or targeted call) only on high-risk new calls (auth/policy checks, resource/cleanup wrappers, state transitions, I/O), supplying the resolved callee bodies.
-3. **Hybrid:** deterministic callee-body extraction available as a standalone helper (`src/callee-code.ts`) that can be wired either into the first read or into the targeted second look behind a switch.
+Implemented behind `WACHIMAN_EXP_CALLEE_BODIES=1` (operator environment only, default OFF; never read from `.wachiman.yml`):
 
-## Expected Integration Points
+1. **Removed/replaced calls first (`src/callee-code.ts`):** extracts calls from both `-` (removed/replaced) and `+` (added) diff lines in production files, plus destructor/cleanup candidates (`~Type`, `impl Drop for Type`, `deinit`, `dispose`, `close`, `__exit__`, `__del__`) from handles used in the changed hunk or enclosing function.
+2. **Priority tiers under the 128 KB per-batch budget:**
+   - Tier 1: removed/replaced calls in fragile code (auth, permissions, guards, validation, sanitization, normalization, state, locks, cleanup, paths, parsing) or removed guard lines (`if`, `return`, `throw`, `assert`).
+   - Tier 2: other removed/replaced calls.
+   - Tier 3: destructors and cleanup methods of owned handles.
+   - Tier 4: added calls in fragile code.
+   - Tier 5: other added calls.
+3. **Opening + closing lines preserved:** functions up to 120 lines are included whole; longer functions keep the first 60 lines (signature, early returns, guards) and the last 50 lines (tail logic, cleanup, fallback returns).
+4. **Multi-language resolution & safety:** uses vendored tree-sitter (`src/syntax/`) for TS/JS/Go (including relative import matching) and `EvidenceSearcher` (`ripgrep` / `git grep`) plus block-boundary parsing from `src/enclosing-code.ts` for Python, Rust, C++, Swift, Ruby, Java, and C#. Reads through `readHeadLines` (no symlinks out of head), redacts secrets, skips secret/test files, and defangs `</callee-code>` / diff tags.
+5. **Active prompt instructions (`CALLEE_PARAGRAPH`):** pairs `<callee-code>` with an explicit checklist instructing the reader to check lost guards/normalizations in removed calls, early returns/permissive defaults in added calls, and missed state cleanup in destructors.
 
-- `src/config.ts` — new experimental operator switch (default OFF).
-- `src/callee-code.ts` (new) — safe, redacted, bounded callee-body resolution reusing `readHeadLines`, `defuseDiffTags`, `src/secrets.ts`, and `src/syntax/`.
-- `src/prompt-v2.ts` — explicit callee-tail / destructor question paired with the switch.
-- `src/engine.ts` — wire the section/pass behind the switch without changing default behavior when OFF.
-- `docs/features/patrol.md` & `docs/configuration.md` — document the experimental switch.
+## Integration Points
+
+- `src/config.ts` — `WACHIMAN_EXP_CALLEE_BODIES` / `expCalleeBodies` (default OFF).
+- `src/callee-code.ts` — target extraction, fragility tiering, multi-language definition/destructor resolution, bounded redaction/formatting.
+- `src/enclosing-code.ts` — exports shared block-end helpers (`braceEnd`, `indentEnd`, `rubyEnd`, `CODE_FILE`, `SECRET_FILE`).
+- `src/engine.ts` — wires `calleeCodeOf` right before `<diff>` (after `<enclosing-code>` if both switches are enabled) in both standard and split-prompt layouts; byte-for-byte unchanged when OFF.
+- `src/callee-code.test.ts` & `src/callee-code.fake.test.ts` — unit and fake-provider end-to-end tests.
+- `docs/features/patrol.md` & `docs/configuration.md` — documents the experimental switch.
 
 ## Verification Plan
 

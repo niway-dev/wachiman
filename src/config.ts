@@ -343,6 +343,13 @@ export interface EngineConfig {
    */
   expSecondLookDeps: boolean;
   /**
+   * `WACHIMAN_EXP_CALLEE_BODIES` (`1`, `true`, `0`, `false`; unset means off): experimental. Each review call's prompt also carries the
+   * resolved bodies of functions called or replaced by the changed production lines, plus destructors/cleanup methods of handles used in
+   * those changes, prioritising removed/replaced fragile calls first (docs/features/patrol.md). Off, every prompt is what it was.
+   * Operator environment only; never read from `.wachiman.yml`. Any other value leaves it off.
+   */
+  expCalleeBodies: boolean;
+  /**
    * `WACHIMAN_EXP_OBLIGATIONS` (`1`, `true`, `0`, `false`; unset means off): experimental. Four more data-path questions
    * (`effective-configuration`, `outcome-accounting`, `snapshot-freshness`, `error-channel-preservation`) that never escalate
    * the squad gate on their own, the `secret-redaction` question split into obligations with synthetic boundary witnesses,
@@ -773,6 +780,7 @@ export function loadConfig(
   const expEnclosingCodeRaw = env.WACHIMAN_EXP_ENCLOSING_CODE?.trim();
   const expSecondLookRaw = env.WACHIMAN_EXP_SECOND_LOOK?.trim();
   const expSecondLookDepsRaw = env.WACHIMAN_EXP_SECOND_LOOK_DEPS?.trim();
+  const expCalleeBodiesRaw = env.WACHIMAN_EXP_CALLEE_BODIES?.trim();
   const expObligationsRaw = env.WACHIMAN_EXP_OBLIGATIONS?.trim();
   const adaptiveSquadRaw = get("ADAPTIVE_SQUAD");
   if (adaptiveSquadRaw !== undefined && !["0", "1", "true", "false"].includes(adaptiveSquadRaw)) {
@@ -916,6 +924,7 @@ export function loadConfig(
     expEnclosingCode: expEnclosingCodeRaw === "1" || expEnclosingCodeRaw === "true",
     expSecondLook: expSecondLookRaw === "1" || expSecondLookRaw === "true",
     expSecondLookDeps: expSecondLookDepsRaw === "1" || expSecondLookDepsRaw === "true",
+    expCalleeBodies: expCalleeBodiesRaw === "1" || expCalleeBodiesRaw === "true",
     expObligations: expObligationsRaw === "1" || expObligationsRaw === "true",
     ...(expPromptRaw ? { expPrompt: expPromptRaw as ExpPromptVersion } : {}),
     ledgerUrl,

@@ -110,7 +110,7 @@ function quoteEnd(line: string, open: number): number {
 }
 
 /** The last line of the brace block that opens at or just after `start`, or null. Strings and comments are skipped roughly. */
-function braceEnd(lines: readonly string[], start: number): number | null {
+export function braceEnd(lines: readonly string[], start: number): number | null {
   let depth = 0;
   let opened = false;
   let inBlock = false;
@@ -144,7 +144,7 @@ function braceEnd(lines: readonly string[], start: number): number | null {
 }
 
 /** Python: the block ends before the next non-blank line at the header's indent or less, past the signature's closing line. */
-function indentEnd(lines: readonly string[], start: number): number {
+export function indentEnd(lines: readonly string[], start: number): number {
   const indent = indentOf(lines[start]!);
   let end = start;
   for (let i = start + 1; i < lines.length; i++) {
@@ -157,7 +157,7 @@ function indentEnd(lines: readonly string[], start: number): number {
 }
 
 /** Ruby: the first `end` at the header's indent. */
-function rubyEnd(lines: readonly string[], start: number): number | null {
+export function rubyEnd(lines: readonly string[], start: number): number | null {
   const indent = indentOf(lines[start]!);
   for (let i = start + 1; i < lines.length; i++) if (indentOf(lines[i]!) === indent && /^\s*end\b/.test(lines[i]!)) return i;
   return null;
@@ -223,7 +223,7 @@ async function definitionsOf(path: string, source: string): Promise<Def[]> {
   }
 }
 
-const CODE_FILE = /\.([cm]?[jt]sx?|go|py|pyi|java|kt|kts|rb|rake|rs|swift|c|h|cc|cpp|hpp|cs|php|scala|vue|svelte|dart|m|mm)$/;
+export const CODE_FILE = /\.([cm]?[jt]sx?|go|py|pyi|java|kt|kts|rb|rake|rs|swift|c|h|cc|cpp|hpp|cs|php|scala|vue|svelte|dart|m|mm)$/;
 
 /** The head ranges to show for a file's changed positions, before the diff's own lines are taken out. */
 export async function unitRanges(path: string, lines: readonly string[], changed: readonly number[]): Promise<Range[]> {
@@ -255,7 +255,7 @@ export async function unitRanges(path: string, lines: readonly string[], changed
 // ---------------------------------------------------------------------------------------------
 
 /** Files whose unchanged lines are likely credentials: only what the diff already shows of them goes to a model. */
-const SECRET_FILE =
+export const SECRET_FILE =
   /(^|\/)(\.env(\.(?!example|sample|template)[\w.-]+)?|\.npmrc|\.netrc|id_(rsa|ed25519|ecdsa)|credentials(\.json)?)$|\.(pem|key|p12|pfx)$/i;
 
 /** Redaction that keeps every line where it was: the line numbers are what the model reports. */
