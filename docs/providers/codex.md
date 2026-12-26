@@ -165,9 +165,10 @@ At the command cap the adapter kills the child and runs `codex exec resume` with
 thread ID, the same read-only sandbox and output schema, and the shell tool disabled. It stops
 on any observed command. Each attempt needs more than 20 seconds left on the original clock.
 A completed reply that misses the schema gets one correction. Only a valid answer replaces
-the original `turns` result. SIGINT and SIGTERM cancel every saved call. When nothing else in
-Wachiman handles the signal, as in CI, the adapter removes the scratch directories and lets the
-signal end the process, so a cancelled job starts no more calls. `wachiman local` handles Ctrl-C itself.
+the original `turns` result. SIGINT, SIGTERM and SIGHUP (a closed terminal) cancel every saved
+call. When nothing else in Wachiman handles the signal, as in CI, the adapter removes the scratch
+directories and lets the signal end the process, so a cancelled job starts no more calls.
+`wachiman local` handles Ctrl-C itself.
 
 With Codex 0.174.0 and GPT-6 Luna on low effort, a synthetic run read a random UUID and was
 killed as a second command started. The resumed turn returned the UUID without another command.

@@ -551,6 +551,7 @@ ${completed}`,
     ["INT", true],
     ["INT", false],
     ["TERM", false],
+    ["HUP", false],
   ] as const) {
     test(`a SIG${signal} sent only to Wachiman ${owned ? "is left to the caller that handles it" : "still ends the process"}`, () => {
       const stub = closingStub(`kill -${signal} "$PPID"; exec sleep 3`);

@@ -246,6 +246,7 @@ export function lendSignIn(fromHome: string, toHome: string): string {
 
 // See docs/providers/codex.md#when-the-command-cap-stops-a-call.
 const savedCalls = new Map<AbortController, string>();
+const SAVED_CALL_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 function removeSavedCalls() {
   for (const scratch of savedCalls.values()) rmSync(scratch, { recursive: true, force: true });
@@ -261,8 +262,7 @@ function onSignal(signal: NodeJS.Signals) {
 
 function watchSavedCall(controller: AbortController, scratch: string) {
   if (savedCalls.size === 0) {
-    process.on("SIGINT", onSignal);
-    process.on("SIGTERM", onSignal);
+    for (const signal of SAVED_CALL_SIGNALS) process.on(signal, onSignal);
     process.on("exit", removeSavedCalls);
   }
   savedCalls.set(controller, scratch);
@@ -270,8 +270,7 @@ function watchSavedCall(controller: AbortController, scratch: string) {
 
 function unwatchSavedCall(controller: AbortController) {
   if (!savedCalls.delete(controller) || savedCalls.size > 0) return;
-  process.off("SIGINT", onSignal);
-  process.off("SIGTERM", onSignal);
+  for (const signal of SAVED_CALL_SIGNALS) process.off(signal, onSignal);
   process.off("exit", removeSavedCalls);
 }
 

@@ -922,6 +922,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens
       for (const call of calls) {
         expect(call).toContain("analytics.enabled=false");
         expect(call).toContain('history.persistence="none"');
+        expect(call.includes("--ephemeral")).toBe(!call.includes("--output-schema"));
       }
       const env = readCodex("env") ?? "";
       expect(env).not.toContain("OPENAI_API_KEY");
