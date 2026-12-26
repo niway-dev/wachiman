@@ -1,5 +1,15 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, lstatSync, mkdtempSync as mkdtempRaw, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdtempSync as mkdtempRaw,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECKED_SITE_SCHEMA, K9_SCHEMA, SCHEMA, THREAD_SCHEMA, THREAD_SCHEMA_WITH_MEMORY } from "../engine";
@@ -27,6 +37,7 @@ import {
   withSignInLock,
 } from "./codex";
 import { codexSignInHome, DEFAULT_MODELS, getProvider, PROVIDER_NAMES } from "./index";
+import { InterruptedError } from "./claude-code";
 import { explicitConfig } from "../test-config";
 
 const temps: string[] = [];
@@ -228,6 +239,8 @@ describe("readEvents", () => {
 
   test("totals usage and counts commands", () => {
     expect(readEvents(stream)).toEqual({
+      threadId: "t",
+      completed: true,
       usage: { input_tokens: 39761, cached_input_tokens: 25728, cache_write_input_tokens: 0, output_tokens: 241 },
       commands: 2,
       failure: null,
@@ -420,6 +433,166 @@ describe("CodexProvider with a stub binary", () => {
     outputSchema: { type: "object" },
     promptViaStdin: true,
   };
+
+  const capped = {
+    ...request,
+    maxTurns: 1,
+    outputSchema: { type: "object", required: ["answer"], properties: { answer: { type: "string" } } },
+  };
+  function closingStub(body: string, beforeCap = "") {
+    const dir = mkdtempSync(join(tmpdir(), "codex-close-"));
+    const binary = stubBinary(`
+out=$(${flagValue("--output-last-message")})
+echo "$CODEX_HOME" >> "${dir}/homes"
+echo "$*" >> "${dir}/args"
+cat >> "${dir}/input"
+case " $* " in
+  *" resume abc-123 - "*) test -f "$CODEX_HOME/session" || exit 1 ;;
+  *)
+    echo synthetic > "$CODEX_HOME/session"
+    ${beforeCap}
+    echo '{"type":"thread.started","thread_id":"abc-123"}'
+    echo '{"type":"item.completed","item":{"type":"command_execution","id":"a"}}'
+    echo '{"type":"item.started","item":{"type":"command_execution","id":"b"}}'
+    exec sleep 3 ;;
+esac
+${body}`);
+    const read = (file: string) => readFileSync(join(dir, file), "utf8").trim();
+    return {
+      binary,
+      read,
+      check: (count: number) => {
+        const homes = read("homes").split("\n");
+        expect(homes).toHaveLength(count);
+        expect(new Set(homes).size).toBe(1);
+        expect(existsSync(homes[0])).toBe(false);
+      },
+    };
+  }
+  const completed = `echo '{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":10}}'`;
+  test("resumes only the capped thread, corrects a schema miss and keeps the last cumulative usage", async () => {
+    const signInHome = mkdtempSync(join(tmpdir(), "codex-login-"));
+    writeFileSync(join(signInHome, "auth.json"), '{"token":"old"}');
+    const stub = closingStub(`
+if [ ! -f "$CODEX_HOME/retry" ]; then
+  touch "$CODEX_HOME/retry"
+  echo '{"answer":false}' > "$out"
+  echo '{"token":"middle"}' > "$CODEX_HOME/auth.json"
+else
+  grep -q old "${signInHome}/auth.json" || exit 1
+  echo '{"token":"final"}' > "$CODEX_HOME/auth.json"
+  echo '{"answer":"ok"}' > "$out"
+fi
+${completed}`);
+    const result = await new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary: stub.binary, signInHome }).run(capped);
+    expect(result).toMatchObject({
+      terminalReason: "success",
+      isError: false,
+      structuredOutput: { answer: "ok" },
+      usage: { input: 100, output: 10 },
+      costKnown: false,
+    });
+    stub.check(3);
+    expect(readFileSync(join(signInHome, "auth.json"), "utf8").trim()).toBe('{"token":"final"}');
+    expect(stub.read("input")).toContain("do not call any tool");
+    expect(stub.read("input")).toContain("not accepted");
+    for (const args of stub.read("args").split("\n")) {
+      expect(args).not.toContain("--ephemeral");
+      if (args.includes(" resume ")) expect(args).toContain("--disable shell_tool");
+      for (const flag of ["--sandbox read-only", "--output-schema", "--ignore-user-config", "--ignore-rules", "--disable hooks"])
+        expect(args).toContain(flag);
+    }
+  });
+  for (const [reason, body, runs] of [
+    [
+      "command",
+      `echo '{"type":"item.started","item":{"type":"command_execution"}}'
+echo '{"answer":"ignore"}' > "$out"
+${completed}`,
+      2,
+    ],
+    ["malformed stream", "echo '{broken'", 2],
+    ["bad schema", `echo '{"answer":false}' > "$out"; ${completed}`, 3],
+    ["missing completion", `echo '{"answer":"ignore"}' > "$out"`, 2],
+    ["stale file", `if [ ! -e "$CODEX_HOME/retry" ]; then touch "$CODEX_HOME/retry"; echo 'bad' > "$out"; fi; ${completed}`, 3],
+    ["process failure", "exit 1", 2],
+    ["kill", "kill -9 $$", 2],
+  ] as const) {
+    test(`closing stops on ${reason}, preserves turns and removes the session`, async () => {
+      const stub = closingStub(body);
+      const result = await new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary: stub.binary }).run(capped);
+      expect(result).toMatchObject({ terminalReason: "turns", isError: true, costKnown: false, errorText: "command limit reached (1)" });
+      expect(result.structuredOutput).toBeUndefined();
+      stub.check(runs);
+    });
+  }
+
+  for (const signal of ["INT", "TERM"]) {
+    test(`SIG${signal} during closing interrupts the review and removes the session`, async () => {
+      const stub = closingStub(`kill -${signal} $$`);
+      await expect(
+        new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary: stub.binary }).run(capped),
+      ).rejects.toBeInstanceOf(InterruptedError);
+      stub.check(2);
+    });
+  }
+  for (const signal of ["INT", "TERM"]) {
+    test(`a SIG${signal} sent only to Wachiman cancels closing and deletes its home`, () => {
+      const stub = closingStub(`kill -${signal} "$PPID"; exec sleep 3`);
+      const child = Bun.spawnSync([
+        process.execPath,
+        "-e",
+        `
+        import {CodexProvider} from ${JSON.stringify(join(import.meta.dir, "codex.ts"))};
+        import {InterruptedError} from ${JSON.stringify(join(import.meta.dir, "claude-code.ts"))};
+        try {
+          await new CodexProvider({model:"gpt-6.1-sol",requireApiKey:false,binary:${JSON.stringify(stub.binary)}}).run(${JSON.stringify(capped)});
+          process.exitCode=1;
+        } catch(error) { if(!(error instanceof InterruptedError)) throw error; }
+      `,
+      ]);
+      expect(child.exitCode).toBe(0);
+      stub.check(2);
+    });
+  }
+  test("a timed-out call deletes the scratch home", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codex-timeout-"));
+    const binary = stubBinary(`echo "$CODEX_HOME" > "${dir}/home"; touch "$CODEX_HOME/session"; exec sleep 3`);
+    const result = await new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary }).run({ ...capped, timeoutMs: 300 });
+    expect(result.terminalReason).toBe("timeout");
+    expect(existsSync(readFileSync(join(dir, "home"), "utf8").trim())).toBe(false);
+  });
+  test("time spent before the command cap comes out of the closing allowance", async () => {
+    const stub = closingStub("exit 1", "sleep 0.1");
+    const result = await new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary: stub.binary }).run({
+      ...capped,
+      timeoutMs: 20_050,
+    });
+    expect(result.terminalReason).toBe("turns");
+    expect(stub.read("args")).not.toContain("--ephemeral");
+    stub.check(1);
+  });
+  test("a short deadline keeps the call ephemeral and skips closing", async () => {
+    const stub = closingStub("exit 1");
+    const result = await new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary: stub.binary }).run({
+      ...capped,
+      timeoutMs: 10_000,
+    });
+    expect(result.terminalReason).toBe("turns");
+    expect(stub.read("args")).toContain("--ephemeral");
+    stub.check(1);
+  });
+  test("a dry run with an external home never persists a thread", async () => {
+    const codexHome = mkdtempSync(join(tmpdir(), "codex-dry-"));
+    const binary = stubBinary(`cat >/dev/null
+case " $* " in *" --ephemeral "*) ;; *) exit 1 ;; esac
+echo '{"type":"thread.started","thread_id":"abc-123"}'
+echo '{"type":"item.completed","item":{"type":"command_execution","id":"a"}}'
+echo '{"type":"item.started","item":{"type":"command_execution","id":"b"}}'`);
+    const result = await new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary, codexHome }).run(capped);
+    expect(result.terminalReason).toBe("turns");
+    expect(readdirSync(codexHome)).toEqual([]);
+  });
 
   for (const status of [0, 1]) {
     test(`a reconnect followed by completion keeps the answer and respects exit status ${status}`, async () => {

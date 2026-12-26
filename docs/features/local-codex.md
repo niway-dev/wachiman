@@ -51,11 +51,11 @@ history is in the [record](../research/2026-12-12-local-codex-record.md).
 
 ## Contracts
 
-- **Only the sign-in is lent:** the fresh home holds `auth.json` and nothing else, so the developer's global
+- **Only the sign-in is lent:** the fresh home initially holds `auth.json` and nothing else, so the developer's global
   `AGENTS.md`, hooks, plugins, memories and config never reach the review.
 - **No key from the environment:** `OPENAI_API_KEY` is not passed as `CODEX_API_KEY` in local mode.
 - **The isolation local mode gives Claude Code, mirrored where Codex has a switch:** on top of every GitHub-mode
-  flag (`--ephemeral`, `--ignore-user-config`, `--ignore-rules`, the read-only sandbox, the disabled features),
+  flag ([scratch sessions or `--ephemeral`](../providers/codex.md#when-the-command-cap-stops-a-call), `--ignore-user-config`, `--ignore-rules`, the read-only sandbox, the disabled features),
   `LOCAL_CONFIG` turns off analytics, feedback, OpenTelemetry export and prompt logging, history persistence
   and the update check, each checked against Codex 0.174.0 with `--strict-config`.
 - **The leak check covers the sign-in:** the read-only sandbox lets the model read `auth.json`, and a ChatGPT

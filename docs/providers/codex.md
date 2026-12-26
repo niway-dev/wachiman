@@ -1,6 +1,6 @@
 # Codex adapter
 
-`WACHIMAN_PROVIDER=codex`. Implemented in `src/providers/codex.ts`. It runs `codex exec` once
+`WACHIMAN_PROVIDER=codex`. Implemented in `src/providers/codex.ts`. It starts a `codex exec` session
 per batch, so the review can be done by an OpenAI model such as GPT Sol. Default model:
 `gpt-6.1-sol`. Decision record: [providers](../features/providers.md).
 
@@ -50,8 +50,8 @@ enough.
 | Allowlisted process environment | `PATH`, `TMPDIR`, `TERM`, `LANG`, `LC_*`, `CI`, `GITHUB_ACTIONS`, the adapter's `HOME`/`CODEX_HOME`, and the key as `CODEX_API_KEY` | `GH_TOKEN`, `OPENAI_BASE_URL`, proxies, `NODE_OPTIONS` | Unit test |
 | Features off | `-c agents.enabled=false` plus `--disable` for apps, browser use (three), computer use, daemon auto-start and updates, hooks, image generation, in-app browser, MCP connection sharing, multi-agent, plugin sharing, plugins, remote plugins, skill dependency install, shell snapshot, system proxy fallback, unified exec and unified exec tty | Network paths, other agents, daemons and code the branch controls | Each flag accepted by Codex `0.174.0` with `--strict-config`; each feature's effect not tested one by one |
 | No web search | `web_search="disabled"` | Network | Flag passed |
-| No rules or session files | `--ignore-rules`, `--ephemeral`, `--ignore-user-config` | Execpolicy files; transcripts left on the runner | Flags passed |
-| Time limit and command cap | `WACHIMAN_CALL_TIMEOUT_S` (default 900 s) per call, then `SIGKILL`, reported as `timeout`. `WACHIMAN_MAX_TURNS` (default 40) caps observed `command_execution` items: the adapter watches JSONL stdout incrementally and kills the child at command `maxTurns + 1`, reporting `terminalReason: "turns"` with `costKnown: false` while keeping completed-turn usage | A call that never ends, or one repeating commands past its turn budget; the command cap is a proxy for turns, not a dollar cap | Stub/unit tests for the command cap; opt-in Linux sandbox test for read-only isolation (not the command cap) |
+| Rules and session isolation | `--ignore-rules`, `--ignore-user-config`, [scratch sessions](#when-the-command-cap-stops-a-call) or `--ephemeral` | Execpolicy files and transcripts left in a developer profile | Stub tests and a synthetic scratch run |
+| Time limit and command cap | `WACHIMAN_CALL_TIMEOUT_S` (default 900 s) per call, then `SIGKILL`, reported as `timeout`. `WACHIMAN_MAX_TURNS` (default 40) caps observed `command_execution` items: the adapter watches JSONL stdout incrementally and kills the child at command `maxTurns + 1`, then [asks for the answer](#when-the-command-cap-stops-a-call) when possible | A call that never ends, or one repeating commands past its turn budget; the command cap is a proxy for turns, not a dollar cap | Stub/unit tests for the command cap; opt-in Linux sandbox test for read-only isolation (not the command cap) |
 | Key in output | `leaksSecret` through `containsSecretValue`: the exact key or sign-in strings of 20+ characters and their obfuscated forms (reversed, base64/base64url, hex, percent/escaped, split/alphanumeric), or any `sk-…` shape anywhere in the answer | Posting the key | Unit test |
 
 ### Review instructions
@@ -122,7 +122,7 @@ What changes from the GitHub mode, and how it compares with
 | Who pays | Your signed-in `claude` | Your signed-in `codex`: only `$CODEX_HOME/auth.json` (else `~/.codex/auth.json`) is copied into each call's fresh `CODEX_HOME`. If Codex refreshes the token during the call, the new file is written back, unless another `codex` changed it meanwhile or the copy is not whole JSON. Parallel local calls serialize lend/write-back through an in-process lock per canonical sign-in home and never overwrite a newer sign-in, though they still share one refresh token: if it expires mid-run, some calls may fail with an auth error, so run `codex` once before a long run |
 | A key in the environment | `ANTHROPIC_API_KEY` set: refused | `OPENAI_API_KEY` or `CODEX_API_KEY` set: not passed, and a note says so |
 | Your customisations | Neutralised by flags; `isolated` profiles hold only a sign-in | Never loaded: the fresh home holds only `auth.json`, so your global `AGENTS.md`, hooks, plugins, memories and `config.toml` stay out |
-| Transcript kept | No (`--no-session-persistence`) | No (`--ephemeral`, `history.persistence="none"`); the fresh home and its logs are removed after the call |
+| Transcript kept | No (`--no-session-persistence`) | Only during an eligible call in its scratch home. Other calls use `--ephemeral`. Local history is off |
 | Telemetry | `DISABLE_TELEMETRY` and related variables | `analytics.enabled=false`, `feedback.enabled=false`, `otel.exporter="none"`, `otel.log_user_prompt=false`, `check_for_update_on_startup=false` (checked against Codex 0.174.0 with `--strict-config`) |
 | Spend cap per call | `--max-budget-usd` (soft) | **None.** Codex has no USD cap; a call is bounded by `WACHIMAN_CALL_TIMEOUT_S` and the observed command cap (`WACHIMAN_MAX_TURNS`) |
 | Leak check | The key and the Anthropic key shape | `containsSecretValue` over the exact key and every string of 20 characters or more in each `auth.json` lent or written back (exact, reversed, base64/base64url, hex, percent/escaped, split/alphanumeric forms), plus the `sk-…` shape: the sandbox can read that file, and a ChatGPT token is not key-shaped. A novel encoding (e.g. a custom cipher) could pass |
@@ -153,6 +153,27 @@ We tested Codex CLI 0.174.0 against a local Responses API stub that cut the firs
 answered the second request. The adapter returned the structured answer and counted the
 stub's 100 input and 10 output tokens. No paid model ran.
 
+## When the command cap stops a call
+
+For a structured call with a command cap and more than 20 seconds available, Codex saves the
+thread in the call's temporary `CODEX_HOME`. Other calls and dry runs using an external home
+keep `--ephemeral`. The adapter returns a lent sign-in once after the final run and removes the
+scratch directory in `finally`, including after a child kill, timeout or handled interrupt.
+A forced kill of Wachiman itself (`SIGKILL`) cannot run cleanup.
+
+At the command cap the adapter kills the child and runs `codex exec resume` with the exact
+thread ID, the same read-only sandbox and output schema, and the shell tool disabled. It stops
+on any observed command. Each attempt needs more than 20 seconds left on the original clock.
+A completed reply that misses the schema gets one correction. Only a valid answer replaces
+the original `turns` result. SIGINT and SIGTERM during closing interrupt the review.
+
+With Codex 0.174.0 and GPT-6 Luna on low effort, a synthetic run read a random UUID and was
+killed as a second command started. The resumed turn returned the UUID without another command.
+Both runs used the same scratch home, which was gone after the adapter returned. In a separate
+capture the resumed event reported 16,715 input tokens, including 8,243 saved from the first run
+and 8,472 from the resume. The adapter uses the latest cumulative report once. The kill can
+precede a usage update, so even a recovered answer keeps `costKnown: false`.
+
 ## Models and cost
 
 Codex reports tokens, not dollars, and the engine's budgets are in dollars. The adapter prices
@@ -164,7 +185,7 @@ price per million tokens. Reasoning tokens are counted inside output.
 not use it. Three things limit spend: the time limit on each call (15 minutes by default, then
 `SIGKILL`), the observed command cap (`WACHIMAN_MAX_TURNS`, default 40: the adapter watches JSONL
 stdout incrementally, dedupes `item.started`/`item.completed` by `item.id`, and kills `codex exec`
-at the `maxTurns + 1`-th unique `command_execution`, reporting `terminalReason: "turns"`,
+at the `maxTurns + 1`-th unique `command_execution`, [attempting recovery](#when-the-command-cap-stops-a-call) and otherwise reporting `terminalReason: "turns"`,
 `errorText: "command limit reached (<maxTurns>)"`, `isError: true`, `costKnown: false` while keeping
 completed-turn usage), and the engine's running total, which stops new calls once the total budget
 is used. The command cap is a command-count proxy for turns, not a USD cap; since one Codex turn can

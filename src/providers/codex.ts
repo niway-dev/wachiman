@@ -16,6 +16,8 @@
  *     variable still reached the shell until `shell_snapshot` and `unified_exec` were disabled.
  */
 import { spawnSync } from "node:child_process";
+import { InterruptedError } from "./claude-code";
+import { CLOSING_ATTEMPTS, CLOSING_MIN_MS, closingMessage } from "./closing";
 import { spawnCapture } from "./spawn";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -328,6 +330,8 @@ export function buildCodexArgs(opts: {
   lastMessageFile: string;
   reasoningEffort?: Effort;
   local?: boolean;
+  persist?: boolean;
+  resume?: string;
 }) {
   const effort = opts.reasoningEffort ? codexEffort(opts.model, opts.reasoningEffort) : undefined;
   return [
@@ -349,7 +353,7 @@ export function buildCodexArgs(opts: {
     ...(opts.local ? LOCAL_CONFIG.flatMap((c) => ["-c", c]) : []),
     "--ignore-user-config",
     "--ignore-rules",
-    "--ephemeral",
+    ...(opts.persist ? [] : ["--ephemeral"]),
     "--skip-git-repo-check",
     "--cd",
     opts.workDir,
@@ -357,6 +361,7 @@ export function buildCodexArgs(opts: {
     ...(opts.schemaFile ? ["--output-schema", opts.schemaFile] : []),
     "--output-last-message",
     opts.lastMessageFile,
+    ...(opts.resume ? ["--disable", "shell_tool", "resume", opts.resume] : []),
     "-",
   ];
 }
@@ -387,6 +392,7 @@ export function locatePrompt(prompt: string, repoDir: string, addDirs: string[],
 }
 
 interface CodexEvent {
+  thread_id?: string;
   type: string;
   usage?: Usage;
   message?: string;
@@ -401,6 +407,8 @@ interface CodexEvent {
  */
 export function readEvents(stdout: string, opts: { allowTruncatedTail?: boolean } = {}) {
   const usage: Usage = { input_tokens: 0, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: 0 };
+  let threadId: string | undefined;
+  let completed = false;
   let commands = 0;
   let completedTurns = 0;
   let failure: string | null = null;
@@ -416,8 +424,13 @@ export function readEvents(stdout: string, opts: { allowTruncatedTail?: boolean 
       if (truncatedTail) continue;
       throw error;
     }
-    // Only completion confirms recovery.
-    if (event.type === "turn.completed") failure = null;
+    if (event.type === "thread.started" && typeof event.thread_id === "string" && /^[a-zA-Z0-9][a-zA-Z0-9-]*$/.test(event.thread_id))
+      threadId = event.thread_id;
+    if (event.type === "turn.started") completed = false;
+    if (event.type === "turn.completed") {
+      failure = null;
+      completed = true;
+    }
     if (event.type === "turn.completed" && event.usage) {
       completedTurns++;
       usage.cache_write_input_tokens = (usage.cache_write_input_tokens ?? 0) + (event.usage.cache_write_input_tokens ?? 0);
@@ -429,7 +442,7 @@ export function readEvents(stdout: string, opts: { allowTruncatedTail?: boolean 
     if (event.type === "turn.failed") failure = event.error?.message ?? "turn failed";
     if (event.type === "error") failure = event.message ?? "error";
   }
-  return { usage, commands, failure, completedTurns };
+  return { usage, commands, failure, completedTurns, threadId, completed };
 }
 
 export interface CommandCounter {
@@ -446,7 +459,7 @@ export interface CommandCounter {
  * arbitrary chunk boundaries. `item.started` and `item.completed` of one command share an
  * `item.id`; commands without an id count on `item.completed` only.
  */
-export function createCommandCounter(): CommandCounter {
+export function createCommandCounter(stopOnStart = false): CommandCounter {
   let buffer = "";
   let count = 0;
   const seen = new Set<string>();
@@ -465,7 +478,7 @@ export function createCommandCounter(): CommandCounter {
       if (seen.has(id)) return;
       seen.add(id);
       count++;
-    } else if (event.type === "item.completed") {
+    } else if (stopOnStart || event.type === "item.completed") {
       count++;
     }
   };
@@ -499,7 +512,7 @@ export function createCommandCounter(): CommandCounter {
  * whether the command cap was reached (already or by that final line).
  */
 function commandCapWatcher(limit: number) {
-  const counter = createCommandCounter();
+  const counter = createCommandCounter(limit === 0);
   let capped = false;
   return {
     onStdoutChunk(chunk: string, cancel: (code?: string) => void) {
@@ -653,69 +666,70 @@ export class CodexProvider implements ProviderAdapter {
       throw new Error("The Codex adapter has no web fetch; use the Claude Code provider for --allow-web-fetch.");
     const unknown = request.allowedTools.filter((t) => !READ_TOOLS.includes(t));
     if (unknown.length > 0) throw new Error(`The Codex adapter only grants reads; asked for ${unknown.join(", ")}.`);
+    const controller = new AbortController();
+    const interrupt = () => controller.abort();
+    const signInHome = this.opts.signInHome;
+    const signInKey = signInHome !== undefined ? realpathSync(signInHome) : undefined;
+    let lent: string | undefined;
     const scratch = mkdtempSync(join(tmpdir(), "wachiman-review-codex-"));
+    const codexHome = this.opts.codexHome ?? join(scratch, "codex-home");
     try {
       const workDir = join(scratch, "work");
       const home = join(scratch, "home");
-      const codexHome = this.opts.codexHome ?? join(scratch, "codex-home");
       for (const dir of [workDir, home, codexHome]) mkdirSync(dir, { recursive: true });
-      const signInHome = this.opts.signInHome;
-      const signInKey = signInHome !== undefined ? realpathSync(signInHome) : undefined;
-      const lent =
-        signInHome !== undefined && signInKey !== undefined
-          ? await withSignInLock(signInKey, () => lendSignIn(signInHome, codexHome))
-          : undefined;
+      if (signInHome !== undefined && signInKey !== undefined) {
+        lent = await withSignInLock(signInKey, () => lendSignIn(signInHome, codexHome));
+      }
       if (lent !== undefined) this.rememberSecrets(lent);
+      const timeoutMs = request.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_S * 1000;
+      const commandLimit = request.maxTurns !== undefined && request.maxTurns > 0 ? request.maxTurns : undefined;
+      const persist =
+        this.opts.codexHome === undefined && !!request.outputSchema && commandLimit !== undefined && timeoutMs > CLOSING_MIN_MS;
+      if (persist) {
+        process.on("SIGINT", interrupt);
+        process.on("SIGTERM", interrupt);
+      }
       let schemaFile: string | undefined;
       if (request.outputSchema) {
         schemaFile = join(scratch, "schema.json");
         writeFileSync(schemaFile, JSON.stringify(strictSchema(request.outputSchema)));
       }
-      const lastMessageFile = join(scratch, "last-message.txt");
-      const commandLimit = request.maxTurns !== undefined && request.maxTurns > 0 ? request.maxTurns : undefined;
-      const capWatcher = commandLimit !== undefined ? commandCapWatcher(commandLimit) : undefined;
+      const args = {
+        model: this.opts.model,
+        workDir,
+        schemaFile,
+        reasoningEffort: this.opts.reasoningEffort,
+        local: signInHome !== undefined,
+        persist,
+      };
+      const options = {
+        cwd: workDir,
+        env: buildChildEnv(process.env, { home, codexHome }, { auth: this.auth }),
+        maxBuffer: 256 * 1024 * 1024,
+        signal: controller.signal,
+      };
       const started = Date.now();
-      const run = await spawnCapture(
-        this.binary,
-        buildCodexArgs({
-          model: this.opts.model,
-          workDir,
-          schemaFile,
-          lastMessageFile,
-          reasoningEffort: this.opts.reasoningEffort,
-          local: signInHome !== undefined,
+      const deadline = started + timeoutMs;
+      const lastMessageFile = join(persist ? codexHome : scratch, "last-message.txt");
+      const capWatcher = commandLimit !== undefined ? commandCapWatcher(commandLimit) : undefined;
+      const run = await spawnCapture(this.binary, buildCodexArgs({ ...args, lastMessageFile }), {
+        ...options,
+        timeoutMs,
+        onStdoutChunk: capWatcher?.onStdoutChunk,
+        input: locatePrompt(request.prompt, request.cwd, request.addDirs, {
+          withContracts: asksForContracts(request.prompt, request.outputSchema),
         }),
-        {
-          cwd: workDir,
-          input: locatePrompt(request.prompt, request.cwd, request.addDirs, {
-            withContracts: asksForContracts(request.prompt, request.outputSchema),
-          }),
-          env: buildChildEnv(process.env, { home, codexHome }, { auth: this.auth }),
-          maxBuffer: 256 * 1024 * 1024,
-          timeoutMs: request.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_S * 1000,
-          killSignal: "SIGKILL",
-          ...(capWatcher ? { onStdoutChunk: capWatcher.onStdoutChunk } : {}),
-        },
-      );
+      });
+      if (controller.signal.aborted) throw new InterruptedError("codex was interrupted");
       const durationMs = Date.now() - started;
       const timedOut = run.error?.code === "ETIMEDOUT";
       const killed = run.signal !== null;
-      // Flush the final unterminated JSONL line now that stdout ended, so a command there still counts.
       const stoppedByCommandLimit =
         !timedOut && (run.error?.code === "ECOMMANDLIMIT" || (run.error === undefined && capWatcher?.flush() === true));
-      if (signInHome !== undefined && signInKey !== undefined && lent !== undefined) {
-        // docs/features/local-codex.md: the write-back is best effort and never fails a call already paid for.
-        const outcome = await this.returnSignInLocked(signInHome, codexHome, signInKey, lent);
-        if (outcome === "damaged" || outcome === "failed") {
-          this.warn(
-            `codex: the call refreshed its sign-in but it could not be written back to ${join(signInHome, SIGN_IN_FILE)} (${outcome}). If \`codex\` says you are signed out, run \`codex login\`.`,
-          );
-        }
-      }
       if (!timedOut && !stoppedByCommandLimit && (run.error || !run.stdout)) {
         throw new Error(`codex did not run (status ${run.status}): ${run.error ?? run.stderr}`);
       }
-      const { usage, commands, failure, completedTurns } = readEvents(run.stdout ?? "", {
+      const { usage, commands, failure, completedTurns, threadId } = readEvents(run.stdout ?? "", {
         allowTruncatedTail: killed || timedOut || stoppedByCommandLimit,
       });
       let text: string | undefined;
@@ -750,7 +764,7 @@ export class CodexProvider implements ProviderAdapter {
       const terminalReason = timedOut ? "timeout" : stoppedByCommandLimit ? "turns" : isError ? "error" : "success";
       const providerError = terminalReason === "error" && errorText ? classifyProviderError(errorText) : undefined;
       const costUsd = this.price ? costOf(usage, this.price) : 0;
-      return {
+      const result: ProviderResult = {
         structuredOutput,
         text,
         costUsd,
@@ -769,8 +783,85 @@ export class CodexProvider implements ProviderAdapter {
         ...(providerError ? { providerError } : {}),
         raw: { status: run.status, timedOut, failure, usage, stderr: run.stderr?.slice(-2000) },
       };
+
+      if (!persist || !stoppedByCommandLimit || !threadId || !request.outputSchema) return result;
+      return await this.close(result, threadId, request.outputSchema, started, deadline, codexHome, args, options);
     } finally {
-      rmSync(scratch, { recursive: true, force: true });
+      try {
+        if (signInHome !== undefined && signInKey !== undefined && lent !== undefined) {
+          // See docs/features/local-codex.md.
+          const outcome = await this.returnSignInLocked(signInHome, codexHome, signInKey, lent);
+          if (outcome === "damaged" || outcome === "failed") {
+            this.warn(
+              `codex: the call refreshed its sign-in but it could not be written back to ${join(signInHome, SIGN_IN_FILE)} (${outcome}). If \`codex\` says you are signed out, run \`codex login\`.`,
+            );
+          }
+        }
+      } finally {
+        process.off("SIGINT", interrupt);
+        process.off("SIGTERM", interrupt);
+        rmSync(scratch, { recursive: true, force: true });
+      }
     }
+  }
+
+  private async close(
+    result: ProviderResult,
+    threadId: string,
+    schema: object,
+    started: number,
+    deadline: number,
+    codexHome: string,
+    args: Omit<Parameters<typeof buildCodexArgs>[0], "lastMessageFile">,
+    options: Omit<Parameters<typeof spawnCapture>[2], "timeoutMs">,
+  ): Promise<ProviderResult> {
+    const { matchesSchema } = await import("./opencode");
+    for (let attempt = 0; attempt < CLOSING_ATTEMPTS; attempt++) {
+      const remaining = deadline - Date.now();
+      if (remaining <= CLOSING_MIN_MS) break;
+      const output = join(codexHome, `closing-${attempt}.txt`);
+      const watcher = commandCapWatcher(0);
+      const close = await spawnCapture(this.binary, buildCodexArgs({ ...args, lastMessageFile: output, resume: threadId }), {
+        ...options,
+        timeoutMs: remaining,
+        onStdoutChunk: watcher.onStdoutChunk,
+        input: closingMessage(attempt ? "the answer did not match the required schema" : undefined),
+      }).catch(() => undefined);
+      if (options.signal?.aborted || close?.signal === "SIGINT" || close?.signal === "SIGTERM")
+        throw new InterruptedError("codex was interrupted");
+      result.durationMs = Date.now() - started;
+      result.turns++;
+      if (!close || close.error || close.signal || close.status !== 0 || watcher.flush() || Date.now() > deadline) break;
+      let events;
+      try {
+        events = readEvents(close.stdout);
+      } catch {
+        break;
+      }
+      if (events.failure !== null || !events.completed || (events.threadId && events.threadId !== threadId)) break;
+      // See docs/providers/codex.md#when-the-command-cap-stops-a-call.
+      if (events.completedTurns) {
+        result.usage = tokenUsageOf(events.usage);
+        result.costUsd = this.price ? costOf(events.usage, this.price) : 0;
+      }
+      let answer, value;
+      try {
+        answer = readFileSync(output, "utf8");
+        value = JSON.parse(answer);
+      } catch {
+        continue;
+      }
+      if (!matchesSchema(value, strictSchema(schema))) continue;
+      return {
+        ...result,
+        structuredOutput: value,
+        text: answer,
+        terminalReason: "success",
+        isError: false,
+        errorText: undefined,
+        raw: { status: close.status, timedOut: false, failure: null, usage: events.usage, stderr: close.stderr.slice(-2000) },
+      };
+    }
+    return result;
   }
 }

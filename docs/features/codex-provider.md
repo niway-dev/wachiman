@@ -63,7 +63,7 @@ family reads the change ([record](../research/2026-12-11-providers-record.md#why
 - **Codex calls are bounded by time and an observed command cap:** `codex exec` has no spend cap or
   turn flag, so the adapter ignores the dollar cap, watches JSONL stdout incrementally, dedupes
   `item.started`/`item.completed` by `item.id`, and kills the child at the `maxTurns + 1`-th unique
-  `command_execution` (`WACHIMAN_MAX_TURNS`, default 40), reporting `terminalReason: "turns"`,
+  `command_execution` (`WACHIMAN_MAX_TURNS`, default 40). Unless [closing succeeds](../providers/codex.md#when-the-command-cap-stops-a-call), it reports `terminalReason: "turns"`,
   `isError: true`, `errorText: "command limit reached (<maxTurns>)"`, `costKnown: false` and any
   completed-turn usage. The wall-clock timeout stays independent and reports `terminalReason:
   "timeout"`. The command cap is a proxy for turns, not a USD cap; a killed call still reports the

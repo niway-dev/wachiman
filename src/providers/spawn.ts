@@ -32,6 +32,7 @@ export function spawnCapture(
     timeoutMs: number;
     maxBuffer: number;
     killSignal?: NodeJS.Signals;
+    signal?: AbortSignal;
     /** See docs/providers/claude-code.md#when-the-turn-cap-stops-a-call. */
     onStdoutLine?: (line: string, cancel: (code: string) => void) => string | null | undefined;
     /**
@@ -62,10 +63,14 @@ export function spawnCapture(
       kill();
     };
     const cancel = (code?: string) => fail(code ?? "ECANCELLED");
+    const abort = () => fail("EINTR");
+    opts.signal?.addEventListener("abort", abort, { once: true });
+    if (opts.signal?.aborted) abort();
     const timer = setTimeout(() => fail("ETIMEDOUT"), opts.timeoutMs);
     const finish = (status: number | null, signal: NodeJS.Signals | null) => {
       if (settled) return;
       settled = true;
+      opts.signal?.removeEventListener("abort", abort);
       clearTimeout(timer);
       // A grandchild that inherited the pipes may still hold them open: stop reading.
       child.stdout.destroy();
