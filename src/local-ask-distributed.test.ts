@@ -3,6 +3,7 @@
  * `claude` that records every call, and a `gh` that leaves a canary. No model, no network. The review
  * is stored by a real `local --distributed-repo --history` run, so ask reads what that run wrote.
  */
+import { CLAUDE_PROMPT } from "../test/support/claude-prompt";
 import { afterAll, describe, expect, test as bunTest } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -72,9 +73,9 @@ if (args[0] === "--version") {
   console.log("9.9.9 (Claude Code)");
   process.exit(0);
 }
-const prompt = readFileSync(0, "utf8");
+${CLAUDE_PROMPT}
 const dirs = args.flatMap((a, i) => (args[i - 1] === "--add-dir" ? [a] : []));
-const envelope = (structured) => JSON.stringify({ is_error: false, subtype: "success", num_turns: 1, total_cost_usd: 0.01, duration_ms: 1, structured_output: structured });
+const envelope = (structured) => JSON.stringify({ type: "result", is_error: false, subtype: "success", num_turns: 1, total_cost_usd: 0.01, duration_ms: 1, structured_output: structured });
 if (prompt.includes("Rules for every answer")) {
   const snapshot = dirs.find((d) => existsSync(d + "/Assets/palette.json"));
   writeFileSync("${bin}/asks/" + process.pid + ".json", JSON.stringify({

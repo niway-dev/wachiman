@@ -16,14 +16,6 @@ import { beyondUsageLog, cli, local, removeLocalTemps, sha7, stubs, temp, type V
 // loaded CI runner (shard 1 hit "a beforeEach/afterEach hook timed out" here after 8.8 s).
 afterAll(removeLocalTemps, 60_000);
 
-/** Ignore only the per-call session ID and scratch paths when comparing Claude arguments. */
-function stableArgs(run: { read: (name: string) => string | undefined }) {
-  return run
-    .read("args")
-    ?.split("\n")
-    .filter((arg, i, args) => !arg.startsWith("/") && args[i - 1] !== "--session-id");
-}
-
 describe("--history", () => {
   const A_FIXED = A_HEAD.replace("export const b = 20;", "export const b = 21;");
   const runFiles = (home: string) => {
@@ -92,7 +84,17 @@ describe("--history", () => {
     // Each run's scratch directory has a random name; nothing else may differ.
     const scrub = (text: string) => text.replace(/(wachiman-review|wachiman-snapshot)-[A-Za-z0-9]+/g, "$1-X");
     expect(scrub(withHistory.read("prompt") as string)).toBe(scrub(without.read("prompt") as string));
-    expect(stableArgs(withHistory)).toEqual(stableArgs(without));
+    expect(
+      withHistory
+        .read("args")
+        ?.split("\n")
+        .filter((a) => !a.startsWith("/")),
+    ).toEqual(
+      without
+        .read("args")
+        ?.split("\n")
+        .filter((a) => !a.startsWith("/")),
+    );
   }, 30_000);
 
   test("--format json on stdout is unchanged with --history, and the block goes to stderr", () => {
@@ -275,7 +277,13 @@ describe("--no-memory", () => {
     expect(prompt(withMemory)).toContain("Prefer named exports");
     expect(prompt(withMemory)).not.toBe(prompt(without));
     expect(prompt(skipped)).toBe(prompt(without));
-    expect(stableArgs(skipped)).toEqual(stableArgs(without));
+    // The provider is called the same way too: same arguments apart from the scratch directories.
+    const args = (r: { read: (s: string) => string | undefined }) =>
+      r
+        .read("args")
+        ?.split("\n")
+        .filter((a) => !a.startsWith("/"));
+    expect(args(skipped)).toEqual(args(without));
   }, 60_000);
 
   test("the JSON result records no memory with --no-memory, and does with it", () => {

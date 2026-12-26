@@ -1,7 +1,7 @@
 ---
 title: Local review
 description: "wachiman local" reviews a branch or the working tree on the developer's own signed-in claude, through the same review core as the Actions review, with nothing posted.
-lastVerified: 2026-12-26
+lastVerified: 2026-12-11
 paths:
   - src/local.ts
   - src/connectors/local-git.ts
@@ -47,9 +47,8 @@ Usage and flags are in [local-review.md](../local-review.md); this page keeps th
   error before any call (`SUBSCRIPTION_KEY_REFUSAL` in `src/local.ts`). The variable is also removed
   from the child environment, so it is never a fallback.
 - **Wachiman does not touch the Claude sign-in:** the child environment keeps `HOME`, `USER` and the
-  locale, sets the telemetry switches and never adds `CLAUDE_CODE_OAUTH_TOKEN` (only CI `oauth-token`
-  mode does). The adapter [removes temporary sessions](../providers/claude-code.md#when-the-turn-cap-stops-a-call)
-  after each call. The calls never pass `--bare` because it skips
+  locale, sets the telemetry switches and `--no-session-persistence`, and never adds
+  `CLAUDE_CODE_OAUTH_TOKEN` (only CI `oauth-token` mode does). The calls never pass `--bare`: it skips
   keychain reads, so a macOS Keychain sign-in would not be found ([Claude Code provider](../providers/claude-code.md)).
 - **No GitHub call by construction:** neither `src/local.ts` nor the core builds a `gh` function.
   `wachiman setup` may download ripgrep once; that is outside the review.

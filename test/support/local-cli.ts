@@ -1,4 +1,5 @@
 /** Helpers of the `src/local*.test.ts` files: a stub toolchain on PATH, a temporary HOME, and the real CLI as a subprocess. */
+import { CLAUDE_PROMPT_SHELL } from "./claude-prompt";
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +25,7 @@ export const sha7 = (sha: string) => sha.slice(0, 7);
 export const BRANCH_FILES = ["CLAUDE.md", "img.png", "src/a.ts", "src/b.ts", "src/new.ts"];
 
 export const OK_RESULT = JSON.stringify({
+  type: "result",
   is_error: false,
   subtype: "success",
   num_turns: 3,
@@ -39,6 +41,7 @@ export const OK_RESULT = JSON.stringify({
   },
 });
 export const LEAKY_RESULT = JSON.stringify({
+  type: "result",
   is_error: false,
   subtype: "success",
   num_turns: 3,
@@ -64,6 +67,7 @@ export const LEAKY_RESULT = JSON.stringify({
   },
 });
 export const NONE_RESULT = JSON.stringify({
+  type: "result",
   is_error: false,
   subtype: "success",
   num_turns: 3,
@@ -72,6 +76,7 @@ export const NONE_RESULT = JSON.stringify({
   structured_output: { files_reviewed: BRANCH_FILES, files_skipped: [], findings: [], contracts: [], thread_replies: [], summary: "clean" },
 });
 export const QUOTA_RESULT = JSON.stringify({
+  type: "result",
   is_error: true,
   subtype: "error",
   result: "usage limit reached",
@@ -123,7 +128,7 @@ echo "$*" >> "${log}.calls"
 if [ "$1" = "--version" ]; then echo "9.9.9 (Claude Code)"; exit 0; fi
 env | sort > "${log}.env"
 printf '%s\\n' "$@" > "${log}.args"
-cat > "${log}.prompt"
+${CLAUDE_PROMPT_SHELL} > "${log}.prompt"
 prev=""; first=""
 for a in "$@"; do
   if [ "$prev" = "--add-dir" ]; then echo "$a" >> "${log}.dirs"; [ -z "$first" ] && first="$a"; fi

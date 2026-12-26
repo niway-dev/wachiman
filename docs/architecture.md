@@ -72,7 +72,7 @@
   *Rejected:* a fake `gh` answering from local git. *Reopen when:* a connector needs a call the core lacks.
 - **Local mode is local:** `wachiman local` builds no `gh` (a test runs it with one that exits 99), refuses to
   start on Claude when `ANTHROPIC_API_KEY` is set (Codex ignores its keys: [local Codex](features/local-codex.md)),
-  never reads OAuth tokens or Claude credential files, and makes no GitHub request; a usage summary is sent only after
+  never reads OAuth tokens or `~/.claude` itself, and makes no GitHub request; a usage summary is sent only after
   opt-in. Code goes only to the signed-in `claude`, or `codex` with `WACHIMAN_PROVIDER=codex`, and to the ranker
   only after `--ranker jev` or `WACHIMAN_RANKER=jev`. *Enforced by:* `src/local.ts` and its tests. *Rejected:* falling back to an API key. *Reopen when:* the terms for
   subscription use of Claude Code change.

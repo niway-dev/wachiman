@@ -4,6 +4,7 @@
  * version rule runs through the real CLI, and so does `ask` on a stored review. The wrapper must never
  * have refused anything. Names are invented; no model, no network.
  */
+import { CLAUDE_PROMPT } from "../test/support/claude-prompt";
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -83,8 +84,8 @@ import { readFileSync } from "node:fs";
 const args = process.argv.slice(2);
 if (args[0] === "auth") { console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", configDirectory: process.env.CLAUDE_CONFIG_DIR })); process.exit(0); }
 if (args[0] === "--version") { console.log("9.9.9 (Claude Code)"); process.exit(0); }
-const prompt = readFileSync(0, "utf8");
-const envelope = (structured) => JSON.stringify({ is_error: false, subtype: "success", num_turns: 1, total_cost_usd: 0.01, duration_ms: 1, structured_output: structured });
+${CLAUDE_PROMPT}
+const envelope = (structured) => JSON.stringify({ type: "result", is_error: false, subtype: "success", num_turns: 1, total_cost_usd: 0.01, duration_ms: 1, structured_output: structured });
 if (prompt.includes("Rules for every answer")) {
   console.log(envelope({ sections: [{ title: "What the change does", body: "It changes the brand colour.", refs: [{ path: "${TRIGGER}", line: 1 }] }], not_answered: "" }));
   process.exit(0);

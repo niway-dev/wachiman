@@ -3,6 +3,7 @@
  * answers each review call from a file the test wrote: no model, no network, no GitHub. The stop rule
  * has its own pure tests in `stop-rule.test.ts`.
  */
+import { CLAUDE_PROMPT_SHELL } from "../../test/support/claude-prompt";
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -41,6 +42,7 @@ const BLOCKER = {
 /** The Claude Code answer for one review call. */
 const answer = (files: string[], findings: object[]) =>
   JSON.stringify({
+    type: "result",
     is_error: false,
     subtype: "success",
     num_turns: 2,
@@ -71,7 +73,7 @@ if [ "$1" = "auth" ]; then
 fi
 if [ "$1" = "--version" ]; then echo "9.9.9 (Claude Code)"; exit 0; fi
 n=$(cat "${state}.count" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "${state}.count"
-cat > "${state}.prompt.$n"
+${CLAUDE_PROMPT_SHELL} > "${state}.prompt.$n"
 if [ -f "${state}.answer.$n" ]; then cat "${state}.answer.$n"; exit 0; fi
 echo 'no answer scripted'; exit 3
 `,

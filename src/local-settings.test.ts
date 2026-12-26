@@ -3,6 +3,7 @@
  * the merge-base, never from the branch's own copy, and never over an explicit environment value.
  * A fake `claude` records its arguments; no model, no network, no GitHub.
  */
+import { CLAUDE_PROMPT_SHELL } from "../test/support/claude-prompt";
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,6 +23,7 @@ afterAll(() => {
 
 const FILES = ["src/a.ts"];
 const ANSWER = JSON.stringify({
+  type: "result",
   is_error: false,
   subtype: "success",
   num_turns: 1,
@@ -33,6 +35,7 @@ const ANSWER = JSON.stringify({
   },
 });
 const RESULT = JSON.stringify({
+  type: "result",
   is_error: false,
   subtype: "success",
   num_turns: 1,
@@ -51,7 +54,7 @@ function fakeClaude() {
 if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"claude.ai"}'; exit 0; fi
 if [ "$1" = "--version" ]; then echo "9.9.9 (Claude Code)"; exit 0; fi
 printf '%s\\n' "$@" > "${args}"
-cat > "${args}.prompt"
+${CLAUDE_PROMPT_SHELL} > "${args}.prompt"
 if grep -q "Rules for every answer" "${args}.prompt"; then
 cat <<'JSON'
 ${ANSWER}

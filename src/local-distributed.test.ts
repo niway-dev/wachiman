@@ -2,6 +2,7 @@
  * `wachiman local` with a workspace manifest around the repository: the real CLI, a stub `claude`
  * that records every call, and a `gh` that leaves a canary. No model, no network.
  */
+import { CLAUDE_PROMPT } from "../test/support/claude-prompt";
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -68,7 +69,7 @@ if (args[0] === "--version") {
   console.log("9.9.9 (Claude Code)");
   process.exit(0);
 }
-const prompt = readFileSync(0, "utf8");
+${CLAUDE_PROMPT}
 const dirs = args.flatMap((a, i) => (args[i - 1] === "--add-dir" ? [a] : []));
 writeFileSync("${calls}/" + process.pid + ".json", JSON.stringify({ prompt, args, dirs }));
 if (${fail}) {
@@ -78,7 +79,7 @@ if (${fail}) {
 const block = prompt.split("This part holds exactly these files")[1]?.split("Each diff line")[0] ?? "";
 const files = block.split("\\n").flatMap((l) => (l.startsWith("- ") ? [l.slice(2).replace(/ \\+\\d+ −\\d+$/, "")] : []));
 console.log(JSON.stringify({
-  is_error: false, subtype: "success", num_turns: 1, total_cost_usd: 0.01, duration_ms: 1,
+  type: "result", is_error: false, subtype: "success", num_turns: 1, total_cost_usd: 0.01, duration_ms: 1,
   structured_output: { files_reviewed: files, files_skipped: [], findings: [], contracts: [], thread_replies: [], summary: "clean" },
 }));
 `,
@@ -163,7 +164,7 @@ const scrub = (text: string) =>
   text
     .replace(/(wachiman-review|wachiman-snapshot|wachiman-site|wachiman-home|wachiman-user)-[A-Za-z0-9]+/g, "$1-X")
     .replace(/\b[0-9a-f]{7,40}\b/g, "SHA");
-const scrubArgs = (args: string[]) => args.map((arg, i) => (args[i - 1] === "--session-id" ? "SESSION" : scrub(arg)));
+const scrubArgs = (args: string[]) => args.map(scrub);
 
 const SECTION = "## Workspace contracts and sibling repositories";
 /** How many directories a batch is given with no feature at all: the head, and whatever else the provider adds. */

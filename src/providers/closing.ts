@@ -1,8 +1,6 @@
-/** One chance to answer, then one correction if that answer was invalid. */
+// See docs/providers/claude-code.md#when-the-turn-cap-stops-a-call.
 export const CLOSING_ATTEMPTS = 2;
-/** One step to answer and one for the provider to finish. */
 export const CLOSING_STEPS = 2;
-/** Below this much time left, a closing message would be killed before it answered. */
 export const CLOSING_MIN_MS = 20_000;
 
 export function closingMessage(diagnostic?: string): string {

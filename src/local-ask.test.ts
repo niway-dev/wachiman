@@ -1,3 +1,4 @@
+import { CLAUDE_PROMPT_SHELL } from "../test/support/claude-prompt";
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -63,6 +64,7 @@ const ANSWER_OUTPUT = {
 
 function envelope(structured: object) {
   return JSON.stringify({
+    type: "result",
     is_error: false,
     subtype: "success",
     num_turns: 3,
@@ -92,7 +94,7 @@ fi
 echo "$*" >> "${log}.calls"
 if [ "$1" = "--version" ]; then echo "9.9.9 (Claude Code)"; exit 0; fi
 env | sort > "${log}.env"
-cat > "${log}.prompt"
+${CLAUDE_PROMPT_SHELL} > "${log}.prompt"
 prev=""; material=""; head=""
 for a in "$@"; do
   if [ "$prev" = "--add-dir" ] && [ -f "$a/ask.json" ]; then material="$a"; fi

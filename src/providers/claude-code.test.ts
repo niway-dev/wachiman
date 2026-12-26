@@ -1069,149 +1069,117 @@ describe("Claude closing message", () => {
     sharedPrefix: "shared",
     taskSuffix: "read the file",
     promptViaStdin: true,
-    outputSchema: { type: "object", required: ["word"], properties: { word: { type: "string" } } },
+    outputSchema: { type: "object", required: ["values"], properties: { values: { type: "array", items: { type: "number" } } } },
   };
-  // Per-process usage and cumulative dollars from two Sonnet 5.5 print results.
+  // See docs/providers/claude-code.md#when-the-turn-cap-stops-a-call.
   const cap = {
+    type: "result",
     is_error: true,
     subtype: "error_max_turns",
     num_turns: 2,
-    total_cost_usd: 0.015808,
+    total_cost_usd: 0.0037775,
     duration_ms: 10,
-    usage: { input_tokens: 2, output_tokens: 69, cache_creation_input_tokens: 3745 },
+    usage: { input_tokens: 2, output_tokens: 70, cache_creation_input_tokens: 657, cache_read_input_tokens: 3115 },
   };
   const answer = {
+    type: "result",
     is_error: false,
     subtype: "success",
-    num_turns: 3,
-    total_cost_usd: 0.0199866,
+    num_turns: 2,
+    total_cost_usd: 0.0053887,
     duration_ms: 14,
-    usage: { input_tokens: 8, output_tokens: 213, cache_creation_input_tokens: 318, cache_read_input_tokens: 7606 },
-    structured_output: { word: "plum" },
+    usage: { input_tokens: 2, output_tokens: 53, cache_creation_input_tokens: 175, cache_read_input_tokens: 3772 },
+    structured_output: { values: [7] },
   };
-  const bad = { ...answer, structured_output: { word: 42 } };
-
-  function stub(...results: (object | string)[]) {
-    const binary = stubBinary(`
-dir=$(dirname "$0")
-n=$(grep -c call "$dir/calls")
-echo call >> "$dir/calls"
-cat > "$dir/input$n"
-printf '%s\\n' "$@" > "$dir/args$n"
-while [ "$#" -gt 0 ]; do
-  case "$1" in --session-id|--resume) id="$2"; break;; esac
-  shift
-done
-if [ -n "$id" ]; then
-  project="$dir/projects/$(pwd -P | sed 's/[^a-zA-Z0-9]/-/g')"
-  mkdir -p "$project/$id/tool-results" "$dir/sessions" "$dir/session-env/$id"
-  touch "$project/$id.jsonl" "$project/$id/tool-results/read.txt" "$project/other.jsonl"
-  echo "$project" > "$dir/project"
-  printf '{"sessionId":"%s","pid":%s}' "$id" "$$" > "$dir/sessions/$$.json"
-  echo "$$" >> "$dir/pids"
-fi
-case "$n" in
-${results.map((result, i) => `${i}) ${typeof result === "string" ? result : `printf '{"session_id":"%s",%s' "$id" '${JSON.stringify(result).slice(1)}'; exit ${"is_error" in result && result.is_error ? 1 : 0}`};;`).join("\n")}
-esac`);
-    const dir = join(binary, "..");
-    writeFileSync(join(dir, "calls"), "");
-    const provider = new ClaudeCodeProvider({
-      model: "m",
-      effort: "low",
-      requireApiKey: false,
+  const bad = { ...answer, structured_output: { values: ["bad"] } };
+  const tool = (id: string, name = "Read") => ({ type: "assistant", message: { id, content: [{ type: "tool_use", name }] } });
+  function stub(...replies: (object[] | string)[]) {
+    const dir = mkdtempSync(join(tmpdir(), "claude-stream-stub-"));
+    const binary = join(dir, "claude");
+    writeFileSync(
       binary,
-      auth: "subscription",
-      configDir: dir,
-    });
+      `#!${process.execPath}
+import { appendFileSync, writeFileSync } from "node:fs";
+const dir=${JSON.stringify(dir)};
+const replies=${JSON.stringify(replies)};
+appendFileSync(dir+"/invocations","x");
+writeFileSync(dir+"/args",JSON.stringify(process.argv.slice(2)));
+let n=0;
+for await (const line of console) {
+  if (!line) continue;
+  appendFileSync(dir+"/inputs",line+"\\n");
+  const reply=replies[n++];
+  if (typeof reply === "string") { eval(reply); continue; }
+  if (!reply) process.exit(4);
+  for (const event of reply) console.log(JSON.stringify(event));
+}
+writeFileSync(dir+"/eof","yes");
+`,
+      { mode: 0o755 },
+    );
+    const provider = new ClaudeCodeProvider({ model: "m", effort: "low", requireApiKey: false, binary, auth: "subscription" });
     const read = (name: string) => readFileSync(join(dir, name), "utf8").trim();
-    const args = (n: number) => read("args" + n).split("\n");
-    function cleaned() {
-      const id = args(0)[args(0).indexOf("--session-id") + 1];
-      expect(id).toMatch(/^[0-9a-f-]{36}$/);
-      const project = read("project");
-      expect(existsSync(join(project, id + ".jsonl"))).toBe(false);
-      expect(existsSync(join(project, id))).toBe(false);
-      expect(existsSync(join(dir, "session-env", id))).toBe(false);
-      expect(existsSync(join(project, "other.jsonl"))).toBe(true);
-      for (const pid of read("pids").split("\n")) expect(existsSync(join(dir, "sessions", pid + ".json"))).toBe(false);
+    const args = (): string[] => JSON.parse(read("args"));
+    const inputs = () =>
+      read("inputs")
+        .split("\n")
+        .map((line) => JSON.parse(line));
+    function ended(count: number) {
+      expect(read("invocations")).toBe("x");
+      expect(read("eof")).toBe("yes");
+      expect(inputs()).toHaveLength(count);
     }
-    return { provider, binary, dir, read, args, cleaned, calls: () => read("calls").split("\n").length };
+    return { provider, read, args, inputs, ended, binary };
   }
 
-  test("resumes the capped session with the same settings and counts its cumulative cost once", async () => {
-    const s = stub(cap, answer);
+  test("closes in one ephemeral process and counts the cumulative cost once", async () => {
+    const s = stub([tool("read"), cap], [tool("answer", "StructuredOutput"), answer]);
     const result = await s.provider.run(request);
     expect(result).toMatchObject({
       terminalReason: "success",
       isError: false,
       structuredOutput: answer.structured_output,
-      costUsd: 0.0199866,
+      costUsd: 0.0053887,
       costKnown: true,
-      turns: 5,
+      turns: 4,
       durationMs: 24,
-      usage: { input: 10, output: 282, cacheRead: 7606, cacheWrite: 4063 },
+      usage: { input: 4, output: 123, cacheRead: 6887, cacheWrite: 832 },
     });
-    expect(s.calls()).toBe(2);
-    const first = s.args(0);
-    expect(first).not.toContain("--no-session-persistence");
-    expect(first[first.indexOf("--max-turns") + 1]).toBe("1");
-    expect(first[first.indexOf("--system-prompt") + 1]).toBe(request.systemPrompt);
-    expect(s.args(1)).toEqual(
-      first.map((arg, i) =>
-        arg === "--session-id"
-          ? "--resume"
-          : first[i - 1] === "--max-turns"
-            ? "2"
-            : first[i - 1] === "--max-budget-usd"
-              ? String(0.5 - cap.total_cost_usd)
-              : arg,
-      ),
-    );
-    expect(s.read("input0")).toContain(request.taskSuffix);
-    expect(s.read("input1")).toStartWith("Your reading time is over:");
-    s.cleaned();
+    s.ended(2);
+    const args = s.args();
+    for (const flag of ["--no-session-persistence", "--verbose", "--restricted", "--strict-mcp-config"]) expect(args).toContain(flag);
+    for (const flag of ["--session-id", "--resume"]) expect(args).not.toContain(flag);
+    for (const [flag, value] of Object.entries({
+      "--input-format": "stream-json",
+      "--output-format": "stream-json",
+      "--model": "m",
+      "--effort": "low",
+      "--tools": "Read",
+      "--max-turns": "1",
+      "--max-budget-usd": "0.5",
+      "--system-prompt": request.systemPrompt,
+      "--json-schema": JSON.stringify(request.outputSchema),
+    }))
+      expect(args[args.indexOf(flag) + 1]).toBe(value);
+    expect(s.inputs()[0]).toEqual({
+      type: "user",
+      message: { role: "user", content: assembleSplitUserPrompt(request, request.cwd, [], { shell: false }) },
+    });
+    expect(s.inputs()[1].message.content).toStartWith("Your reading time is over:");
   });
 
-  test("one invalid closing answer gets a correction and the remaining dollars", async () => {
-    const s = stub(cap, bad, { ...answer, total_cost_usd: 0.03 });
-    expect(await s.provider.run(request)).toMatchObject({
-      terminalReason: "success",
-      turns: 8,
-      costUsd: 0.03,
-      structuredOutput: answer.structured_output,
-    });
-    expect(s.read("input2")).toContain("Your last reply was not accepted");
-    expect(s.args(2)).toContain(String(0.5 - bad.total_cost_usd));
-    s.cleaned();
-  });
-
-  test("both CI modes resume with the same schema and clean just their own session", async () => {
-    const saved = process.env.CLAUDE_CONFIG_DIR;
-    try {
-      for (const auth of ["api-key", "oauth-token"] as const) {
-        const s = stub(cap, answer);
-        process.env.CLAUDE_CONFIG_DIR = s.dir;
-        const provider = new ClaudeCodeProvider({ model: "m", auth, requireApiKey: false, binary: s.binary });
-        expect((await provider.run(request)).terminalReason).toBe("success");
-        expect(s.args(1)).toContain(JSON.stringify(request.outputSchema));
-        s.cleaned();
-      }
-    } finally {
-      if (saved === undefined) delete process.env.CLAUDE_CONFIG_DIR;
-      else process.env.CLAUDE_CONFIG_DIR = saved;
+  test("invalid closing output gets one correction, then a valid answer or the original turns failure", async () => {
+    for (const success of [true, false]) {
+      const s = stub([cap], [bad], [{ ...(success ? answer : bad), total_cost_usd: 0.03 }]);
+      const result = await s.provider.run(request);
+      expect(result).toMatchObject({ terminalReason: success ? "success" : "turns", turns: 6, costUsd: 0.03, isError: !success });
+      expect(result.structuredOutput).toEqual(success ? answer.structured_output : undefined);
+      expect(s.inputs()[2].message.content).toContain("Your last reply was not accepted");
+      s.ended(3);
     }
   });
 
-  test("two invalid replies leave turns and all the spend", async () => {
-    const s = stub(cap, bad, { ...bad, total_cost_usd: 0.03, structured_output: undefined });
-    const result = await s.provider.run(request);
-    expect(result).toMatchObject({ terminalReason: "turns", isError: true, turns: 8, costUsd: 0.03 });
-    expect(result.structuredOutput).toBeUndefined();
-    expect(s.calls()).toBe(3);
-    s.cleaned();
-  });
-
-  test("no closing call after success, refusal, budget, unknown cost, or too little room", async () => {
+  test("success, refusal, budget, unknown spend and too little time or money close stdin immediately", async () => {
     for (const [first, reason] of [
       [answer, "success"],
       [{ ...cap, subtype: "error_during_execution" }, "error"],
@@ -1219,69 +1187,59 @@ esac`);
       [{ ...cap, total_cost_usd: undefined }, "turns"],
       [{ ...cap, total_cost_usd: 0.46 }, "turns"],
     ] as const) {
-      const s = stub(first);
+      const s = stub([first]);
       expect((await s.provider.run(request)).terminalReason).toBe(reason);
-      expect(s.calls()).toBe(1);
-      expect(s.args(0)).toContain("0.5");
-      expect(s.args(0)).toContain("--restricted");
-      s.cleaned();
+      s.ended(1);
     }
-    const s = stub(cap);
+    const s = stub([cap]);
     expect((await s.provider.run({ ...request, timeoutMs: 20_001 })).terminalReason).toBe("turns");
-    expect(s.calls()).toBe(1);
+    s.ended(1);
+    const limited = stub([cap], [{ ...bad, total_cost_usd: 0.46 }]);
+    expect((await limited.provider.run(request)).terminalReason).toBe("turns");
+    limited.ended(2);
   });
 
-  test("a failed resume preserves turns and marks unknown spend, a refusal stops immediately", async () => {
-    const failed = stub(cap, "echo broken");
-    expect(await failed.provider.run(request)).toMatchObject({ terminalReason: "turns", costKnown: false, turns: 2 });
-    failed.cleaned();
-    const refused = stub(cap, { ...cap, subtype: "error_during_execution", total_cost_usd: 0.02 });
-    expect(await refused.provider.run(request)).toMatchObject({ terminalReason: "turns", turns: 4, costUsd: 0.02 });
-    expect(refused.calls()).toBe(2);
-    refused.cleaned();
-  });
-
-  test("a session ID from another call is never resumed or used for cleanup", async () => {
-    const s = stub({ ...cap, session_id: "other" });
-    expect((await s.provider.run(request)).terminalReason).toBe("turns");
-    expect(s.calls()).toBe(1);
-    s.cleaned();
-  });
-
-  test("a PID marker for a different session is left alone", async () => {
-    const s = stub(`printf '{"sessionId":"other","pid":%s}' "$$" > "$dir/sessions/$$.json"; exit 1`);
-    await expect(s.provider.run(request)).rejects.toThrow("claude did not run");
-    expect(s.read("sessions/" + s.read("pids") + ".json")).toContain("other");
-  });
-
-  test("a signal sent to Wachiman alone stops Claude before removing the transcript", async () => {
-    const s = stub('kill -INT "$PPID"; exec sleep 15');
-    const child = Bun.spawn(
-      [
-        process.execPath,
-        "-e",
-        `
-      import {ClaudeCodeProvider,InterruptedError} from ${JSON.stringify(join(import.meta.dir, "claude-code.ts"))};
-      process.on("SIGINT", () => {});
-      const provider = new ClaudeCodeProvider({model:"m",auth:"subscription",requireApiKey:false,
-        binary:${JSON.stringify(s.binary)},configDir:${JSON.stringify(s.dir)}});
-      try { await provider.run(${JSON.stringify(request)}); process.exitCode=1; }
-      catch(error) { if (!(error instanceof InterruptedError)) throw error; }
-    `,
-      ],
-      { stderr: "inherit" },
+  test("a refusal keeps the API error text and stderr", async () => {
+    const s = stub(
+      `console.error("wrapper noise"); console.log(JSON.stringify(${JSON.stringify({ ...cap, subtype: "success", result: "usage limit reached" })}))`,
     );
-    expect(await child.exited).toBe(0);
-    s.cleaned();
-  }, 10_000);
+    expect(await s.provider.run(request)).toMatchObject({ terminalReason: "error", errorText: "usage limit reached\nwrapper noise" });
+    s.ended(1);
+  });
 
-  test("cleanup survives missing JSON and interruptions on either process", async () => {
-    const failed = stub("exit 1");
-    await expect(failed.provider.run(request)).rejects.toThrow("claude did not run");
-    failed.cleaned();
-    for (const s of [stub("kill -INT $$"), stub(cap, "kill -TERM $$")]) {
+  test("a missing closing result makes spend unknown, and a refusal or budget ends closing", async () => {
+    const failed = stub([cap], "process.exit(1)");
+    expect(await failed.provider.run(request)).toMatchObject({ terminalReason: "turns", costKnown: false, turns: 2 });
+    for (const subtype of ["error_during_execution", "error_max_budget_usd"]) {
+      const s = stub([cap], [{ ...cap, subtype, total_cost_usd: 0.02 }]);
+      expect(await s.provider.run(request)).toMatchObject({ terminalReason: "turns", turns: 4, costUsd: 0.02 });
+      s.ended(2);
+    }
+  });
+
+  test("parallel reads count once, StructuredOutput never counts, and a second reading turn stops the process", async () => {
+    const s = stub([cap], [tool("one"), tool("one", "Glob"), tool("answer", "StructuredOutput"), answer]);
+    expect((await s.provider.run(request)).terminalReason).toBe("success");
+    s.ended(2);
+    const over = stub([cap], [tool("one"), tool("two", "Grep"), answer]);
+    expect(await over.provider.run(request)).toMatchObject({ terminalReason: "turns", costKnown: false, isError: true });
+  });
+
+  test("a stream over 64 MiB retains only its result, even across chunk boundaries", async () => {
+    const s =
+      stub(`const line=JSON.stringify({type:"user",message:{content:"x".repeat(128*1024)}});for(let i=0;i<514;i++) console.log(line);
+    process.stdout.write('{"ty');console.log('pe":"result","subtype":"success","is_error":false,"result":"ok"}');`);
+    const result = await s.provider.run(request);
+    expect(result.text).toBe("ok");
+    expect(JSON.stringify(result.raw).length).toBeLessThan(150);
+    s.ended(1);
+  }, 15000);
+
+  test("a stream needs a result and an interruption still stops the review", async () => {
+    const missing = stub('console.log(JSON.stringify({type:"assistant",message:{content:[]}}));process.exit(1)');
+    await expect(missing.provider.run(request)).rejects.toThrow("claude did not run");
+    for (const s of [stub('process.kill(process.pid,"SIGINT")'), stub([cap], 'process.kill(process.pid,"SIGTERM")')]) {
       await expect(s.provider.run(request)).rejects.toThrow(InterruptedError);
-      s.cleaned();
     }
   });
 });

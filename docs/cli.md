@@ -288,7 +288,7 @@ It refuses to start, with exit 2, when `ANTHROPIC_API_KEY` is set, when `WACHIMA
 is not `claude-code` (`codex` is accepted, below), for a detached or unborn `HEAD`, a `HEAD` on the base branch without `--base`, a range deeper than `--max-depth`, a base with no merge-base, `--base`, `--from` and `--commit` used together, a `--from` that is not an ancestor of `HEAD`, a `--commit` or `--from` that is not a commit, a refused
 isolated profile, or an `--input` whose format is not `/1` or whose head is not in the clone.
 Each `claude` call runs in subscription mode: no key, `USER` and the no-telemetry switches in its
-environment, and cleanup of temporary sessions (see
+environment, `--no-session-persistence` (see
 [providers/claude-code.md](providers/claude-code.md#in-local-mode-auth-subscription)).
 
 **The signed-in `codex`.** With `WACHIMAN_PROVIDER=codex` (since v2.0.0 it needs no

@@ -2,6 +2,7 @@
  * `wachiman loop` with a workspace manifest around the repository: the real CLI and a stub `claude`
  * that records every prompt. A per-user default or a flag decides whether a round reads the sibling.
  */
+import { CLAUDE_PROMPT } from "../../test/support/claude-prompt";
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -56,11 +57,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
 if (args[0] === "auth") { console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", configDirectory: process.env.CLAUDE_CONFIG_DIR })); process.exit(0); }
 if (args[0] === "--version") { console.log("9.9.9 (Claude Code)"); process.exit(0); }
-const prompt = readFileSync(0, "utf8");
+${CLAUDE_PROMPT}
 writeFileSync("${calls}/" + process.pid + ".txt", prompt);
 const block = prompt.split("This part holds exactly these files")[1]?.split("Each diff line")[0] ?? "";
 const files = block.split("\\n").flatMap((l) => (l.startsWith("- ") ? [l.slice(2).replace(/ \\+\\d+ −\\d+$/, "")] : []));
-console.log(JSON.stringify({ is_error: false, subtype: "success", num_turns: 1, total_cost_usd: 0.01, duration_ms: 1,
+console.log(JSON.stringify({ type: "result", is_error: false, subtype: "success", num_turns: 1, total_cost_usd: 0.01, duration_ms: 1,
   structured_output: { files_reviewed: files, files_skipped: [], findings: [], contracts: [], thread_replies: [], summary: "clean" } }));
 `,
   );

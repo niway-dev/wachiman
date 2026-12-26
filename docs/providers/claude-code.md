@@ -1,7 +1,7 @@
 # Claude Code adapter
 
 `WACHIMAN_PROVIDER=claude-code` (the default). Implemented in `src/providers/claude-code.ts`;
-its settings file is `src/providers/claude-code.settings.json`. Each batch starts with one `claude -p` call.
+its settings file is `src/providers/claude-code.settings.json`. It runs `claude -p` once per batch.
 
 Requirements: the `claude` binary on the `PATH` (the reusable workflow and the copy template pin
 version 2.1.304), and `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` in the environment. A dry run
@@ -53,10 +53,10 @@ on its install step to pin the hash. The script installs only the binary; it doe
 | --- | --- |
 | Tools `read`, `glob`, `grep` | `--tools Read,Glob,Grep` and `--allowedTools Read,Glob,Grep` |
 | A spend cap | `--max-budget-usd <n>` |
-| A turn cap | `--max-turns <WACHIMAN_MAX_TURNS>` (default 40). Hidden from `claude --help` but accepted; a call that reaches it exits with `subtype: "error_max_turns"` and no answer. See [how the adapter resumes it](#when-the-turn-cap-stops-a-call) |
-| A wall-clock limit | Not a flag: the adapter ends the process with `SIGKILL` after `WACHIMAN_CALL_TIMEOUT_S` (default 900) and reports `timeout`. The call is synchronous, so a grace period with `SIGTERM` first is not possible, and `claude -p` prints its result only when it ends |
+| A turn cap | `--max-turns <WACHIMAN_MAX_TURNS>` (default 40). A structured call that reaches it can [still return an answer](#when-the-turn-cap-stops-a-call) |
+| A wall-clock limit | The adapter ends the process with `SIGKILL` after `WACHIMAN_CALL_TIMEOUT_S` (default 900). This includes any closing messages |
 | The head and extra directories | `--add-dir <head>` and `--add-dir <dir>` for each; the process itself starts in an empty scratch directory (see "Start outside the head") |
-| An output schema | `--output-format json --json-schema <schema>` |
+| An output schema | `--json-schema <schema>` with `--input-format stream-json --output-format stream-json --verbose` for turn-capped requests. Other calls use `--output-format json` |
 | The prompt via stdin | The prompt, preceded by the absolute paths of the head and the scratch files, on stdin, never as an argument (a large diff would exceed Linux's 128 KB limit) |
 | The model | `--model <WACHIMAN_MODEL>` |
 | The reasoning effort | `--effort <WACHIMAN_EFFORT>` (default `high`, always passed; Claude Code's own default changed in 2.1.94; new in v1.4.0) |
@@ -68,31 +68,28 @@ Bash,Read(//proc/**),Grep(//proc/**),Glob(//proc/**)`. The settings file denies 
 
 ## When the turn cap stops a call
 
-A structured call with a turn cap and room to resume gets a fresh `--session-id`.
-If Claude hits the cap, Wachiman
-resumes that same session and asks for the answer from what it already read. Each closing message
-gets two turns with the same model, effort, tools, system prompt and schema. A missing or invalid
-answer can get one more closing message. Only an answer that passes the schema check counts as
-success. Otherwise the call still reports `turns`. A refusal, timeout or budget stop on the original
-call never triggers a closing message.
+For a structured call with a turn cap, Wachiman sends the original prompt as one user message
+and keeps stdin open until Claude reports a result. A result other than `error_max_turns` ends
+the call as usual. At the turn cap, Wachiman asks the same process for the answer from what it
+has read. It can send one more closing message if the first answer is missing or invalid. Only
+a closing answer that passes the schema check replaces the original `turns` result.
 
-Each resume needs more than 20 seconds and at least $0.05 left in the original call. The process
-gets the remaining time and dollars. The adapter adds each process's `usage` and `num_turns`, and
-takes the latest session total for `total_cost_usd`. If a process dies without reporting its cost,
-the engine counts the cap.
+The process keeps its original model, effort, tools, system prompt, schema and limits. Each
+closing message needs more than 20 seconds and at least $0.05 of known budget left. Claude
+applies its turn cap separately to each message, so Wachiman also stops a closing message on
+its second assistant turn that requests reading tools. Parallel reads with one message ID count
+once. The `StructuredOutput` tool submits the answer and consumes no reading turn.
 
-**Temporary files.** Claude can write reviewed code under the profile's `projects/` while the call
-runs, even if the first answer succeeds. In all three modes Wachiman removes its UUID's transcript
-and tool results when the call ends, including on interruption. It also checks the child process's
-`sessions/<pid>.json` marker and removes it only if the session ID and PID match. The adapter skips
-recovery when the scratch path exceeds 200 characters because Claude can shorten the project name.
-An uncatchable kill of Wachiman itself or a machine crash can prevent cleanup.
+The adapter processes one line at a time, discards tool content and keeps the results for
+accounting. It adds `usage` and `num_turns` across messages and uses the latest cumulative
+`total_cost_usd` once. If the process dies during closing, the cost is unknown and the engine
+counts the cap. Closing needs no transcript. Local calls keep `--no-session-persistence`.
 
-**Live check.** On Linux, Claude Code 2.1.336 with Sonnet 5.5 on a subscription read a synthetic
-file, hit a one-turn cap and returned the file's value on resume. The adapter left no session file
-or scratch project. In a separate check a $0.009 resume cap allowed a second read and answer after
-$0.0101835 of earlier work. The final session total was $0.0131645. Killing the CLI during another
-probe left both a transcript and a PID marker. These checks did not cover the CI binary or credentials.
+**Live checks on Linux with Sonnet 5.5.** Both Claude Code 2.1.304 (the CI pin) and 2.1.336
+returned a value from a synthetic file after a one-turn cap on a subscription. The adapter run
+on 2.1.336 reported $0.0078511, equal to Claude's final total, and left no session file or scratch
+project in the profile. In a separate 2.1.336 run, the third message hit the process's $0.012
+soft cap at $0.0121428 cumulative spend. The live checks did not use CI credentials.
 
 ## The CI subscription token (`oauth-token` mode)
 
@@ -109,8 +106,8 @@ separate from the local `subscription` mode, and changes only this (`buildChildE
 | `ANTHROPIC_API_KEY` | Never passed, even when set in the parent. `preflight()` does not refuse a key |
 | everything else | As in the key mode. None of the local mode's extras (`USER`, the isolated `CLAUDE_CONFIG_DIR`, `SUBSCRIPTION_ENV`, `--no-session-persistence`) |
 
-The engine passes the token to the unmodified `claude` binary. It never reads Claude credential
-files or the keychain and never calls the API with the token. Bare mode does not read this token;
+The engine never reads `~/.claude`, the keychain or the token's content beyond handing the variable to
+the unmodified `claude` binary, and never calls the API with it. Bare mode does not read this token;
 the adapter does not use `--bare`. A call the subscription refuses is classified and reported like a
 refused API call, with a message that names the token, never the key, and is not retried with a key.
 `total_cost_usd` on a subscription is an API-price equivalent, so the footer, the paused notice and
@@ -173,9 +170,9 @@ changes in these ways (`buildChildEnv(env, { auth: "subscription", configDir })`
 | `CLAUDE_CONFIG_DIR` | Passed as today for the `default` profile; forced to `~/.wachiman/claude-<name>` for an `isolated` profile, whatever the parent has |
 | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`, `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL` | Set to `1` (`SUBSCRIPTION_ENV`, spec D10): metrics, error reports, the updater, the feedback survey and the marketplace auto-install are switched off |
 
-Local calls that cannot resume use `--no-session-persistence`. Other calls write a
-[temporary transcript](#when-the-turn-cap-stops-a-call). Wachiman never reads the OAuth token.
-The binary finds its own sign-in through `HOME`, `USER` and `CLAUDE_CONFIG_DIR`. A signed-out
+Every call also gets `--no-session-persistence`, so the transcript, which holds the reviewed
+code, is not written to the profile's `projects/`. The OAuth token is never read by Wachiman: the
+binary finds its own sign-in through `HOME`, `USER` and `CLAUDE_CONFIG_DIR`. A signed-out
 `claude` fails the first call with "Not logged in · Please run /login", which
 `src/providers/errors.ts` classifies as `auth`; the run then ends with `stop: "error"` and that
 text. A usage limit is `billing`, and the run ends with `stop: "quota"`. If `claude` dies of

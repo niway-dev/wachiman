@@ -4,6 +4,7 @@
  * `claude` that records every call and answers from a canned findings file. No model, no network.
  * The names are invented. Record: docs/research/2026-12-12-distributed-repo-record.md, "Acceptance criteria of phase 1".
  */
+import { CLAUDE_PROMPT } from "../test/support/claude-prompt";
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -101,14 +102,14 @@ if (args[0] === "--version") {
   console.log("9.9.9 (Claude Code)");
   process.exit(0);
 }
-const prompt = readFileSync(0, "utf8");
+${CLAUDE_PROMPT}
 const dirs = args.flatMap((a, i) => (args[i - 1] === "--add-dir" ? [a] : []));
 const snapshots = dirs.filter((d) => /distributed-snapshot|wachiman-sibling/.test(d));
 writeFileSync("${calls}/" + process.pid + ".json", JSON.stringify({ prompt, dirs, snapshots }));
 const block = prompt.split("This part holds exactly these files")[1]?.split("Each diff line")[0] ?? "";
 const files = block.split("\\n").flatMap((l) => (l.startsWith("- ") ? [l.slice(2).replace(/ \\+\\d+ −\\d+$/, "")] : []));
 console.log(JSON.stringify({
-  is_error: false, subtype: "success", num_turns: 1, total_cost_usd: 0.01, duration_ms: 1,
+  type: "result", is_error: false, subtype: "success", num_turns: 1, total_cost_usd: 0.01, duration_ms: 1,
   structured_output: { files_reviewed: files, files_skipped: [], findings: JSON.parse(readFileSync("${join(bin, "findings.json")}", "utf8")), contracts: [], thread_replies: [], summary: "done" },
 }));
 `,

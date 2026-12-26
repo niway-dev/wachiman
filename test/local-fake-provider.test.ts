@@ -5,6 +5,7 @@
  * resolver spawns the binary by name and never through a shell, so a shell script or a `.cmd`
  * shim would not be found on Windows. No model, no network, no GitHub.
  */
+import { CLAUDE_PROMPT } from "./support/claude-prompt";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,6 +23,7 @@ const temp = (prefix: string) => {
 };
 
 const REVIEW = {
+  type: "result",
   is_error: false,
   subtype: "success",
   num_turns: 1,
@@ -54,7 +56,7 @@ const args = process.argv.slice(2);
 appendFileSync(${JSON.stringify(log)}, args.join(" ") + "\\n");
 if (args[0] === "--version") { console.log("9.9.9 (Claude Code)"); process.exit(0); }
 if (args[0] === "auth" && args[1] === "status") { console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai" })); process.exit(0); }
-await Bun.stdin.text();
+${CLAUDE_PROMPT}
 console.log(${JSON.stringify(JSON.stringify(REVIEW))});
 `;
 

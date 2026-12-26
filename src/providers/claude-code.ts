@@ -9,7 +9,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UsageError } from "../config";
 import { addUsage, NO_USAGE, type TokenUsage } from "../cost";
-import { claudeSession } from "./claude-session";
 import { CLOSING_ATTEMPTS, CLOSING_MIN_MS, CLOSING_STEPS, closingMessage } from "./closing";
 import { assembleSplitUserPrompt, locatePrompt } from "./locate";
 import { classifyProviderError } from "./errors";
@@ -28,7 +27,6 @@ import {
 } from "./types";
 
 const BINARY = "claude";
-/** Same floor as the engine's MIN_BATCH_USD, without importing the engine into an adapter. */
 const CLOSING_MIN_USD = 0.05;
 const SETTINGS_FILE = "claude-code.settings.json";
 const KEY_SHAPE = /sk-ant-[a-z0-9]+-[A-Za-z0-9_-]{20,}/;
@@ -225,10 +223,9 @@ export function buildClaudeArgs(opts: {
   /** Static system instructions (`--system-prompt`), passed only for split requests. */
   systemPrompt?: string;
   prompt?: string;
-  sessionId?: string;
-  resume?: boolean;
-  /** False for non-resumable subscription calls: `--no-session-persistence` keeps the transcript out of the profile's `projects/`. */
+  /** False in subscription mode: `--no-session-persistence` keeps the transcript out of the profile's `projects/`. */
   sessionPersistence?: boolean;
+  stream?: boolean;
   /**
    * `wachiman local --exec` only: the bounded `Bash(<command>:*)` rules the call may run. Unset (every
    * other call), the arguments are what they always were: `Bash` is denied. Set, `Bash` exists and only
@@ -258,18 +255,15 @@ export function buildClaudeArgs(opts: {
     exec ? [tools, ...opts.execTools!].join(",") : tools,
     "--disallowedTools",
     exec ? "Read(//proc/**),Grep(//proc/**),Glob(//proc/**)" : "Bash,Read(//proc/**),Grep(//proc/**),Glob(//proc/**)",
-    ...(opts.sessionId ? [opts.resume ? "--resume" : "--session-id", opts.sessionId] : []),
     ...(opts.sessionPersistence === false ? ["--no-session-persistence"] : []),
     ...(opts.systemPrompt === undefined ? [] : ["--system-prompt", opts.systemPrompt]),
-    "--output-format",
-    "json",
+    ...(opts.stream ? ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"] : ["--output-format", "json"]),
     ...(opts.schema ? ["--json-schema", JSON.stringify(opts.schema)] : []),
     ...(opts.prompt === undefined ? [] : [opts.prompt]),
   ];
 }
 
 interface ClaudeResult {
-  session_id?: string;
   is_error: boolean;
   subtype: string;
   /** Claude Code 2.1.316 also sends this (`max_turns` for the turn cap). */
@@ -279,7 +273,7 @@ interface ClaudeResult {
   duration_ms: number;
   result?: string;
   structured_output?: unknown;
-  /** Token counts of this process; `input_tokens` excludes the cache fields. */
+  /** Token counts of the whole call; `input_tokens` excludes the cache fields. */
   usage?: {
     input_tokens?: number;
     output_tokens?: number;
@@ -309,6 +303,88 @@ export function terminalReasonOf(raw: Pick<ClaudeResult, "subtype" | "is_error">
   if (/budget/i.test(subtype)) return "budget";
   if (/max_turns/i.test(subtype) || raw.terminal_reason === "max_turns") return "turns";
   return subtype === "success" && !raw.is_error ? "success" : "error";
+}
+
+function userMessage(content: string) {
+  return JSON.stringify({ type: "user", message: { role: "user", content } }) + "\n";
+}
+
+function knownCost(value: number) {
+  return Number.isFinite(value) && value >= 0;
+}
+
+// See docs/providers/claude-code.md#when-the-turn-cap-stops-a-call.
+function claudeStream(schema: object, budgetUsd: number, deadline: number, matchesSchema: (value: unknown, schema: object) => boolean) {
+  const results: ClaudeResult[] = [];
+  const readingTurns = new Set<string | symbol>();
+  let pending = false;
+  let accepted = false;
+  let known = true;
+
+  function onLine(line: string, cancel: (code: string) => void): string | null | undefined {
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (event?.type === "assistant" && pending) {
+      const message = event.message;
+      if (
+        Array.isArray(message?.content) &&
+        message.content.some((part: { type?: string; name?: string }) => part?.type === "tool_use" && part.name !== "StructuredOutput")
+      ) {
+        readingTurns.add(typeof message.id === "string" ? message.id : Symbol());
+        if (readingTurns.size >= CLOSING_STEPS) cancel("ECLOSINGLIMIT");
+      }
+      return;
+    }
+    if (event?.type !== "result") return;
+    const raw = event as ClaudeResult;
+    const previous = results.at(-1);
+    results.push(raw);
+    pending = false;
+    known &&= knownCost(raw.total_cost_usd) && raw.total_cost_usd >= (previous?.total_cost_usd ?? 0);
+    const reason = terminalReasonOf(raw);
+    let diagnostic: string | undefined;
+    if (reason !== "turns") {
+      if (!previous || (reason !== "success" && raw.subtype !== "error_max_structured_output_retries")) return null;
+      if (reason === "success" && raw.structured_output !== undefined && matchesSchema(raw.structured_output, schema)) {
+        accepted = true;
+        return null;
+      }
+      diagnostic = "the answer did not match the required schema";
+    }
+    if (
+      results.length > CLOSING_ATTEMPTS ||
+      deadline - Date.now() <= CLOSING_MIN_MS ||
+      !known ||
+      budgetUsd - raw.total_cost_usd < CLOSING_MIN_USD
+    )
+      return null;
+    readingTurns.clear();
+    pending = true;
+    return userMessage(closingMessage(diagnostic));
+  }
+
+  function result(elapsedMs: number) {
+    const first = results[0];
+    if (!first) return undefined;
+    const raw = accepted ? results.at(-1)! : first;
+    if (!pending && results.length === 1) return { raw };
+    return {
+      raw,
+      totals: {
+        costKnown: known && !pending,
+        costUsd: known ? results.at(-1)!.total_cost_usd : 0,
+        usage: results.reduce((usage, item) => addUsage(usage, usageOf(item)), NO_USAGE),
+        turns: results.reduce((turns, item) => turns + (item.num_turns ?? 0), 0) + (pending ? readingTurns.size : 0),
+        durationMs: pending ? elapsedMs : results.reduce((ms, item) => ms + (item.duration_ms ?? 0), 0),
+      },
+    };
+  }
+
+  return { onLine, result };
 }
 
 export class ClaudeCodeProvider implements ProviderAdapter {
@@ -408,8 +484,16 @@ export class ClaudeCodeProvider implements ProviderAdapter {
     const prompt = split
       ? assembleSplitUserPrompt(request, request.cwd, request.addDirs, { shell: false })
       : locatePrompt(request.prompt, request.cwd, request.addDirs, { shell: false });
-    const base = {
+    const timeoutMs = request.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_S * 1000;
+    const started = Date.now();
+    const stream =
+      request.outputSchema && request.maxTurns !== undefined
+        ? claudeStream(request.outputSchema, request.maxBudgetUsd, started + timeoutMs, (await import("./opencode")).matchesSchema)
+        : undefined;
+    const args = buildClaudeArgs({
       addDirs: [request.cwd, ...request.addDirs],
+      budgetUsd: request.maxBudgetUsd,
+      maxTurns: request.maxTurns,
       model: this.opts.model,
       effort: this.opts.effort ?? DEFAULT_EFFORT,
       settings: exec ? writeExecSettings(workDir, request.execTools!) : findEngineSettings(this.settingsDir),
@@ -417,91 +501,27 @@ export class ClaudeCodeProvider implements ProviderAdapter {
       ...(exec ? { execTools: request.execTools } : {}),
       schema: request.outputSchema,
       ...(split ? { systemPrompt: request.systemPrompt } : {}),
-    };
-    const timeoutMs = request.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_S * 1000;
-    const session =
-      request.outputSchema && request.maxTurns !== undefined && timeoutMs > CLOSING_MIN_MS && request.maxBudgetUsd >= CLOSING_MIN_USD
-        ? claudeSession(workDir, childEnv)
-        : undefined;
-    const started = Date.now();
-    const invoke = async (input: string, budgetUsd: number, remainingMs: number, resume: boolean) => {
-      const args = buildClaudeArgs({
-        ...base,
-        budgetUsd,
-        maxTurns: resume ? CLOSING_STEPS : request.maxTurns,
-        prompt: request.promptViaStdin ? undefined : input,
-        sessionPersistence: !!session || !this.subscription,
-        ...(session ? { sessionId: session.id, resume } : {}),
-      });
-      const run = await spawnCapture(this.binary, args, {
+      prompt: stream || request.promptViaStdin ? undefined : prompt,
+      sessionPersistence: !this.subscription,
+      stream: !!stream,
+    });
+    let run: SpawnOutcome;
+    try {
+      run = await spawnCapture(this.binary, args, {
         cwd: workDir,
-        input: request.promptViaStdin ? input : undefined,
+        input: stream ? userMessage(prompt) : request.promptViaStdin ? prompt : undefined,
+        onStdoutLine: stream?.onLine,
         env: childEnv,
         maxBuffer: 64 * 1024 * 1024,
-        timeoutMs: remainingMs,
+        timeoutMs,
         killSignal: "SIGKILL",
-        onSpawn: session?.onSpawn,
       });
-      if (session?.interrupted) throw new InterruptedError(`claude was stopped by ${session.interrupted}`);
-      return this.resultOf(run, remainingMs, Date.now() - started);
-    };
-    try {
-      const first = await invoke(prompt, request.maxBudgetUsd, timeoutMs, false);
-      if (!session || first.terminalReason !== "turns" || (first.raw as ClaudeResult).session_id !== session.id) return first;
-
-      // A resume reports session dollars, but only this process's turns and usage. The
-      // CLI enforces --max-budget-usd against the new process alone.
-      let result = first;
-      let diagnostic: string | undefined;
-      for (let attempt = 0; attempt < CLOSING_ATTEMPTS; attempt++) {
-        const remainingMs = timeoutMs - (Date.now() - started);
-        const remainingUsd = request.maxBudgetUsd - result.costUsd;
-        if (!result.costKnown || remainingMs <= CLOSING_MIN_MS || remainingUsd < CLOSING_MIN_USD) break;
-        let closed: ProviderResult;
-        try {
-          closed = await invoke(closingMessage(diagnostic), remainingUsd, remainingMs, true);
-        } catch (error) {
-          if (error instanceof InterruptedError) throw error;
-          return { ...result, costKnown: false, durationMs: Date.now() - started };
-        }
-        const raw = closed.raw as ClaudeResult;
-        const sameSession = raw.session_id === session.id;
-        const known = sameSession && !!closed.costKnown && closed.costUsd >= result.costUsd;
-        const totals = {
-          costKnown: known,
-          costUsd: known ? closed.costUsd : result.costUsd,
-          turns: result.turns + closed.turns,
-          usage: addUsage(result.usage ?? NO_USAGE, closed.usage ?? NO_USAGE),
-          durationMs: closed.terminalReason === "timeout" ? closed.durationMs : result.durationMs + closed.durationMs,
-        };
-        result = { ...first, ...totals };
-        if (!sameSession) break;
-        if (raw.subtype === "error_max_structured_output_retries") {
-          diagnostic = "the answer did not match the required schema";
-          continue;
-        }
-        if (closed.terminalReason !== "success" && closed.terminalReason !== "turns") break;
-        if (closed.terminalReason === "success") {
-          // OpenCode imports InterruptedError from here. Load its validator only on this path.
-          const { matchesSchema } = await import("./opencode");
-          if (closed.structuredOutput !== undefined && matchesSchema(closed.structuredOutput, request.outputSchema)) {
-            return { ...closed, ...totals };
-          }
-          diagnostic = closed.structuredOutput === undefined ? "missing structured answer" : "the answer did not match the required schema";
-        }
-      }
-      return result;
     } finally {
-      try {
-        rmSync(workDir, { recursive: true, force: true });
-      } finally {
-        session?.dispose();
-      }
+      rmSync(workDir, { recursive: true, force: true });
     }
-  }
-
-  private resultOf(run: SpawnOutcome, timeoutMs: number, durationMs: number): ProviderResult {
-    if ((run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") {
+    const durationMs = Date.now() - started;
+    const streamed = stream?.result(durationMs);
+    if (!streamed && run.error?.code === "ETIMEDOUT") {
       // Nothing was printed, so the spend is unknown: say so, and let the engine count the cap.
       return {
         costUsd: 0,
@@ -518,13 +538,13 @@ export class ClaudeCodeProvider implements ProviderAdapter {
     if (this.subscription && (run.signal === "SIGINT" || run.signal === "SIGTERM")) {
       throw new InterruptedError(`claude was stopped by ${run.signal}`);
     }
-    if (run.error || !run.stdout) {
+    if (!streamed && (run.error || !run.stdout)) {
       throw new Error(`claude did not run (status ${run.status}): ${run.error ?? run.stderr}`);
     }
-    const raw = JSON.parse(run.stdout) as ClaudeResult;
+    const raw = streamed?.raw ?? (JSON.parse(run.stdout) as ClaudeResult);
     // Known only when the CLI printed a real dollar figure; an error result without one is not a free call.
     const reported = raw.total_cost_usd;
-    const costKnown = typeof reported === "number" && Number.isFinite(reported) && reported >= 0;
+    const costKnown = knownCost(reported);
     const terminalReason = terminalReasonOf(raw);
     const isError = Boolean(raw.is_error);
     // Claude Code writes the API's error message in `result`; stderr may hold more.
@@ -548,6 +568,7 @@ export class ClaudeCodeProvider implements ProviderAdapter {
       ...(errorText !== undefined ? { errorText } : {}),
       ...(isError && terminalReason === "error" ? { providerError: classifyProviderError(errorText ?? "") } : {}),
       raw,
+      ...streamed?.totals,
     };
   }
 }

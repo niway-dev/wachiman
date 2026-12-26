@@ -149,12 +149,11 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
 
 ## Decisions
 
-- **Resume a turn-capped Claude review in its own temporary session.** The model can answer from
-  files it already read. [Two bounded closing messages](../providers/claude-code.md#when-the-turn-cap-stops-a-call)
-  share the original time and dollars. Cleanup uses a UUID chosen before launch so an interrupted
-  call needs no result to identify its transcript. *Rejected:* raising the initial cap on every
-  review or paying to read the same files again. *Reopen when:* Claude supports an in-memory resume
-  or changes where it writes session files or how it reports resumed spend.
+- **Keep a turn-capped Claude review in one process.** Up to [two closing messages](../providers/claude-code.md#when-the-turn-cap-stops-a-call)
+  can recover an answer from the files already read within the original time and dollar limits.
+  *Rejected:* resuming a saved session, which would write reviewed code to the local profile even
+  on successful calls and could leave it there after a crash. *Reopen when:* Claude changes how
+  the stream handles turn limits or reports spend across messages.
 - **An OpenCode call that reaches its turn cap is asked for its answer, not discarded.** Measured on
   2026-12-25 with DeepSeek V4.1 Flash on three large pull requests: 15 of 29 calls ended at the cap
   with no usable answer, and the 27 labelled bugs in their files were never looked at. The trace
