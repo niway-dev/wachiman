@@ -1,6 +1,6 @@
 # Plan: Targeted Second Look for Large and High-Risk Pull Requests
 
-Status: **queued** (draft PR 2 of 4 from the 2026-12-26 severe-recall track).
+Status: **working** (draft PR 2 of 4 from the 2026-12-26 severe-recall track).
 
 ## Problem
 

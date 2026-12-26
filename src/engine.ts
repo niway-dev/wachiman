@@ -33,6 +33,15 @@ import type { ContextGraph } from "./context-graph/build";
 import { runContextGraph } from "./context-graph/run";
 import { dumpPrompt, dumpSplitPrompt } from "./prompt-dump";
 import { buildEnclosingCode } from "./enclosing-code";
+import {
+  assessSecondLook,
+  buildPrManifest,
+  buildSecondLookPrompt,
+  SECOND_LOOK_MAX_BUDGET_USD,
+  SECOND_LOOK_MAX_TURNS,
+  SECOND_LOOK_SCHEMA,
+  type SecondLookOutput,
+} from "./second-look";
 import { rankerRunLine } from "./ranker/line";
 import { RANKER_MODEL } from "./ranker/prompt";
 import { readerForChange } from "./ranker/read";
@@ -4469,6 +4478,8 @@ export interface ReviewOptions {
   codeFirst?: boolean;
   /** `WACHIMAN_EXP_ENCLOSING_CODE`: each review call's prompt carries the rest of the function around its changes. Absent: off. */
   enclosingCode?: boolean;
+  /** `WACHIMAN_EXP_SECOND_LOOK`: targeted second look on large/high-risk PRs and whole-PR manifest on multi-batch reviews. Absent: off. */
+  secondLook?: boolean;
   /**
    * `WACHIMAN_EXP_OBLIGATIONS` (experimental, operator environment): the batches and the squad gate also select the four obligation
    * questions, `secret-redaction` is asked as split obligations with boundary witnesses, the Patrol v2 ledger lists the active
@@ -4529,6 +4540,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     ...(config.expFinder ? { finder: true } : {}),
     ...(config.expCodeFirst ? { codeFirst: true } : {}),
     ...(config.expEnclosingCode ? { enclosingCode: true } : {}),
+    ...(config.expSecondLook ? { secondLook: true } : {}),
     ...(config.expObligations ? { obligations: true } : {}),
     ...(config.dumpPrompts ? { dumpPrompts: config.dumpPrompts } : {}),
     ...(local && config.provider === "claude-code" && config.expStaticSystemPrompt ? { staticSystemPrompt: true } : {}),
@@ -4749,6 +4761,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ...(options.oneReader && options.finder ? { finder: true as const } : {}),
     ...(codeFirst ? { codeFirst: true as const } : {}),
     ...(options.enclosingCode ? { enclosingCode: true as const } : {}),
+    ...(options.secondLook ? { secondLook: true as const, prManifestFiles: kept, ...(graphFacts ? { graphFacts } : {}) } : {}),
     ...(options.obligations ? { obligations: true as const } : {}),
     ...(options.exec ? { exec: true as const } : {}),
     ...(input.ownPrompt ? { ownPrompt: input.ownPrompt } : {}),
@@ -5158,6 +5171,28 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       if (inReach.length > 0) merged.findings = dedupeFindings([...merged.findings, ...inReach]);
     }
   }
+  // Targeted second look (`WACHIMAN_EXP_SECOND_LOOK`): at most one extra call on large or high-risk code changes,
+  // before the confidence rule, deduplication and verifier. Small ordinary changes pay $0 extra.
+  if (options.secondLook && parts.length > 0 && !refused) {
+    const beforeSecondLook = costs.length;
+    try {
+      const sl = await secondLookStep(core, options, context, kept, graphFacts, merged, input.pathRules, batchTotal - spent);
+      if (sl) {
+        spent += sl.costUsd;
+        usage = addUsage(usage, sl.usage);
+        const changed = new Set(input.files.map((f) => f.filename));
+        const reviewed = new Set(kept.map((f) => f.filename));
+        const inReach = sl.findings.filter((f) => !changed.has(f.path) || reviewed.has(f.path));
+        if (inReach.length > 0) merged.findings = dedupeFindings([...merged.findings, ...inReach]);
+      }
+    } catch (e) {
+      for (const c of costs.slice(beforeSecondLook)) {
+        spent += c.costUsd;
+        usage = addUsage(usage, c.usage);
+      }
+      core.warn(`Second look failed and is skipped: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
   if (parts.length > 0) {
     const ruled = enforceConfidenceRule(merged.findings);
     if (ruled.rewritten > 0)
@@ -5561,6 +5596,76 @@ function specialistCall(core: CoreDeps, options: ReviewOptions, ctx: ReviewConte
       source: primarySource,
     };
   };
+}
+
+/**
+ * Targeted second look (`WACHIMAN_EXP_SECOND_LOOK`): runs at most one model-agnostic follow-up call when changed
+ * production code is large (>= 1,000 lines) or high-risk (>= 20 lines with a sensitive/concurrency signal).
+ */
+async function secondLookStep(
+  core: CoreDeps,
+  options: ReviewOptions,
+  ctx: ReviewContext,
+  kept: ReviewFile[],
+  graph: ContextGraph | undefined,
+  patrol: ReviewOutput,
+  pathRules: PathRule[] | undefined,
+  room: number,
+): Promise<{ findings: Finding[]; costUsd: number; usage: TokenUsage } | undefined> {
+  const decision = assessSecondLook({ files: kept, pathRules, graph });
+  if (!decision.run) {
+    core.log(`second look: skipped (${decision.reason}), $0.00`);
+    return undefined;
+  }
+  const budgetUsd = Math.min(room, SECOND_LOOK_MAX_BUDGET_USD, Math.max(MIN_BATCH_USD, options.batchBudgetUsd * 0.5));
+  if (budgetUsd < MIN_BATCH_USD) {
+    core.log(`second look: skipped (budget room $${room.toFixed(2)} below $${MIN_BATCH_USD.toFixed(2)})`);
+    return undefined;
+  }
+  core.log(`second look: triggered (${decision.reason}), budget=$${budgetUsd.toFixed(2)}, signals=[${decision.signals.join("; ")}]`);
+  const dir = mkdtempSync(join(tmpdir(), "wachiman-second-look-"));
+  try {
+    writeFileSync(join(dir, "pr.json"), JSON.stringify({ title: ctx.meta.title, body: ctx.meta.body, author: ctx.meta.author }, null, 2));
+    const { code } = splitSupporting(kept, pathRules);
+    const prompt = buildSecondLookPrompt({
+      describe: ctx.describe,
+      headSha: ctx.headSha,
+      decision,
+      existingFindings: patrol.findings,
+      codeFiles: code,
+      annotatedDiff: annotateDiff(code),
+      graph: ctx.contextGraph?.block,
+    });
+    const res = await runProvider(
+      core,
+      { ...options, maxTurns: Math.min(options.maxTurns, SECOND_LOOK_MAX_TURNS) },
+      ctx.headDir,
+      { operation: ctx.since ? "re-review" : "review", label: "second-look", ...ctx.costTags },
+      prompt,
+      dir,
+      budgetUsd,
+      SECOND_LOOK_SCHEMA,
+    );
+    const raw = res.structuredOutput as SecondLookOutput | undefined;
+    if (res.isError || !raw || !Array.isArray(raw.findings)) {
+      core.warn(`second look returned no structured findings (${res.terminalReason})`);
+      return { findings: [], costUsd: res.costUsd, usage: res.usage ?? NO_USAGE };
+    }
+    const normalized = checkOutput(
+      relativisePaths(
+        { files_reviewed: [], files_skipped: [], thread_replies: [], findings: raw.findings, summary: raw.summary ?? "" },
+        ctx.headDir,
+      ),
+      core.lineCounter ?? repoLineCounter(ctx.headDir),
+      core.warn,
+      commentRuleOn(ctx),
+    );
+    const stamped = stampSource(normalized.findings, { call: "second-look", provider: core.provider.name, model: options.model });
+    core.log(`second look: ${stamped.length} finding(s), $${res.costUsd.toFixed(2)}, ${res.turns} turn(s)`);
+    return { findings: stamped, costUsd: res.costUsd, usage: res.usage ?? NO_USAGE };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -7313,6 +7418,12 @@ export interface ReviewContext {
   codeFirst?: true;
   /** `WACHIMAN_EXP_ENCLOSING_CODE`: the review call gets the rest of the function around its changes. Absent: it does not. */
   enclosingCode?: true;
+  /** `WACHIMAN_EXP_SECOND_LOOK`: multi-batch prompts get a compact whole-PR manifest and large/high-risk PRs get one second look. */
+  secondLook?: true;
+  /** All kept files of the review, set only when `secondLook` is on to build multi-batch manifests. */
+  prManifestFiles?: readonly ReviewFile[];
+  /** Parsed context graph facts, set only when `secondLook` is on to list changed symbols in multi-batch manifests. */
+  graphFacts?: ContextGraph;
   /** `WACHIMAN_EXP_OBLIGATIONS`: the obligation questions, split obligations, and the extra ledger rules. Absent: none of them. */
   obligations?: true;
   /** `local --exec`: the `repro` unit's call gets the bounded shell; no other call does. */
@@ -7747,6 +7858,8 @@ export function buildBatchPrompt(
   manifestHints = "",
   /** The "Code around the changes" section (`WACHIMAN_EXP_ENCLOSING_CODE`), right before the diff, or empty: nothing is added. */
   enclosing = "",
+  /** The whole-PR symbol manifest for multi-batch reviews (`WACHIMAN_EXP_SECOND_LOOK`), right before the diff, or empty. */
+  prManifest = "",
 ) {
   if (ctx.expPrompt === "v2") {
     // Why: docs/features/patrol.md. Also works with an own prompt that runs instead: the ledger is engine tooling, not patrol's task.
@@ -7766,6 +7879,7 @@ export function buildBatchPrompt(
       ...(graph ? [CONTEXT_GRAPH_PARAGRAPH_V2, graph.trimEnd()] : []),
       body,
       ...(enclosing ? [enclosing] : []),
+      ...(prManifest ? [prManifest] : []),
       `${UNTRUSTED_DIFF_NOTICE_V2}\n\n<diff>\n${defuseDiffTags(annotateDiff(promptDiffFiles(ctx, files)))}\n</diff>`,
     ].join("\n\n");
   }
@@ -7835,7 +7949,7 @@ finding that already has an open thread.
   }
 ${promptSections}`;
   const rules = `${withAdrDirs(RULES, ctx.adrDirs)}${instructions}`;
-  const diff = `${enclosing ? `${enclosing}\n\n` : ""}<diff>
+  const diff = `${enclosing ? `${enclosing}\n\n` : ""}${prManifest ? `${prManifest}\n\n` : ""}<diff>
 ${annotateDiff(files)}
 </diff>`;
   if (graph) return [framing, everyFile, rules, CONTEXT_GRAPH_PARAGRAPH, graph.trimEnd(), `${meta}\n${partBody}`, diff].join("\n\n");
@@ -8173,6 +8287,10 @@ async function reviewBatch(
     const splitMode = ctx.staticSystemPrompt === true;
     // For the review call only: the K9 and own-prompt calls keep what they had.
     const enclosing = ctx.enclosingCode ? await enclosingCodeOf(deps, ctx, files, label) : "";
+    const prManifest =
+      ctx.secondLook && part.total > 1 && ctx.prManifestFiles
+        ? buildPrManifest(ctx.prManifestFiles, files, ctx.graphFacts, ctx.pathRules)
+        : "";
     const webSection = ctx.allowWebFetch ? `\n\n${WEB_FETCH_PARAGRAPH}` : "";
     const sharedPrefix = splitMode ? buildBatchSharedPrefix(ctx, files, ctx.contextGraph?.block ?? "") : "";
     const patrolPrompt: string | SplitPromptRequest = splitMode
@@ -8182,6 +8300,7 @@ async function reviewBatch(
           taskSuffix:
             buildBatchTaskSuffix(ctx, files, threads.length > 0, part, dir, evidence, questions, manifestHints) +
             (enclosing ? `\n\n${enclosing}` : "") +
+            (prManifest ? `\n\n${prManifest}` : "") +
             siblings.section +
             readNote +
             webSection,
@@ -8198,6 +8317,7 @@ async function reviewBatch(
           ctx.contextGraph?.block,
           manifestHints,
           enclosing,
+          prManifest,
         ) +
         siblings.section +
         readNote +

@@ -329,6 +329,13 @@ export interface EngineConfig {
    */
   expEnclosingCode: boolean;
   /**
+   * `WACHIMAN_EXP_SECOND_LOOK` (`1`, `true`, `0`, `false`; unset means off): experimental. Runs at most one targeted second-look call
+   * after patrol when changed production code is large (>= 1,000 lines) or high-risk (>= 20 lines with a sensitive/concurrency signal),
+   * and adds a compact whole-PR manifest to multi-batch prompts (docs/features/patrol.md). Off, every prompt and call count is unchanged.
+   * Operator environment only; never read from `.wachiman.yml`. Any other value leaves it off.
+   */
+  expSecondLook: boolean;
+  /**
    * `WACHIMAN_EXP_OBLIGATIONS` (`1`, `true`, `0`, `false`; unset means off): experimental. Four more data-path questions
    * (`effective-configuration`, `outcome-accounting`, `snapshot-freshness`, `error-channel-preservation`) that never escalate
    * the squad gate on their own, the `secret-redaction` question split into obligations with synthetic boundary witnesses,
@@ -757,6 +764,7 @@ export function loadConfig(
   const expContractTraceRaw = env.WACHIMAN_EXP_CONTRACT_TRACE?.trim();
   const expOneReaderRaw = env.WACHIMAN_EXP_ONE_READER?.trim();
   const expEnclosingCodeRaw = env.WACHIMAN_EXP_ENCLOSING_CODE?.trim();
+  const expSecondLookRaw = env.WACHIMAN_EXP_SECOND_LOOK?.trim();
   const expObligationsRaw = env.WACHIMAN_EXP_OBLIGATIONS?.trim();
   const adaptiveSquadRaw = get("ADAPTIVE_SQUAD");
   if (adaptiveSquadRaw !== undefined && !["0", "1", "true", "false"].includes(adaptiveSquadRaw)) {
@@ -898,6 +906,7 @@ export function loadConfig(
     expFinder,
     expCodeFirst,
     expEnclosingCode: expEnclosingCodeRaw === "1" || expEnclosingCodeRaw === "true",
+    expSecondLook: expSecondLookRaw === "1" || expSecondLookRaw === "true",
     expObligations: expObligationsRaw === "1" || expObligationsRaw === "true",
     ...(expPromptRaw ? { expPrompt: expPromptRaw as ExpPromptVersion } : {}),
     ledgerUrl,

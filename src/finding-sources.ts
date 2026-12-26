@@ -1,6 +1,6 @@
 // See docs/features/finding-sources.md
 
-export type FindingCall = "patrol" | "patrol-v2" | "engine" | "prompt" | `k9:${string}` | `squad:${string}`;
+export type FindingCall = "patrol" | "patrol-v2" | "second-look" | "engine" | "prompt" | `k9:${string}` | `squad:${string}`;
 
 export interface FindingSource {
   call: FindingCall;

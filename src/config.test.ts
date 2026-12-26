@@ -75,6 +75,7 @@ describe("loadConfig", () => {
       expFinder: false,
       expCodeFirst: false,
       expEnclosingCode: false,
+      expSecondLook: false,
       expSquadWithLenses: false,
       expObligations: false,
       adaptiveSquad: true,
@@ -192,6 +193,24 @@ describe("loadConfig", () => {
     for (const off of ["", "0", "false", " 0 "]) expect(load({ WACHIMAN_EXP_CONTRACT_HINTS: off }).config.expContractHints).toBe(false);
     for (const on of ["1", "true", " 1 "]) expect(load({ WACHIMAN_EXP_CONTRACT_HINTS: on }).config.expContractHints).toBe(true);
     for (const bad of ["yes", "on", "2", "TRUE"]) expect(load({ WACHIMAN_EXP_CONTRACT_HINTS: bad }).config.expContractHints).toBe(false);
+  });
+
+  test("a .wachiman.yml cannot turn second look on, and does not turn the operator's choice off", () => {
+    const yml = parseRepoSettings("model: claude-sonnet-5-5\nexp_second_look: true\nexpSecondLook: true\n");
+    const off = applyRepoSettings(loadConfig({}), yml, { where: "base", warn: () => {} });
+    expect(off.expSecondLook).toBe(false);
+    const on = applyRepoSettings(loadConfig({ WACHIMAN_EXP_SECOND_LOOK: "1" }), parseRepoSettings("model: claude-sonnet-5-5\n"), {
+      where: "base",
+      warn: () => {},
+    });
+    expect(on.expSecondLook).toBe(true);
+  });
+
+  test("second look is off unless the operator opts in", () => {
+    expect(load({}).config.expSecondLook).toBe(false);
+    for (const off of ["", "0", "false", " 0 "]) expect(load({ WACHIMAN_EXP_SECOND_LOOK: off }).config.expSecondLook).toBe(false);
+    for (const on of ["1", "true", " 1 "]) expect(load({ WACHIMAN_EXP_SECOND_LOOK: on }).config.expSecondLook).toBe(true);
+    for (const bad of ["yes", "on", "2", "TRUE"]) expect(load({ WACHIMAN_EXP_SECOND_LOOK: bad }).config.expSecondLook).toBe(false);
   });
 
   test("a .wachiman.yml cannot turn verify evidence on, and does not turn the operator's choice off", () => {
