@@ -178,10 +178,11 @@ describe("wachiman loop", () => {
     expect(r.stdout).toContain("probably-fixed");
     expect(r.stdout).toContain("Converged on incremental rounds");
     expect(r.stdout).toContain(fix.slice(0, 7));
-    // A converged loop is closed.
+    // A converged loop with no commit since is reported again, with no review call and no new round.
     const again = s.loop();
-    expect(again.code).toBe(2);
-    expect(again.stderr).toContain("converged at round 2");
+    expect(again.code).toBe(0);
+    expect(again.stderr).toContain("converged at round 2 and no commit came since");
+    expect(s.calls()).toBe(2);
   }, 120_000);
 
   test("with the finding left unfixed, the fourth call exits 11 with the reason round cap and makes no review call", () => {
@@ -463,15 +464,15 @@ describe("wachiman loop", () => {
     expect(s.calls()).toBe(1);
   }, 120_000);
 
-  test("--base starts over, even with a loop open", () => {
+  test("--base with the loop's base continues the open loop; with no commit since, nothing is reviewed", () => {
     const s = scenario();
     s.script(1, BRANCH_FILES, [BLOCKER]);
     expect(s.loop("--base", "main").code).toBe(10);
-    s.script(2, BRANCH_FILES, [BLOCKER]);
     const r = s.loop("--base", "main");
     expect(r.code).toBe(10);
-    expect(r.stdout).toContain("round 1 of 3");
-    expect(r.stderr).toContain("starting over");
+    expect(r.stdout).toContain("round 2 of 3");
+    expect(r.stderr).toContain("no commit since round 1");
+    expect(s.calls()).toBe(1);
   }, 120_000);
 
   test("a loop state file that is not JSON: a plain call exits 2 naming the file, and --base starts the loop again", () => {
@@ -804,6 +805,20 @@ describe("parseLoopArgs", () => {
       maxDepth: 9,
     });
     expect(parseLoopArgs(["--max-rounds=2"]).maxRounds).toBe(2);
+    expect(parseLoopArgs(["--format", "markdown", "--publish", "--agent=Claude Code"])).toEqual({
+      maxRounds: 3,
+      format: "markdown",
+      verify: undefined,
+      publish: true,
+      agent: "Claude Code",
+    });
+    expect(parseLoopArgs(["--summary", "--no-publish"])).toEqual({
+      maxRounds: 3,
+      format: "markdown",
+      verify: undefined,
+      summary: true,
+      publish: false,
+    });
   });
 
   test.each([
@@ -811,7 +826,13 @@ describe("parseLoopArgs", () => {
     [["--max-rounds", "x"]],
     [["--max-rounds"]],
     [["--max-rounds", "2", "--max-rounds", "3"]],
-    [["--format", "markdown"]],
+    [["--publish", "--no-publish"]],
+    [["--agent"]],
+    [["--agent", "a", "--agent", "b"]],
+    [["--summary", "--base", "main"]],
+    [["--summary", "--max-rounds", "2"]],
+    [["--summary", "--format", "json"]],
+    [["--summary", "--distributed-repo"]],
     [["src/a.ts"]],
     [["--commit", "abc"]],
     [["--from", "abc"]],

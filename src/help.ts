@@ -329,11 +329,20 @@ const loopPage: Page = {
   options: [
     [
       "--base <ref>",
-      "Start a new loop; round 1 reviews the whole range. Without it, continue the open loop and review only the commits since the last round",
+      "Start a loop; round 1 reviews the whole range. When the branch's loop has this base and its last round is still in the history, continue it instead, even after it converged. Without it, continue the loop and review only the commits since the last round",
     ],
-    ["--max-rounds <n>", "The round cap. Default: 3"],
+    ["--max-rounds <n>", "The round cap of one pass (since the loop last converged or started). Default: 3"],
     ["--max-depth <n>", "The most commits from the start to HEAD. Default: 250"],
-    ["--format terminal|json", "The round as text or wachiman.loop-round/1. Default: terminal"],
+    [
+      "--format terminal|json|markdown",
+      'The round as text, as wachiman.loop-round/1, or as the "Review summary — local" comment rendered from the loop state. Default: terminal',
+    ],
+    ["--summary", "Print the summary of the branch's loop as Markdown; run no round and make no model call"],
+    [
+      "--publish | --no-publish",
+      "Post the summary on the branch's open pull request with gh, or edit the comment it posted before. Never another account's comment, never a fork's pull request. Default: print only, unless .wachiman.yml at the merge-base sets publish_loop_summary: true",
+    ],
+    ["--agent <name>", "The agent the summary names as its poster. Default: WACHIMAN_AGENT, else the user"],
     PROFILE,
     ["--verify | --no-verify", "Verification of each finding. Default: follows WACHIMAN_VERIFY (on)"],
     [
@@ -348,6 +357,7 @@ const loopPage: Page = {
     HOME_ENV,
     PROFILE_ENV,
     ["WACHIMAN_VERIFY, WACHIMAN_VERIFIER_MODEL", "Turn verification off (0) or on (1), and pick the verifier's model. Default: on"],
+    ["WACHIMAN_AGENT", "The name --agent takes by default"],
     OTHER_ENV,
   ],
   exit: [
@@ -356,11 +366,12 @@ const loopPage: Page = {
     ["11", "Stopped without converging (round cap, or the review failed twice). A stop is never an approval"],
     [
       "2",
-      "Usage error: no loop open, a detached HEAD, an unknown flag, or a distributed-repo flag combination `local` refuses (both flags together, --distributed-repo outside a workspace, a --sibling that is not a member)",
+      "Usage error: no loop open, a loop that cannot continue, a detached HEAD, an unknown flag, or a distributed-repo flag combination `local` refuses (both flags together, --distributed-repo outside a workspace, a --sibling that is not a member)",
     ],
+    ["1", "Only with --summary: the summary printed but the publish failed"],
     ["130", "Interrupted"],
   ],
-  examples: ["wachiman loop --base main", "wachiman loop --max-rounds 5 --format json"],
+  examples: ["wachiman loop --base main", "wachiman loop --max-rounds 5 --format json", "wachiman loop --summary --publish"],
   docs: `${DOCS}/cli.md#loop`,
 };
 

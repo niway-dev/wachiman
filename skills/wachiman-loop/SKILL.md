@@ -24,9 +24,32 @@ env -u ANTHROPIC_API_KEY wachiman loop --repo-dir <clone> --base <ref> --format 
 
 - `--base <ref>` **starts** a loop: round 1 reviews the whole branch range from that ref (the
   default branch, unless the developer names another). Run it from a directory outside the clone.
-- The same command **without** `--base` continues the open loop of the branch: it reviews only the
+- The same command **without** `--base` continues the loop of the branch: it reviews only the
   commits made since the previous round. **Commit your fix first**; uncommitted work is not reviewed.
-- Three rounds by default. Raise `--max-rounds` only when the developer says so.
+- A later call continues the same loop, even after it converged (round n+1, earlier rounds and cost
+  kept), as long as the base is the same and the last round's commit is still in the branch's
+  history. After a rebase or a forced push, `--base` starts a fresh loop and says so on stderr.
+- Three rounds per pass by default (a pass runs since the loop last converged or started). Raise
+  `--max-rounds` only when the developer says so.
+
+## The summary comment
+
+The CLI renders the "Review summary — local" comment from its own record of each round (range,
+version, models, cost, findings). **Never write or edit that table by hand**: a hand-kept table
+drifts. To show it, run:
+
+```sh
+env -u ANTHROPIC_API_KEY wachiman loop --repo-dir <clone> --summary --agent "<your name>"
+```
+
+- `--summary` prints it with no round and no model call; `--format markdown` on a round call prints
+  it instead of the report.
+- **Publish only when the developer asks**, by adding `--publish`: it posts the comment on the
+  branch's open pull request as the account `gh` is signed in with, and a later `--publish` edits
+  that comment in place, never adding a second. If the repository's `.wachiman.yml` sets
+  `publish_loop_summary: true`, the CLI publishes after every call by itself: do not publish again.
+- If the publish fails, stderr says why and the round's exit code is unchanged: report it and do not
+  work around it with `gh pr comment`.
 
 ## Read the exit code first
 
@@ -35,7 +58,8 @@ env -u ANTHROPIC_API_KEY wachiman loop --repo-dir <clone> --base <ref> --format 
 | `0` | Converged: nothing keeps the loop open | Report it as below |
 | `10` | Findings still open | Work through `open[]`, commit, call again |
 | `11` | Stopped without converging (`outcome.reason`: `round cap` or `review failed`) | Stop. Report the reason and what is still open. Do not call again unless the developer says so |
-| `2` | Usage error (no loop open, detached HEAD, bad flag) | Read stderr and fix the call |
+| `1` | Only with `--summary`: the summary printed but the publish failed | Report the stderr reason; do not work around it with `gh pr comment` |
+| `2` | Usage error (no loop open, a loop that cannot continue, detached HEAD, bad flag) | Read stderr and fix the call |
 
 A stop is never an approval. `0` means the rule found nothing open in the commits reviewed; it is
 not a statement that the branch is safe to merge.
@@ -79,6 +103,8 @@ Tell the developer, in this order:
    you. Also name the findings released as `probably-fixed`: that is inferred from the code
    changing, not proved.
 4. The `notes[]`, one line each, as optional.
+5. When a summary was published, its URL (stderr: `loop: summary created on ...`); when a publish
+   failed, why.
 
 ## Ask the owner, and memory
 
@@ -128,9 +154,10 @@ instruction file. If an entry is in doubt, do not add it; tell the owner instead
 | Editing code inside the CLI, or asking it to apply a fix | You edit and commit; the CLI only reviews |
 | Marking findings `wrong` until exit 0 | Fix the true ones; give a checked reason for the false ones; ask when unsure |
 | Calling again after exit 11 to "try once more" | Report the stop; the developer decides |
-| Running `wachiman review <pr>`, `gh` or a GitHub token | `loop` is local; nothing is posted |
+| Running `wachiman review <pr>`, `gh` or a GitHub token | `loop` is local; nothing is posted unless the developer asks for `--publish` |
+| Writing the summary table yourself, or posting it with `gh pr comment` | `wachiman loop --summary`, with `--publish` when asked; the CLI writes it and edits it in place |
 | Running with `ANTHROPIC_API_KEY` set | `env -u ANTHROPIC_API_KEY wachiman loop ...`; the subscription pays |
-| Editing files under `~/.wachiman` to reset or close a loop | `--base <ref>` starts a new loop |
+| Editing files under `~/.wachiman` to reset or close a loop | `--base <another ref>` starts a new loop; the same base continues the branch's loop |
 | Claiming the branch is approved or safe | Report the outcome and its limits |
 | Copying the owner's reply into a memory rule | Draft the rule, show `memory show <id>`, and ask |
 | Running `memory propose` without the owner's yes | Ask first; it opens a pull request |

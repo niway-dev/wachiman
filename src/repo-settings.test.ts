@@ -25,6 +25,18 @@ const BASE = "b".repeat(40);
 const HEAD = "a".repeat(40);
 
 describe("parseRepoSettings", () => {
+  test("publish_loop_summary is a boolean and nothing else; a bad value is ignored with a notice and costs nothing beside it", () => {
+    expect(parseRepoSettings("publish_loop_summary: true\n")).toEqual({ publishLoopSummary: true });
+    expect(parseRepoSettings("publish_loop_summary: false\n")).toEqual({ publishLoopSummary: false });
+    expect(parseRepoSettings("publish_loop_summary:\n")).toEqual({});
+    for (const bad of ["publish_loop_summary: yes please\n", "publish_loop_summary: 1\n", 'publish_loop_summary: "true"\n']) {
+      const s = parseRepoSettings(`model: claude-opus-5-5\neffort: high\n${bad}`);
+      expect(s.publishLoopSummary).toBeUndefined();
+      expect(s.publishLoopSummaryNotice).toMatch(/publish_loop_summary must be true or false/);
+      expect(s).toMatchObject({ model: "claude-opus-5-5", effort: "high" });
+    }
+  });
+
   test("reads kind, model and effort; unknown keys are ignored", () => {
     expect(parseRepoSettings("kind: monorepo\nmodel: claude-opus-5-5\neffort: xhigh\nfuture: 1\n")).toEqual({
       kind: "monorepo",
