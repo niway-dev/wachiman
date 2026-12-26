@@ -14,7 +14,7 @@ For working-tree review:
 1. `bun test src/connectors/working-tree.test.ts`: real temporary repositories,
    staged/all, races, byte and index isolation, unsafe Git configuration,
    symlink parents, conflicts, split/sparse indexes, gitlinks and history.
-2. `bun test src/local.test.ts -t working-tree`: real CLI subprocesses with a
+2. `bun test src/local-range.test.ts -t working-tree`: real CLI subprocesses with a
    fake Claude executable and isolated HOME, output versions, input files,
    cleanup after errors/interruption. No model or GitHub call.
 3. `bun test src/formats.test.ts`: both published versions and schema checks.

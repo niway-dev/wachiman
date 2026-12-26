@@ -100,7 +100,7 @@ although the code already had lint diagnostics and type errors. The runtime cons
   needed when the toolchain landed. *Rejected:* adding them up front. *Reopen when:* an unwanted
   pattern recurs (add a custom rule through the ESLint plugin API).
 - **`bun run test` is parallel, one worker per core, with a 30 second limit per test.** One after
-  another, the suite took 227 s on a 16-core laptop; in parallel it takes about 45 s. Bun's default limit
+  another, the suite took 227 s on a 16-core laptop; in parallel it takes about 27 s. Bun's default limit
   of 5 s failed tests that only waited for a busy CPU. *Rejected:* `--no-isolate` (the run did not
   finish); `--isolate=modules` (223 s); a fixed worker count (8 workers were slower and do not fit other
   machines); `--timings` (no gain, and a second timings file to keep fresh); changing the CI shards
@@ -120,6 +120,8 @@ although the code already had lint diagnostics and type errors. The runtime cons
 - A formatting commit is hidden from `git blame` through `.git-blame-ignore-revs`, and its SHA
   survives only a merge commit: merge such a pull request with "Create a merge commit". Locally,
   `git config blame.ignoreRevsFile .git-blame-ignore-revs` turns it on.
+- The slowest file is the shortest the parallel run can be. `src/local.test.ts` alone took 33 s before
+  it was split into `src/local*.test.ts`: put new CLI tests in the smallest file that fits the topic.
 - Test files run at the same time, so a test must not count files in the shared temp directory: another
   file's folders are there too. Use `withPrivateTmp` (`test/support/private-tmp.ts`).
 - A test that runs a tool with a temporary `HOME` must put the real binary on `PATH`. A mise shim finds
