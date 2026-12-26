@@ -63,7 +63,7 @@ import {
   estimateFor,
   estimateTerms,
   filterFiles,
-  planBatches,
+  planReview,
   reviewChange,
   reviewOptionsOf,
   splitUnreviewable,
@@ -1545,12 +1545,13 @@ async function runLocalAttempt(
       );
     }
     const { kept, dropped } = filterFiles(input.files, [...DEFAULT_EXCLUDE, ...config.exclude], input.scope);
-    const batches = planBatches(
+    const batches = planReview(
       kept,
       {
         maxLines: config.batchLines,
         maxChars: config.batchChars,
       },
+      config.expCodeFirst && input.ownPrompt?.runs !== "instead",
       input.pathRules,
     );
     io.stderr(`files: ${kept.length} (${dropped.length} excluded)`);

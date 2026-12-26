@@ -1,7 +1,7 @@
 ---
 title: Model providers
 description: The adapter boundary behind every review, the CLI adapters that do the reading (Claude Code, Codex, Antigravity and OpenCode), and the opt-in local cross-provider role routing and home provider registry.
-lastVerified: 2026-12-22
+lastVerified: 2026-12-26
 paths:
   - src/providers
   - src/local.ts
@@ -39,8 +39,8 @@ remain non-goals.
    `--output-last-message`; when a schema is set, the answer must parse as JSON or the call fails.
    The session starts in an empty scratch directory (`--cd`), so the prompt gives the head's
    absolute path for the model to read by. Antigravity and OpenCode also refuse `webfetch`, carry
-   the read-only rules in their session settings, and take the schema in the prompt because their
-   CLIs have no schema flag here.
+   the read-only rules in their session settings and check the answer locally. Antigravity passes
+   the schema through `--json-schema`. OpenCode includes it in the prompt.
 5. The adapter returns a `ProviderResult`: the parsed answer or text, cost, token usage, and a
    `terminalReason` of `success`, `budget`, `turns`, `timeout` or `error`.
 6. Before posting, the engine runs a two-layer credential guard (`src/secrets.ts`): `leaksSecret` plus
@@ -175,6 +175,11 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
 - **Antigravity is local only, and named for the CLI.** `agy` has no API-key mode here, and a direct
   Gemini API adapter would need its own isolation and key handling. *Rejected:* a `gemini` provider
   that later changes meaning. *Reopen when:* the owner wants Gemini reviews in CI.
+- **Antigravity checks both native and text answers against the requested schema.** A complete
+  review can come wrapped in prose. The engine also rejects a review without a `findings` array
+  before normalizing paths so other batches survive. *Rejected:* defaulting to an empty array,
+  which would mark the files reviewed. *Reopen when:* a captured `agy` reply contains a valid
+  answer the [shared parser](../providers/antigravity.md#how-a-call-runs) misses.
 - **Cross-provider review is an opt-in exception to the single-provider non-goal, and only in
   `wachiman local`.** Stage-level routing (Adaptive Squad specialists, verifier and K9 units)
   sends only the code of that stage to another local provider the consumer already configured;
@@ -304,6 +309,16 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
   error would make the engine discard that answer and retry. *Rejected:* matching the wording of
   reconnect notices, which can also precede a failure. *Reopen when:* Codex distinguishes retries
   from terminal errors with separate event types.
+- **Explicit account limits take precedence over temporary throttling.** Claude subscription
+  refusals and Antigravity model quota refusals count as `billing` because a short backoff cannot
+  restore the account. A daily, weekly or monthly quota or a reset in hours or days outlasts
+  the retry. Antigravity joins errors and stderr on separate lines, so the classifier checks
+  nearby text across line breaks. Claude's fast-mode cooldown still allows standard speed.
+  Rate limits and free usage limits stay retryable. Claude's "You've hit your … limit" counts only at
+  the start of a line, because a failed call can quote the reviewed product. *Rejected:* treating every
+  `RESOURCE_EXHAUSTED` as billing. A per-minute limit can clear on retry. *Reopen when:* a live
+  refusal contradicts the binary fixtures or a provider exposes the reset window as a structured
+  field.
 - **OpenAI underscore error codes share the Anthropic provider-error classes.** `usage_limit_reached`
   maps to `billing`; `invalid_api_key`, `refresh_token_reused`, `refresh_token_revoked`,
   `token_expired` and `access token could not be refreshed` map to `auth`. *Rejected:* relying on
@@ -352,6 +367,3 @@ Codex's decisions (sandbox, pinned models, not in CI, no dollar cap, K9 only loc
 - `KEY_SHAPE` (`sk-ant-[a-z0-9]+-[A-Za-z0-9_-]{20,}`) was not loosened for the token. It would match
   a token shaped `sk-ant-oat01-…`, but Anthropic does not document the token's shape, so the
   exact-value comparison in `leaksSecret` is the guarantee and the shape match a bonus.
-- The text a subscription usage limit produces has not been observed on a real run. `/usage limit/i`
-  in `src/providers/errors.ts` classifies it as billing if it matches; an unrecognized refusal is
-  classified as a generic rejection with the standard notice.

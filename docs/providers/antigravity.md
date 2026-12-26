@@ -34,12 +34,25 @@ agy --input-format stream-json --output-format stream-json
 - Stdout is NDJSON: `init`, `step_update` and a final `result` with `status`, `response`, `error`,
   `structured_output`, `usage` and `num_turns`. Only `status: SUCCESS` is a success. A stream that
   ends before its `result` is an error with an unknown cost.
-- The answer is `structured_output`; if only text came back, a JSON object in the `response`
-  (bare or in a code fence) is read instead. A schema that was asked for and not answered is an error.
+- When a schema is requested, Wachiman checks `structured_output` first, then looks in `response`
+  for a complete JSON answer. Prose, a code fence or an extra bracket outside the object can surround it.
+  Wachiman checks the original schema, removes unrecognized fields on closed objects and warns with
+  the count of invalid array items it drops. It never fills in a missing `findings` array.
+- If no answer fits, the call reports a JSON or schema error without quoting the reply. The batch
+  can be retried. Files still uncovered after the retry remain unreviewed. These recovery cases
+  were tested with a stub `agy` executable.
 - Before writing `--json-schema`, `geminiSchema()` converts any `enum` that contains `""` (such as
   `hunk_ledger`'s `if_true_severity`) to `{ type: "string", description }` naming the non-empty
-  choices, because Gemini rejects empty enum values with `INVALID_ARGUMENT`.
+  choices, because Gemini rejects empty enum values with `INVALID_ARGUMENT`. Before the answer is
+  checked, a value outside such an enum (`none`, `n/a`) becomes `""`. Any other enum stays strict.
 - Turns are the finished tool steps, else the result's `num_turns`, else 1.
+
+The classifier tests use messages from the `agy` 1.6.4 binary. “Model quota reached” and
+“You have exhausted your capacity on this model” mean `billing`. A sign-in refusal
+(`UNAUTHENTICATED:`) means `auth`. Neither gets a batch retry. `MODEL_CAPACITY_EXHAUSTED`
+and bare `RESOURCE_EXHAUSTED` get one retry after a backoff. Synthetic tests also cover
+`RESOURCE_EXHAUSTED` with a quota reset in hours or days, which counts as `billing`.
+These errors were not captured live.
 
 ## Why it is hardened differently
 

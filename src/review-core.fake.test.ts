@@ -456,6 +456,40 @@ describe("reviewChange from a ReviewInput", () => {
     expect(auth.rejection?.kind).toBe("auth");
   });
 
+  test.each([
+    ["findings", undefined],
+    ["files_reviewed", undefined],
+    ["files_skipped", undefined],
+    ["files_reviewed", "a.ts"],
+    ["files_skipped", null],
+  ] as const)("a batch with %s set to %j stays unreviewed while another batch keeps its finding", async (field, invalid) => {
+    const input = branchInput({
+      files: [
+        { filename: "src/a.ts", additions: 1, deletions: 0, patch: "@@ -0,0 +1 @@\n+const a = 1;" },
+        { filename: "src/b.ts", additions: 1, deletions: 0, patch: "@@ -0,0 +1 @@\n+export const d = 4;" },
+      ],
+    });
+    const answer = (request: ProviderRequest) => {
+      const [path] = partFiles(requestPromptText(request));
+      const output = out({
+        files_reviewed: [path],
+        findings: [{ path, line: 1, severity: "fix", topic: "bug", title: "Bug", body: "Details" }],
+      });
+      return { costUsd: 0.1, structuredOutput: path === "src/a.ts" ? { ...output, [field]: invalid } : output };
+    };
+    const provider = new FakeProvider([answer, answer, answer]);
+    const { deps, logs } = coreDeps(provider);
+    const result = await reviewChange(input, options({ batchLines: 1 }), deps);
+    expect(result.coverage.partial).toBe(true);
+    expect(result.coverage.reviewed).toEqual(["src/b.ts"]);
+    expect(result.coverage.expected).toContain("src/a.ts");
+    expect(result.batches.map((b) => b.status)).toContain("1 file(s) left after a retry");
+    expect(result.findings.map((f) => f.path)).toEqual(["src/b.ts"]);
+    expect(result.execution.callsWithOutput).toBe(1);
+    expect(result.execution.costUsdEstimate).toBeCloseTo(0.3);
+    expect(logs.some((line) => line.includes(`${field} array`))).toBe(true);
+  });
+
   test("budget spent after the first batch: the rest is not reached and partial is true", async () => {
     const input = branchInput({
       files: [
@@ -1994,18 +2028,14 @@ describe("review modes", () => {
     test.each([
       ["an object that is not the findings schema", () => ({ costUsd: 0.05, structuredOutput: {} })],
       ["lists that are not lists", () => ({ costUsd: 0.05, structuredOutput: { ...out({}), files_skipped: null, findings: "none" } })],
-    ] as const)("an answer with %s ends the batch on the path a patrol call's answer takes today (AC14)", async (_name, bad) => {
-      const failure = async (input: ReviewInput) => {
-        try {
-          await reviewChange(input, options(), coreDeps(insteadProvider(bad)).deps);
-          return "";
-        } catch (error) {
-          return error instanceof Error ? error.message : String(error);
-        }
-      };
-      const offFailure = await failure(branchInput());
-      expect(offFailure).not.toBe("");
-      expect(await failure(branchInput({ ownPrompt: ownPrompt() }))).toBe(offFailure);
+    ] as const)("an answer with %s fails the batch for both patrol and the own prompt (AC14)", async (_name, bad) => {
+      const off = await reviewChange(branchInput(), options(), coreDeps(insteadProvider(bad)).deps);
+      const on = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(insteadProvider(bad)).deps);
+      expect(off.execution.stop).toBe("error");
+      expect(off.coverage.partial).toBe(true);
+      expect(off.coverage.reviewed).toEqual([]);
+      expect(on.execution.stop).toBe(off.execution.stop);
+      expect(on.coverage).toEqual(off.coverage);
     });
   });
 });

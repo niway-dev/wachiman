@@ -911,16 +911,19 @@ function schemaAllowsNull(schema: unknown): boolean {
   return false;
 }
 
+type NormalizeValue = (value: unknown, schema: Record<string, unknown>) => unknown;
+
 /**
  * Strips `null` values on optional object keys whose schema does not allow `null`. Prompt-driven
  * models without native constrained decoding often emit `"disproof": null` or `"severity": null`
  * instead of omitting optional keys; normalizing before validation prevents false rejections.
  */
-export function stripOptionalNulls(value: unknown, schema: unknown): unknown {
+export function stripOptionalNulls(value: unknown, schema: unknown, normalizeValue?: NormalizeValue): unknown {
   if (!isPlainObject(schema)) return value;
+  if (normalizeValue) value = normalizeValue(value, schema);
   if (Array.isArray(value)) {
     if (schema.items === undefined) return value;
-    return value.map((item) => stripOptionalNulls(item, schema.items));
+    return value.map((item) => stripOptionalNulls(item, schema.items, normalizeValue));
   }
   if (isPlainObject(value)) {
     const required = new Set(Array.isArray(schema.required) ? schema.required.filter((k): k is string => typeof k === "string") : []);
@@ -928,10 +931,11 @@ export function stripOptionalNulls(value: unknown, schema: unknown): unknown {
     const entries: [string, unknown][] = [];
     for (const [key, entry] of Object.entries(value)) {
       const propSchema = properties && Object.hasOwn(properties, key) ? properties[key] : undefined;
-      if (entry === null && !required.has(key) && propSchema !== undefined && !schemaAllowsNull(propSchema)) {
+      const normalized = propSchema !== undefined ? stripOptionalNulls(entry, propSchema, normalizeValue) : entry;
+      if (normalized === null && !required.has(key) && propSchema !== undefined && !schemaAllowsNull(propSchema)) {
         continue;
       }
-      entries.push([key, propSchema !== undefined ? stripOptionalNulls(entry, propSchema) : entry]);
+      entries.push([key, normalized]);
     }
     return Object.fromEntries(entries);
   }
@@ -1028,17 +1032,19 @@ function describeArrayMismatch(value: unknown[], schema: Record<string, unknown>
   return undefined;
 }
 
+/** See docs/providers/antigravity.md#how-a-call-runs. */
 export function resolveStructuredOutput(
-  sources: readonly string[],
+  sources: readonly (string | { value: unknown })[],
   fallbackTail: string | undefined,
   schema: object,
+  { diagnostics = "detailed", normalizeValue }: { diagnostics?: "detailed" | "safe"; normalizeValue?: NormalizeValue } = {},
 ): { value?: unknown; diagnostic?: string; dropped?: number } {
   let firstParsed: unknown;
   let sawCandidate = false;
   for (const source of sources) {
-    for (const rawCandidate of extractJsonCandidates(source)) {
+    for (const rawCandidate of typeof source === "string" ? extractJsonCandidates(source) : [source.value]) {
       sawCandidate = true;
-      const normalized = stripOptionalNulls(rawCandidate, schema);
+      const normalized = stripOptionalNulls(rawCandidate, schema, normalizeValue);
       if (matchesSchema(normalized, schema)) return { value: normalized };
       const trimmed = stripUnknownKeys(normalized, schema);
       if (matchesSchema(trimmed, schema)) return { value: trimmed };
@@ -1048,8 +1054,17 @@ export function resolveStructuredOutput(
       if (firstParsed === undefined) firstParsed = kept;
     }
   }
-  if (sawCandidate) return { diagnostic: describeSchemaMismatch(firstParsed, schema) };
+  if (sawCandidate) {
+    const diagnostic = describeSchemaMismatch(firstParsed, schema);
+    if (diagnostics === "safe" && diagnostic && /: (?:value |unexpected key )/.test(diagnostic)) {
+      return { diagnostic: "answer does not match the schema" };
+    }
+    return { diagnostic };
+  }
   const syntax = jsonSyntaxError(fallbackTail);
+  if (diagnostics === "safe") {
+    return { diagnostic: syntax ? "invalid JSON" : fallbackTail?.trim() ? "no JSON object found" : "final step emitted no text" };
+  }
   if (syntax) return { diagnostic: `the reply is not valid JSON (${syntax}); check every bracket, brace, comma and quote` };
   const tail = (fallbackTail ?? "").replace(/\s+/g, " ").trim().slice(-120);
   return { diagnostic: tail ? `no JSON object found in final step (tail: "${tail}")` : "final step emitted no text" };

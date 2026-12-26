@@ -89,6 +89,35 @@ The difference in severe bugs is 5 found only by `finder` and 1 only by the four
 Sonnet 5.6 may have seen these pull requests in training, and the questions were written after reading what the
 engine missed on them.
 
+On the 128 Validation Bench pull requests nobody read while the questions were written, Opus 5.5 high, one pass each side,
+against the engine at `27d3179c` with its lead and specialists:
+
+| | Before | `finder`, no squad |
+| --- | ---: | ---: |
+| P0+P1 bugs found | 74 of 177 | 98 of 177 (+13.6 points, 95% interval +6.7 to +20.2) |
+| All bugs found | 223 of 777 | 316 of 777 |
+| Comments that match a bug | 45.0% | 46.1% |
+| Comments | 478 | 661 |
+| $ per review | 1.82 | 1.38 |
+
+With Sonnet 5.5 there is no such proof: on four agent-orchestrator pull requests with 9 known defects, three runs each, it
+caught 10 of 27 and 2 partial, and v2 with its squad 10 to 15.
+
+With `code-first` as the value, the reader is `finder` with its five questions asked over the code files only. **Not
+measured yet.** Tests and prose are supporting files (`src/supporting-files.ts`): context for the code, with a short
+check of their own.
+
+1. Which files: `isSupporting` takes only what is plainly a test or prose. Configuration, migrations, CI, styles,
+   Markdown an agent executes (prompts, skills, `AGENTS.md`) and any file a `.wachiman.yml` path rule names stay code.
+2. Batches: `planReview` packs the code files alone, so tests never split a change; each supporting file then joins
+   the batch of the code it is named after or tied to.
+3. Diff: up to 40,000 characters of supporting diff stay in the prompt, after the code. Above that all of it goes to
+   `supporting.diff` in the call's directory, and the reader searches it for what it needs.
+4. The check on them (`codeFirstTask`): a weakened assertion that hides a defect, a test or a document that says
+   something false, and a broken repository rule it can quote. No remarks on test quality, missing tests or wording.
+5. A part with no code file gets `SUPPORTING_ONLY_TASK`, with those checks and its whole diff.
+6. An own prompt that runs `instead` owns the task, so none of this applies.
+
 ### Code around the change
 
 Behind `WACHIMAN_EXP_ENCLOSING_CODE` (off by default), the first reader also gets the rest of the function around each change of a
@@ -102,7 +131,7 @@ languages use the declaration line and its indentation or braces. What was tried
 | --- | --- | --- | --- | --- |
 | `mode` | `patrol` | One-review command (`/wachiman review`, `/wachiman detective`, `/wachiman patrol-v2`), then the `mode` input or `WACHIMAN_MODE`, then `.wachiman.yml` at the base commit, then `patrol` | Only `patrol` exists; the retired words read as `patrol` with a notice | When no caller sends a retired word |
 | `WACHIMAN_EXP_PROMPT` | unset (`v2`) | Operator environment only. `v1` or `v2`; anything else is a usage error | `v1` is the rollback to the 1.x prompt, without the ledger; the squad still runs, without ledger claims | When Patrol v2 is measured as the stable default |
-| `WACHIMAN_EXP_ONE_READER` | off | Operator environment only; `1` or `true` turns it on, and `finder` turns it on with the five questions. No effect with `WACHIMAN_EXP_PROMPT=v1` | [One reader](#one-reader) replaces the batches' task and the ledger | When its trial on the Validation Bench adopts it as the default or rejects it |
+| `WACHIMAN_EXP_ONE_READER` | off | Operator environment only; `1` or `true` turns it on, `finder` turns it on with the five questions, and `code-first` asks those of the code files only. No effect with `WACHIMAN_EXP_PROMPT=v1` | [One reader](#one-reader) replaces the batches' task and the ledger | When its trial on the Validation Bench adopts it as the default or rejects it |
 | `WACHIMAN_EXP_ENCLOSING_CODE` | off | Operator environment only; `1` or `true` turns it on. Works with every task of the review call | The prompt carries the rest of the function around each production change, right before the diff | When its trial shows more bugs found, or no gain |
 | `WACHIMAN_LENSES` | unset (no units) | Internal and undocumented; no stability promise. `between`, `outside`, `twice`; `all` (or `1`, `true`) is those three; `settle` only by name or `all+settle`; `0`, `false`, `none` select none; `--exec` adds `repro` | K9 calls per code batch; the adaptive squad is skipped unless `WACHIMAN_EXP_SQUAD_WITH_LENSES=1` | When the K9 research ends ([record](../research/2026-12-12-k9-units-record.md)) |
 | `WACHIMAN_K9_COVERAGE` | off | Internal, with `WACHIMAN_LENSES` | Every K9 call must return `checked_sites`, up to 15 rows | With the K9 hook |
@@ -144,7 +173,9 @@ languages use the declaration line and its indentation or braces. What was tried
   were never raised, or were called safe. Larger changes are also harder, so the split is a suspect, not a proven
   cause. It goes against the ledger decision above, which stands as the default meanwhile. *Rejected:* replacing
   the squad too (12 of the 97 severe bugs found came only from it); parallel readers (each pays again to read the
-  change). *Reopen when:* the trial's result is in: adopt it and retire the ledger decision, or delete the switch.
+  change). The trial's result
+  is in, and with `finder`, no squad and Opus 5.5 it says adopt; the default has not changed yet. *Reopen when:* the owner turns it on by
+  default (retire the ledger decision then), or a trial with Sonnet 5.5 says which models get it.
 - **The finder asks five open questions, with no code clues and no list of shapes.** It found 4 more severe bugs
   than the four passes, for 12 points less precision. *Rejected*, each in a trial of the
   questions outside the engine: giving it the removed calls and the outside users
@@ -153,6 +184,10 @@ languages use the declaration line and its indentation or braces. What was tried
   severe bugs with three, 42 to 44 with one); a verifier over all its candidates (it dropped 39 right ones).
   *Reopen when:* a run on pull requests newer than the model's training contradicts it, or the lost precision
   makes readers ignore the comment.
+- **`code-first` keeps tests and prose in the same call as the code.** Only the diff's size and the questions change. *Rejected:* a
+  second, cheaper call for them (without the code it cannot see that a test was weakened to hide a bug, and it pays for a second
+  loop); not showing them at all (the reader loses what the code is meant to do, and a broken repository rule in a
+  document). *Reopen when:* its trial loses serious bugs, or shows that supporting files still take most of the reader's turns.
 - **The code sent around a change is its enclosing function, behind a switch.** Of the steps measured, it reaches the most unsent code of
   missed severe bugs for the text it adds. *Rejected:* whole changed files (2 more places of 37, for 18 times the text); call search in more
   languages (reached none of them); a 16 KB cap (coverage falls from 11 places to 7); turning it on by default (its first gain did
@@ -180,8 +215,13 @@ languages use the declaration line and its indentation or braces. What was tried
 - With `finder`, 14 of 43 batches were read twice, 17% of the cost. The prompt asked for `files_reviewed` only for files
   with nothing to flag, so files with a finding looked unread. The one reader now gets `ONE_READER_COVERAGE`
   (`src/prompt-v2.ts`), which asks for both; the saving is not measured yet, and the batches without the one reader keep the old sentence.
-- With `finder`, the squad cost 16% and was the only source of 1 of the 41 severe bugs. `WACHIMAN_ADAPTIVE_SQUAD=0` turns it off;
-  the finder without it is not measured yet.
+- With `finder`, the squad cost 16% and was the only source of 1 of the 41 severe bugs. `WACHIMAN_ADAPTIVE_SQUAD=0` turns it off, and
+  the figures on 128 pull requests above are without it.
+- With `finder` the five questions are asked over test and doc files too. Those files were half of the diff on the Validation Bench, and none
+  of the 130 serious bugs found was reported on one. `code-first` is the answer to that, and its trial has not run.
+- With `code-first`, a test or document the reader does not list in `files_reviewed` is not sent to a second call, but it stays unread in the
+  coverage: the review says it is partial and the next push carries the file. Before `code-first` becomes a default, count how often that happens.
+- With `finder` and Sonnet 5.5, a value that changes while the code waits was missed in three runs of three; two v2 builds with the squad caught it each time.
 - A batch retry runs no K9, nor does a batch launched with room for its review call only (`skipK9`);
   units already settled are not re-run, and K9 never marks a file reviewed. When a batch's review call fails, the K9 findings already paid for are posted and the batch's
   files are carried to the next review.
