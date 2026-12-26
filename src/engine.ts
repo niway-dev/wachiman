@@ -7400,10 +7400,9 @@ one per comment, on the line of the file's first such comment, with:
 - a body with one short line per comment: its line number, its category and its action.
 Pick the category by what the comment does. A comment that fits none of them is not a finding.`;
 
-/** How `COMMENT_PARAGRAPH` tells the model to title a comment finding. */
 const COMMENT_FINDING_TITLE = /^Comment \((tautology|stale|excuse|decision record)\):/i;
 
-/** The batch prompt carried `COMMENT_PARAGRAPH`: a repository's own prompt that replaces patrol's leaves it out. */
+// See docs/features/verify.md, "The verifier is told when the comment rule is on".
 const commentRuleOn = (ctx: ReviewContext) => ctx.commentsPointToDocs === true && ctx.ownPrompt?.runs !== "instead";
 
 const NOT_REACHED_MARK = " (not reached by the previous review: whole diff)";

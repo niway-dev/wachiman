@@ -313,10 +313,7 @@ const VERIFY_SUPPORTED_STRICT = ` There is a concrete changed anchor, a reachabl
   the code; and no upstream normalizer or decoder, outer error or span handler, later refresh, or proven
   identity alias defeats it.`;
 
-/**
- * The comment rule on (`review.comments_point_to_docs`): without it the verifier refutes the rule's findings as the
- * style preferences `refuted` describes (docs/features/verify.md, Decisions).
- */
+// See docs/features/verify.md, "The verifier is told when the comment rule is on".
 export const VERIFY_COMMENT_RULE = `This repository turned on a rule for comments in code: an added comment is allowed only as a pointer to
 a document (which may say in one sentence what must not change) or as a tool directive (\`@ts-expect-error\`,
 a lint or format directive, a shebang, a type annotation, a license header). A candidate whose title
@@ -339,7 +336,6 @@ export function buildVerifyPrompt(p: {
   evidence?: VerifyEvidence;
   /** `WACHIMAN_EXP_OBLIGATIONS` on: the third-party speculation refutation and the stricter \`supported\`. Absent: the prompt is what it was. */
   obligations?: boolean;
-  /** The comment rule is on and a candidate reports it. Absent: the prompt is what it was. */
   commentRule?: boolean;
 }): string {
   const cited = [...new Set(p.candidates.map((c) => c.finding.path))];

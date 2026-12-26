@@ -135,7 +135,8 @@ the 2026-11-07 Martian bench Wachiman posted 1.5 wrong findings per right one ([
   asked to report comments and the verifier, which did not know it, refuted them as style preferences:
   1,327 of 1,358 such candidates in 139 reviews of one repository were paid for and then dropped. The
   paragraph (`VERIFY_COMMENT_RULE`) is sent only when a candidate reports the rule, so every other prompt
-  is unchanged. *Rejected:* skipping the verifier for these findings, which posts a pointer or an old
+  is unchanged. A repository prompt with `runs: instead` turns it off too, because that prompt replaces the
+  one that asks for these findings. *Rejected:* skipping the verifier for these findings, which posts a pointer or an old
   comment misread as a violation; removing the style ground, which other findings need. *Reopen when:* the
   verifier refutes almost none of them over a month, because then the check costs more than it finds.
 - **A promoted question reaches the verifier with what the first reader could not check, and head snippets
