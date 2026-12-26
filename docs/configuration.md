@@ -394,7 +394,7 @@ v1.4.0**; v1.3.0 has neither (its only hard limit was a fixed 15 minutes for Cod
 | Workflow input | `max_turns` (default `40`) | `call_timeout_s` (default `900`) |
 | Environment variable | `WACHIMAN_MAX_TURNS` | `WACHIMAN_CALL_TIMEOUT_S` |
 | Accepted values | A whole number greater than 0 | A whole number greater than 0 |
-| Claude Code | Passed as `--max-turns`. A call that reaches it ends as `turns` and returns no review. | The process is ended with `SIGKILL` and the call ends as `timeout`. |
+| Claude Code | Passed as `--max-turns`. A call that reaches it is [asked for its answer](providers/claude-code.md#when-the-turn-cap-stops-a-call). A call that still has none ends as `turns`. | The process is ended with `SIGKILL` and the call ends as `timeout`. |
 | Codex | Observed `command_execution` cap: kills the child at the `maxTurns + 1`-th unique command and reports `turns` with `costKnown: false`, keeping completed-turn usage. A proxy for turns, not a dollar cap. | Same limit and signal as Claude Code. |
 | Antigravity | Ignored. | Same limit and signal as Claude Code. |
 | OpenCode | Passed as the session agent's `steps` (`agents.wachiman-reviewer.steps`). | Same limit and signal as Claude Code; an interrupted call reports an unknown cost. |
