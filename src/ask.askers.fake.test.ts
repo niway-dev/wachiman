@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, GhError, SIGNATURE, comment, readAskCost, type Deps, type GhFn, type RawThread, type ReviewLineComment } from "./engine";
 import { readCommentLine, routeMode } from "./cli";
-import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
+import type { ProviderAdapter, ProviderAuth, ProviderRequest, ProviderResult } from "./providers/types";
 import { explicitConfig } from "./test-config";
 
 // docs/features/ask.md: line comments, askers and the ask ceiling: who may ask, where the answer goes, and what it may spend.
@@ -13,6 +13,8 @@ import { explicitConfig } from "./test-config";
 class FakeProvider implements ProviderAdapter {
   readonly name = "fake";
   readonly requests: ProviderRequest[] = [];
+  /** The credential kind the run would use; a subscription token makes the notices say their dollars are estimates. */
+  auth: ProviderAuth | undefined;
   constructor(private readonly script: Partial<ProviderResult>[] = []) {}
   preflight() {}
   modelLabel() {
@@ -278,6 +280,23 @@ describe("the question ceiling (R4)", () => {
     expect(s.posted[0]).toContain("The question budget for this pull request is used up");
     expect(s.posted[0]).toContain("The repository operator can still ask.");
     expect(s.posted[0].trimEnd().endsWith(SIGNATURE.askLimit)).toBe(true);
+  });
+
+  test("the notice says its dollars are estimates, not a bill, only on a subscription", async () => {
+    const ledger = [askAnswer(1, "2026-11-10T10:00:00Z"), askAnswer(1, "2026-11-10T11:00:00Z"), askAnswer(1, "2026-11-10T12:00:00Z")];
+    const estimate = "These questions run on a Claude subscription, so the dollars are API-equivalent estimates, not a bill.";
+    const token = site({ permissions: { carol: WRITER }, ledger });
+    const tokenProvider = new FakeProvider();
+    tokenProvider.auth = "oauth-token";
+    await comment(depsFor(tokenProvider, token, WRITE), "o/r", 7, QUESTION, "carol");
+    expect(token.posted).toHaveLength(1);
+    expect(token.posted[0]).toContain(`The repository operator can still ask. ${estimate}`);
+    const keyed = site({ permissions: { carol: WRITER }, ledger });
+    const keyedProvider = new FakeProvider();
+    keyedProvider.auth = "api-key";
+    await comment(depsFor(keyedProvider, keyed, WRITE), "o/r", 7, QUESTION, "carol");
+    expect(keyed.posted).toHaveLength(1);
+    expect(keyed.posted[0]).not.toContain("estimate");
   });
 
   test("the notice is not posted again while it is the latest Wachiman comment", async () => {
