@@ -47,7 +47,7 @@ package publishes. Which packages it may use is in [runtime and dependencies](ru
   does not require that `bun:sqlite` appears, because today the module imports nothing at all.
 - The engine and the providers never load the store; only laptop entry points do, by dynamic import, so
   GitHub Actions never runs it.
-- Reylo 0.9.0 embeds migrations in a bundle only for a Durable Object's storage, so
+- Reylo embeds migrations in a bundle only for a Durable Object's storage, so
   `src/usage/sqlite-storage.ts` shows a `bun:sqlite` database to the embedded runner in that shape. It
   hands a migration's whole text to `db.run`, so a multi-statement migration runs every statement; only
   the runner's own single `select` or `pragma` returns rows.
@@ -67,6 +67,15 @@ package publishes. Which packages it may use is in [runtime and dependencies](ru
   (TS2307). *Rejected:* emitting declarations instead, which would leave the store's own code untyped.
   *Reopen when:* `bun check` can type `.sql` imports, or TypeScript 7.1 leaves beta and the pin can move.
   Evidence: [record](../research/2026-12-11-usage-store-build-record.md#why-a-pinned-typescript-71-checks-the-store).
+
+- **The build leaves out Reylo's WebAssembly deploy engine.** Since 0.10, Reylo's `migrate()` for a
+  client runs its deploy engine compiled to WebAssembly, and its default build of `#deploy-module`
+  inlines it (about 1.2 MB). The store migrates through the synchronous storage runner, which never loads
+  it, so `scripts/build-usage.ts` resolves `#deploy-module` to the stand-in Reylo ships for Workers
+  (`DEPLOY_MODULE = null`). On 0.12.0 the store is 231 kB with it out and 1.47 MB with it in; import
+  takes 5.8 ms against 7.2 ms, and migrating a new database takes the same 2.2 ms either way.
+  *Rejected:* shipping the engine unused; staying on 0.9.0. *Reopen when:* the store migrates through a
+  client `migrate()` instead of the storage runner, or Reylo renames `#deploy-module`.
 
 ## Gotchas
 
