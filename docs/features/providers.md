@@ -304,8 +304,8 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
   restore the account. A daily, weekly or monthly quota or a reset in hours or days outlasts
   the retry. Antigravity joins errors and stderr on separate lines, so the classifier checks
   nearby text across line breaks. Claude's fast-mode cooldown still allows standard speed.
-  Rate limits and free usage limits stay retryable. A refusal counts only at the start of a line,
-  because the text of a failed call can quote the reviewed product. *Rejected:* treating every
+  Rate limits and free usage limits stay retryable. Claude's "You've hit your … limit" counts only at
+  the start of a line, because a failed call can quote the reviewed product. *Rejected:* treating every
   `RESOURCE_EXHAUSTED` as billing. A per-minute limit can clear on retry. *Reopen when:* a live
   refusal contradicts the binary fixtures or a provider exposes the reset window as a structured
   field.
