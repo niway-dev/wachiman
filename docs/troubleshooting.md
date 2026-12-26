@@ -394,8 +394,11 @@ outage and as "not a ledger".
 
 The comment names the period (daily, weekly, or this repository's own `daily_budget_usd` or
 `weekly_budget_usd`), how much was spent against which limit, and when it resets. No model call was
-made. The job is red with exit code 3 unless `limit_mode` is `notice`. Wait for the reset, raise the
-limit in the ledger, or, as the operator, comment `/wachiman review --force`. The notice is posted
+made. The job is red with exit code 3 unless `limit_mode` is `notice`. The limit
+belongs to the ledger account; it is not the balance of your model provider. On the ledger Niway
+hosts, an owner or admin raises it in [Settings](https://app.wachiman.dev/settings), and
+`/wachiman review` then runs the review. Otherwise wait for the reset or, as the operator, comment
+`/wachiman review --force`. The notice is posted
 once per pull request and period, so a later push is refused without another comment.
 
 ### `This repository is not linked to a ledger account`

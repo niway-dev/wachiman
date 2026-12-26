@@ -615,6 +615,9 @@ export const detail = (f: Finding, status?: string) => {
  * Reviews post as `github-actions[bot]` (docs/architecture.md), whose avatar and name say nothing about the tool.
  */
 export const BRAND = "👮 **Wachiman**";
+/** The ledger Niway hosts, and the dashboard where its accounts set their limits. */
+const HOSTED_LEDGER_URL = "https://ledger.wachiman-api.dev";
+const DASHBOARD_URL = "https://app.wachiman.dev";
 /** `text` after the brand, on the same first line. */
 export const branded = (text: string) => `${BRAND} · ${text}`;
 
@@ -3372,6 +3375,33 @@ function limitSentence(deps: Deps, refusal: Refusal) {
   return against ? `The ${name} spend limit is reached: ${against}.${estimate}` : `The ${name} spend limit is reached.${estimate}`;
 }
 
+/**
+ * Where the person changes the limit. The dashboard serves only the hosted ledger; any other ledger
+ * has its own way, so its notice names no address.
+ */
+function limitPlaces(deps: Deps) {
+  const hosted = deps.config.ledgerUrl?.toLowerCase() === HOSTED_LEDGER_URL;
+  return {
+    account: hosted ? `[Wachiman account](${DASHBOARD_URL}/)` : "ledger account",
+    settings: hosted ? `[Settings in the Wachiman dashboard](${DASHBOARD_URL}/settings)` : "the account's limits in your ledger",
+  };
+}
+
+function limitHelp(deps: Deps, refusal: Refusal) {
+  const { account, settings } = limitPlaces(deps);
+  const mention = deps.config.mention;
+  const input = periodOf(refusal) === "week" ? "weekly_budget_usd" : "daily_budget_usd";
+  const own = refusal.reason === "repository_limit" ? ` If the limit is \`${input}\` in the workflow, change it there.` : "";
+  return [
+    `This is a limit set in your ${account}, not the balance of your model provider.`,
+    [
+      `- **Raise the limit:** an owner or admin changes it in ${settings}.${own} Then comment \`${mention} review\`.`,
+      `- **Review only this pull request now:** comment \`${mention} review --force\`.`,
+      `- **Wait:** the limit resets at **${resetText(deps, refusal)}**. Then comment \`${mention} review\`.`,
+    ].join("\n"),
+  ].join("\n\n");
+}
+
 function postLimitNotice(deps: Deps, repo: string, pr: number, headSha: string, refusal: Refusal) {
   const now = (deps.now ?? Date.now)();
   const week = periodOf(refusal) === "week";
@@ -3387,9 +3417,8 @@ function postLimitNotice(deps: Deps, repo: string, pr: number, headSha: string, 
   }
   postReview(deps, repo, pr, headSha, {
     body: [
-      branded(
-        `**Spend limit reached.** ${limitSentence(deps, refusal)} It resets at **${resetText(deps, refusal)}**. To review this pull request now, comment \`${deps.config.mention} review --force\`. To change a limit, edit the account in the ledger; to let this repository ignore the ledger, set \`limit_bypass: true\` (at your own risk).`,
-      ),
+      branded(`**Spend limit reached.** This pull request was not reviewed. ${limitSentence(deps, refusal)}`),
+      limitHelp(deps, refusal),
       SIGNATURE.review,
       limitFooter(refusal.reason, on),
     ].join("\n\n"),
@@ -3548,7 +3577,7 @@ export function spendReserve(deps: Deps, repo: string, pr: number, headSha: stri
       if (reason === "limit" || reason === "weekly_limit" || reason === "repository_limit") {
         postLimitNotice(deps, repo, pr, headSha, error.refusal);
         const message = limitSentence(deps, error.refusal).replace(/\*\*/g, "");
-        ledgerNote(deps, `A spend limit refused this run before any model call: ${message}`);
+        ledgerNote(deps, `A spend limit refused this run before any model call: ${message} To change it: ${limitPlaces(deps).settings}.`);
         throw new SpendLimitReached(error.refusal, config.limitMode, message);
       }
       const message =

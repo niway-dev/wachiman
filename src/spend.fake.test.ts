@@ -43,6 +43,7 @@ import { explicitConfig } from "./test-config";
 const HEAD = "head1234567";
 const FILE = { filename: "a.ts", additions: 1, deletions: 0, patch: "@@ -0,0 +1 @@\n+x" };
 const LEDGER = "https://ledger.test";
+const HOSTED = "https://ledger.wachiman-api.dev";
 const DAY = "2026-11-06";
 const WEEK = "2026-11-02";
 
@@ -117,7 +118,7 @@ function fakeLedger(events: string[], opts: LedgerOpts = {}) {
       events.push("token");
       return opts.noToken ? reply(typeof opts.noToken === "number" ? opts.noToken : 403, {}) : reply(200, { value: "jwt" });
     }
-    if (url === `${LEDGER}/v1/reserve`) {
+    if (url === `${LEDGER}/v1/reserve` || url === `${HOSTED}/v1/reserve`) {
       events.push("reserve");
       reserves.push(data!);
       const wanted = data!.wantedUsd as number;
@@ -595,6 +596,22 @@ describe("a limit refuses the run", () => {
     const key = setup({ env: WITH_LEDGER, ledger: { reserve: () => body("limit") } });
     await expect(review(key.deps, "o/r", 7, [])).rejects.toThrow(SpendLimitReached);
     expect(key.posted[0]).not.toContain("estimate");
+  });
+
+  test("on the hosted ledger the notice links the account and its settings; on another ledger it names no address", async () => {
+    const hosted = setup({
+      env: { ...WITH_LEDGER, WACHIMAN_LEDGER_URL: HOSTED },
+      ledger: { reserve: () => body("weekly_limit") },
+    });
+    await expect(review(hosted.deps, "o/r", 7, [])).rejects.toThrow(SpendLimitReached);
+    expect(hosted.posted[0]).toContain("[Wachiman account](https://app.wachiman.dev/)");
+    expect(hosted.posted[0]).toContain("(https://app.wachiman.dev/settings)");
+    expect(hosted.posted[0]).toContain("not the balance of your model provider");
+    expect(hosted.notes[0]).toContain("https://app.wachiman.dev/settings");
+    const own = setup({ env: WITH_LEDGER, ledger: { reserve: () => body("weekly_limit") } });
+    await expect(review(own.deps, "o/r", 7, [])).rejects.toThrow(SpendLimitReached);
+    expect(own.posted[0]).not.toContain("app.wachiman.dev");
+    expect(own.posted[0]).toContain("the account's limits in your ledger");
   });
 
   test("a refusal that names no amounts still says which limit and when it resets", async () => {
