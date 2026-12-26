@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -49,6 +50,12 @@ function fakeBin(names: string[], vars: Record<string, string> = {}): string {
   return bin;
 }
 
+/** The directory of the real `go`, or undefined without one. Why not the shim: docs/features/development-toolchain.md, Gotchas. */
+const goBinDir = (() => {
+  const out = spawnSync("go", ["env", "GOROOT"], { encoding: "utf8" });
+  return out.status === 0 && out.stdout.trim() ? join(out.stdout.trim(), "bin") : undefined;
+})();
+
 function setup(mode = "normal", names = ["gopls"]) {
   const logFile = join(tempDir(), "server.log");
   const bin = fakeBin(names, { FAKE_LSP_MODE: mode, FAKE_LSP_LOG: logFile });
@@ -56,7 +63,7 @@ function setup(mode = "normal", names = ["gopls"]) {
   mkdirSync(join(root, "pkg"));
   writeFileSync(join(root, "main.go"), 'package main\n\nfunc main() { Greet("é€😀") }\n');
   writeFileSync(join(root, "web.tsx"), "export const x = 1;\n");
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+  const env = { ...process.env, PATH: [bin, goBinDir, process.env.PATH].filter(Boolean).join(delimiter) };
   const log = () =>
     readFileSync(logFile, "utf8")
       .split("\n")
