@@ -76,6 +76,7 @@ const cleanup = () => {
 // probe and the sign-in check, drains the prompt and prints one fixed review. REVIEW is a copy of
 // test/local-fake-provider.test.ts: keep it in step if that fixture changes.
 const REVIEW = {
+  type: "result",
   is_error: false,
   subtype: "success",
   num_turns: 1,
@@ -104,7 +105,12 @@ const fakeScript = (reviewFile: string) => `#!/bin/sh
 case "$1" in
   --version) echo "9.9.9 (Claude Code)" ;;
   auth) echo '{"loggedIn":true,"authMethod":"claude.ai"}' ;;
-  *) cat > /dev/null; cat '${reviewFile}' ;;
+  *)
+    case " $* " in
+      *" --input-format "*) head -n 1 > /dev/null ;;
+      *) cat > /dev/null ;;
+    esac
+    cat '${reviewFile}' ;;
 esac
 `;
 
