@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -1093,8 +1093,13 @@ describe("Claude closing message", () => {
   };
   const bad = { ...answer, structured_output: { values: ["bad"] } };
   const tool = (id: string, name = "Read") => ({ type: "assistant", message: { id, content: [{ type: "tool_use", name }] } });
+  const stubDirs: string[] = [];
+  afterAll(() => {
+    for (const dir of stubDirs) rmSync(dir, { recursive: true, force: true });
+  });
   function stub(...replies: (object[] | string)[]) {
     const dir = mkdtempSync(join(tmpdir(), "claude-stream-stub-"));
+    stubDirs.push(dir);
     const binary = join(dir, "claude");
     writeFileSync(
       binary,
