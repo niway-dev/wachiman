@@ -42,6 +42,7 @@
   },
   "scripts": {
     "test": "bun test --parallel --timeout=30000",
+    "test:changed": "base=$(git merge-base origin/main HEAD) && bun test --parallel --timeout=30000 --changed=$base",
     "bench:cli": "bun scripts/cli-bench.ts",
     "fmt": "bunx bun@1.5.0 fmt --no-script",
     "fmt:check": "bunx bun@1.5.0 fmt --check --no-script",

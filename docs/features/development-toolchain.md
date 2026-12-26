@@ -52,6 +52,10 @@ although the code already had lint diagnostics and type errors. The runtime cons
   limit per test. A bare `bun test` still runs them one after another. The CI shards call `bun test` themselves
   and stay serial inside each shard, with Bun's 5 second limit, so a test that became slow can pass here
   and fail there.
+- **Changed tests only.** `bun run test:changed` runs the test files whose imports reach a file
+  changed since the merge base with `origin/main`, committed or not. It is for repeated runs while
+  editing. Bun follows imports only, so a test that spawns the CLI or reads a file by path is not
+  selected: the full `bun run test` before a push and the CI shards stay the gate.
 - **Bounded install.** Every CI `bun install` runs through `scripts/ci-install.sh`: each attempt is
   stopped after 90 seconds (killed 10 seconds later), with one retry, because an install once hung
   on "Resolving dependencies" until the job timed out. It is frozen when a lockfile exists and
@@ -106,6 +110,12 @@ although the code already had lint diagnostics and type errors. The runtime cons
   machines); `--timings` (no gain, and a second timings file to keep fresh); changing the CI shards
   in the same step (four small runners, already split by time). *Reopen when:* a test passes alone and
   fails in the parallel run more than once, or the CI shards become the wait.
+- **`test:changed` is a second script, not the default.** One full parallel run takes about 390 CPU-seconds
+  and 3.7 GB at its peak; after an edit to one of three central files, the changed run took 222 to 324
+  CPU-seconds and 1.4 to 1.6 GB. It ends only a little sooner, or not at all: the saving is for the other work
+  on the machine. *Rejected:* making `bun run test` select by default, because the import
+  graph cannot see spawned processes or files read by path. *Reopen when:* CI catches failures that
+  `test:changed` missed often enough that people stop trusting it.
 - **Status checks.** `main` has no required-status-check list. *Reopen when:* (proposed) one is
   added; then `format`, `lint` and `typecheck` belong in it.
 
