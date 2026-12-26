@@ -78,8 +78,10 @@ export function saveRun(p: SaveRunParams): HistoryAnnotation {
 
   const settleFinding = (path: string, t: TrackedFinding, reviewed: boolean) => {
     if (ephemeral(t.lastHead) || !inOrder(t.lastHead)) return "unknown";
-    // Before the coverage check: a deleted file is in no batch.
-    if (pathExistsInCommit(p.repoDir, head, path, git) === false) return "probably-fixed";
+    // Before the coverage check: a deleted file is in no batch. Deleted since it was last seen, not merely
+    // absent: a finding can be about a removed file.
+    if (pathExistsInCommit(p.repoDir, head, path, git) === false && pathExistsInCommit(p.repoDir, t.lastHead, t.path, git) === true)
+      return "probably-fixed";
     if (!reviewed) return "unknown";
 
     // Where the cited code is now.

@@ -1,7 +1,7 @@
 ---
 title: Local review history
 description: The opt-in review history on the laptop, how each run is stored, and the `wachiman history` command; how findings are matched across runs is in finding tracking.
-lastVerified: 2026-12-11
+lastVerified: 2026-12-25
 paths:
   - src/history/index.ts
   - src/history/store.ts
@@ -24,13 +24,15 @@ how findings are matched and labelled is in [finding tracking](finding-tracking.
 
 1. `local` reads the history settings before it builds anything. Off, it never opens or creates the store.
 2. After the review and before the snapshot is removed, `saveRun` (`src/history/index.ts`) reads the
-   repository's earlier runs and the developer's verdicts.
+   repository's earlier runs and the developer's verdicts, and compares only with the runs of its own
+   series, one per branch ([finding tracking](finding-tracking.md)).
 3. The repository key is `<basename>-<hash8>`, the hash of the credential-stripped `origin` URL, or of the
    common git directory when there is no `origin` (`repositoryKey`, `src/history/store.ts`).
 4. [Finding tracking](finding-tracking.md) labels each finding `new` or `open` and settles the earlier
    ones as `probably-fixed`, `not-repeated` or `unknown`. No model is asked.
-5. The run is written as one immutable JSON file under `<key>/runs/`, through a temp file, fsync and rename.
-   Then runs older than the retention are pruned for this repository only.
+5. The run is written as one immutable JSON file, `<key>/runs/<time>-<nonce>-<sha7>.json`, through a temp
+   file, fsync and rename; it carries its series as an optional `series`. Then runs older than the
+   retention are pruned for this repository only.
    The file carries the usage-log id of the run as an optional `usageRunId` (absent when the run was not
    recorded there), so `wachiman usage import` can tell the run is already in the log
    ([usage log](usage-log.md#decisions)).
@@ -76,6 +78,11 @@ how findings are matched and labelled is in [finding tracking](finding-tracking.
 - **One immutable file per run; state is replayed, not stored.** A corrupt run loses one run, and no
   command depends on a shared index. *Rejected:* an index file updated on every run (one file every
   command depends on). *Reopen when:* listing a repository becomes slow because of its run count.
+- **Runs in parallel share the directory without a lock.** Two worktrees of one repository write one
+  history. Each write has its own temp and run file name, a file another process pruned is skipped, and
+  pruning keeps a verdict newer than the cutoff and leaves `verdicts.jsonl` alone if it grew meanwhile.
+  *Rejected:* a lock file (a killed run leaves it behind and blocks the next one). *Reopen when:* a run
+  or a verdict is lost to a concurrent write.
 - **The key is the remote, not the clone path.** Clones and worktrees of one remote share a history, and
   a moved clone keeps it. *Rejected:* a clone-path key (two worktrees get two histories); a bare hash
   (the directory names become unreadable). *Reopen when:* two clones of one remote must keep separate

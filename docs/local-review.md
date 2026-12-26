@@ -311,8 +311,9 @@ of it. Which commits depend on the option:
 commit, `<commit>^` is its first parent, and the preamble says so. A root commit (no parent) is
 compared with the empty tree. The instruction files (`CLAUDE.md` and the rest) are read from the
 start of the range, as at the merge-base: with `--commit` that is the commit's parent, so a commit
-that adds or edits `CLAUDE.md` is reviewed under the old rules. With `--history`, a run of an old
-commit never settles findings first seen at a newer head: they stay `unknown`.
+that adds or edits `CLAUDE.md` is reviewed under the old rules. With `--history`, a `--commit` other
+than `HEAD` is its own history: it is not compared with the branch's runs, its report says there is no
+earlier comparable run for this change, and it settles none of the branch's findings.
 
 **The start commit and the depth.** The merge-base is the start commit of the review. A big range
 is fine, but not all of `main`: the range may span at most 250 commits (`--max-depth <n>` changes
@@ -414,19 +415,23 @@ on for one run with `--history`, or for every run with `WACHIMAN_HISTORY=1`. Thi
 [usage log](usage-log.md), which `local`, `loop`, `ask` and the drafting call of `memory seed` always write to `~/.wachiman/usage.sqlite`: it holds costs
 and sizes, never finding text.
 
-- **What is saved.** One file per run, `~/.wachiman/history/<name>-<hash>/runs/<time>-<sha7>.json`,
+- **What is saved.** One file per run, `~/.wachiman/history/<name>-<hash>/runs/<time>-<nonce>-<sha7>.json`,
   holding the whole result, including the finding text, which quotes your code. It is as sensitive
   as a `--output` report. The history directories are set to mode 0700 and files to 0600 on every save. `<name>-<hash>` comes from the
   `origin` URL (credentials removed), so every clone and worktree of one repository shares a
   history; without an `origin` it comes from the clone's git directory.
-- **What it tells you.** Each finding is labelled `new` or `open since <sha7>`, with an id. A
+- **What it tells you.** A run is compared with the earlier runs of the same branch (a working-tree
+  run belongs to the branch checked out), so stacked branches and worktrees do not settle each other's
+  findings. Each finding is labelled `new` or `open since <sha7>`, with an id. A
   finding is the same as an earlier one when the file matches (renames followed) and the
   cited line has the same text (the topic may differ), or the topic matches and the title is the
   same once digits and punctuation are ignored.
   No model decides that. An earlier finding this run did not repeat is `probably fixed` (the file
-  was reviewed and the cited code changed), `not repeated` (reviewed, code unchanged: the reviewer
-  just did not say it again) or `unknown` (the file was not reviewed: a path scope, a skip, a usage
-  limit). It says "probably" because a fix is inferred from absence, never observed. With
+  was deleted, or was reviewed and the cited code changed), `not repeated` (the code is unchanged and
+  the run's diff showed it again: the reviewer just did not say it) or `unknown` (no evidence: the file
+  was not reviewed, the line is outside the diff, a working-tree run, or an older head). It says
+  "probably" because a fix is inferred, never observed: a fix that only adds lines, such as a guard
+  above the cited one, is not `probably fixed`. With
   `--format json`, stdout is unchanged; stderr lists this run's findings with their labels and ids
   (`This run (history):`), then this block.
 - **`wachiman history`** lists what is tracked, per repository: status, first and last head,

@@ -112,6 +112,41 @@ echo 'no answer scripted'; exit 3
   };
 }
 
+/** Line 2 is repeated at line 6, so only the diff can say what happened to it. */
+const REPEATED =
+  [
+    "export function sum(price: number) {",
+    "  total += price;",
+    "  return total;",
+    "}",
+    "export function again(price: number) {",
+    "  total += price;",
+    "  return total;",
+    "}",
+    "let total = 0;",
+    "export const rate = 1;",
+  ].join("\n") + "\n";
+const WRAPPED = REPEATED.replace("export const rate = 1;", "export const rate = 2;").replace(
+  "  total += price;",
+  "  if (ok) {\n    total += price;\n  }",
+);
+
+/** A loop whose round 1 reported a Blocker on the repeated line 2 of `src/a.ts`. */
+function repeatedLineLoop() {
+  const s = scenario();
+  commit(s.repo.dir, { "src/a.ts": REPEATED }, "add the totals");
+  s.script(1, BRANCH_FILES, [{ ...BLOCKER, title: "Adds the price twice" }]);
+  expect(s.loop("--base", "main", "--max-rounds", "6").code).toBe(10);
+  /** Commits `files`, scripts a round that reads `read` and reports nothing, and runs it. */
+  const round = (n: number, files: Record<string, string>, read: string[]) => {
+    commit(s.repo.dir, files, `round ${n}`);
+    s.script(n, read, []);
+    const r = s.loop("--max-rounds", "6", "--format", "json");
+    return { code: r.code, ...JSON.parse(r.stdout) };
+  };
+  return { s, round };
+}
+
 const idIn = (text: string) => text.match(/\(id ([0-9a-f]{10})\)/)?.[1];
 
 describe("wachiman loop", () => {
@@ -387,6 +422,44 @@ describe("wachiman loop", () => {
     const r = s.loop("--max-rounds", "5", "--format", "json");
     expect(r.code).toBe(0);
     expect(JSON.parse(r.stdout).released).toEqual([expect.objectContaining({ path: "src/a.ts", why: "probably-fixed" })]);
+  }, 300_000);
+
+  test("a Blocker on a repeated line stays open through an unrelated edit and a re-indent, and is released when its line changes", () => {
+    const { round } = repeatedLineLoop();
+    const unrelated = REPEATED.replace("export const rate = 1;", "export const rate = 2;");
+    const second = round(2, { "src/a.ts": unrelated }, ["src/a.ts"]);
+    expect(second.code).toBe(10);
+    expect(second.open).toEqual([expect.objectContaining({ line: 2, status: "not-repeated" })]);
+    expect(second.released).toEqual([]);
+
+    const third = round(3, { "src/a.ts": WRAPPED }, ["src/a.ts"]);
+    expect(third.code).toBe(10);
+    expect(third.open).toEqual([expect.objectContaining({ status: "not-repeated" })]);
+
+    const fourth = round(4, { "src/a.ts": WRAPPED.replace("    total += price;", "    total += price * rate;") }, ["src/a.ts"]);
+    expect(fourth.code).toBe(0);
+    expect(fourth.released).toEqual([expect.objectContaining({ path: "src/a.ts", why: "probably-fixed" })]);
+  }, 300_000);
+
+  test("a Blocker on a repeated line follows its file through a rename", () => {
+    const { s, round } = repeatedLineLoop();
+    git(s.repo.dir, "mv", "src/a.ts", "src/renamed.ts");
+    const unrelated = REPEATED.replace("export const rate = 1;", "export const rate = 2;");
+    const second = round(2, { "src/renamed.ts": unrelated }, ["src/renamed.ts"]);
+    expect(second.code).toBe(10);
+    expect(second.open).toEqual([expect.objectContaining({ path: "src/renamed.ts", status: "not-repeated" })]);
+
+    const third = round(3, { "src/renamed.ts": unrelated.replace("  total += price;", "  total += price * rate;") }, ["src/renamed.ts"]);
+    expect(third.code).toBe(0);
+    expect(third.released).toEqual([expect.objectContaining({ path: "src/renamed.ts", why: "probably-fixed" })]);
+  }, 300_000);
+
+  test("a Blocker on a repeated line is released when its file is deleted", () => {
+    const { s, round } = repeatedLineLoop();
+    git(s.repo.dir, "rm", "-q", "src/a.ts");
+    const second = round(2, {}, ["src/a.ts"]);
+    expect(second.code).toBe(0);
+    expect(second.released).toEqual([expect.objectContaining({ path: "src/a.ts", why: "probably-fixed" })]);
   }, 300_000);
 
   test("a loop state written without cited-line fingerprints still decides: unchanged lines keep the Blocker open, changed lines release it", () => {

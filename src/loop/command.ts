@@ -16,6 +16,7 @@ import { neutralise, SEVERITY, TOPIC, type ReviewResult } from "../engine";
 import { spawnGit } from "../evidence";
 import { readReviewResultFormat } from "../formats";
 import { wachimanHome } from "../accounts/config";
+import { diffBlobLine, pathExistsInCommit, renamesBetween } from "../history/diff-lines";
 import { MIN_LINE_CHARS, stripWhitespace, titleKey } from "../history/fingerprint";
 import { replay, type ReplayedFinding } from "../history/match";
 import { historyRoot, readRuns, readVerdicts, repositoryKey } from "../history/store";
@@ -145,34 +146,36 @@ function headOf(repoDir: string): string {
   return out.stdout.trim();
 }
 
-/** `old path -> new path` for the files the range renamed. */
-function renamesIn(repoDir: string, from: string, head: string): Map<string, string> {
-  const out = git(repoDir, ["diff", "--name-status", "-M", from, head]);
-  const map = new Map<string, string>();
-  if (out.status !== 0) return map;
-  for (const line of out.stdout.split("\n")) {
-    const [kind, oldPath, newPath] = line.split("\t");
-    if (kind?.startsWith("R") && oldPath && newPath) map.set(oldPath, newPath);
-  }
-  return map;
-}
-
 /**
- * Whether the finding's cited region changed in the file at HEAD, by the rule the history uses when
- * it settles a finding: the cited line is gone from the file; or, with no line to search for, the
- * file's blob differs.
+ * The status of a finding the round did not report, in a file it read, by the evidence the history
+ * settles with: a unique cited line is gone or still there; a short or repeated one is followed
+ * through the diff from where it was last reported; a `line: 0` finding, or a state with no sighting,
+ * compares the file's blob. Undefined keeps the status it had: nothing to compare, or git failed.
  */
-function regionChanged(repoDir: string, head: string, path: string, t: Pick<ReplayedFinding, "lineText" | "blobSha">): boolean {
-  if (t.lineText !== undefined) {
-    const shown = git(repoDir, ["show", `${head}:${path}`]);
-    return shown.status !== 0 || !shown.stdout.split("\n").some((l) => stripWhitespace(l) === t.lineText);
+function unreportedStatus(
+  repoDir: string,
+  head: string,
+  e: LedgerEntry,
+  fp: Pick<ReplayedFinding, "lineText" | "blobSha"> | undefined,
+): "probably-fixed" | "not-repeated" | undefined {
+  if (fp?.lineText !== undefined) {
+    const shown = git(repoDir, ["show", `${head}:${e.path}`]);
+    if (shown.status !== 0) return undefined;
+    return shown.stdout.split("\n").some((l) => stripWhitespace(l) === fp.lineText) ? "not-repeated" : "probably-fixed";
   }
-  const blob = git(repoDir, ["rev-parse", `${head}:${path}`]);
-  return blob.status !== 0 || t.blobSha === undefined || blob.stdout.trim() !== t.blobSha;
+  if (e.line >= 1 && e.seenAt) {
+    const line = diffBlobLine(repoDir, e.seenAt.head, e.seenAt.path, head, e.path, e.line);
+    if (line.kind === "error") return undefined;
+    return line.kind === "edited" ? "probably-fixed" : "not-repeated";
+  }
+  if (fp?.blobSha === undefined) return undefined;
+  const blob = git(repoDir, ["rev-parse", `${head}:${e.path}`]);
+  if (blob.status !== 0) return undefined;
+  return blob.stdout.trim() === fp.blobSha ? "not-repeated" : "probably-fixed";
 }
 
 /**
- * What `regionChanged` compares against later: the cited line without whitespace, or the file's blob
+ * What `unreportedStatus` compares against later: the cited line without whitespace, or the file's blob
  * when the line is too short, repeated or missing, as the history fingerprints a finding.
  */
 function fingerprintAt(repoDir: string, head: string, path: string, line: number): { lineText?: string; blobSha?: string } {
@@ -396,9 +399,10 @@ function memoryCandidatesOf(state: LoopState, home: string, key: string, repoDir
 /**
  * The new ledger and the decision after a round. The loop decides from the round's own result and the
  * code, never from the history's settled map (a review outside the loop writes to the same history).
- * In a round that reads a finding's file: reported again means open; not reported with its cited
- * line gone means probably fixed; not reported with the line still there means not repeated, which
- * still counts. A round that does not read the file keeps the previous state.
+ * Reported again means open. Not reported, with its file deleted since it was reported, means
+ * probably fixed. Otherwise a round that reads the file says probably fixed when the cited line is
+ * gone or edited and not repeated, which still counts, when it is there; a round that does not read
+ * the file keeps the previous state.
  */
 function settle(
   state: LoopState,
@@ -410,7 +414,7 @@ function settle(
   verdicts: ReturnType<typeof readVerdicts>,
 ): { ledger: LedgerEntry[]; decision: Decision } {
   const head = result.change.head.sha;
-  const renames = renamesIn(repoDir, rangeFrom, head);
+  const renames = renamesBetween(repoDir, rangeFrom, head) ?? new Map<string, string>();
   const expected = new Set(result.coverage.expected);
   const readThisRound = new Set(result.coverage.reviewed.filter((p) => expected.has(p)));
   const dropped = (result.verification?.entries ?? []).filter((e) => e.outcome === "dropped" && e.status === "refuted");
@@ -419,6 +423,13 @@ function settle(
   const findings = result.findings as unknown as Reported[];
 
   const prior = state.ledger.map((e) => ({ ...e, path: renames.get(e.path) ?? e.path }));
+  // Deleted since it was reported, not merely absent: a finding can be about a removed file. A state
+  // with no sighting asks the previous round's head.
+  const priorPath = new Map(state.ledger.map((e) => [e.id, e.path]));
+  const deleted = (e: LedgerEntry) => {
+    const was = e.seenAt ?? { head: rangeFrom, path: priorPath.get(e.id)! };
+    return pathExistsInCommit(repoDir, head, e.path) === false && pathExistsInCommit(repoDir, was.head, was.path) === true;
+  };
   // A reported finding is the ledger entry with its id, or failing that the one in the same file with the same topic and title.
   const reportedBy = new Map<string, Reported>();
   const unmatched: Reported[] = [];
@@ -457,6 +468,7 @@ function settle(
     title: f.title,
     status: "open",
     refuted: false,
+    seenAt: { head, path: f.path },
     ...fingerprintAt(repoDir, head, f.path, f.line),
   });
 
@@ -465,16 +477,13 @@ function settle(
       const again = reportedBy.get(e.id);
       if (again) return { ...seen(again), id: e.id };
       const refuted = e.refuted || droppedKeys.some((d) => isRefutedBy(d, { path: e.path, topic: e.topic, titleKey: titleKey(e.title) }));
-      const fp = readThisRound.has(e.path) ? fingerprintOf(e) : undefined;
-      if (!fp || (fp.lineText === undefined && fp.blobSha === undefined)) return { ...e, refuted };
-      return {
-        ...e,
-        refuted,
-        linesChanged: undefined,
-        lineText: fp.lineText,
-        blobSha: fp.blobSha,
-        status: regionChanged(repoDir, head, e.path, fp) ? "probably-fixed" : "not-repeated",
-      };
+      // Before the coverage check: a deleted file is in no batch.
+      if (deleted(e)) return { ...e, refuted, linesChanged: undefined, status: "probably-fixed" };
+      if (!readThisRound.has(e.path)) return { ...e, refuted };
+      const fp = fingerprintOf(e);
+      const status = unreportedStatus(repoDir, head, e, fp);
+      if (status === undefined) return { ...e, refuted };
+      return { ...e, refuted, linesChanged: undefined, lineText: fp?.lineText, blobSha: fp?.blobSha, status };
     }),
     ...fresh.map(seen),
   ];

@@ -1,12 +1,16 @@
+import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { ReviewInput, ReviewResult } from "../engine";
 import { commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
+import { buildReport } from "../memory/report";
+import { refreshIndex } from "../store";
 import { historyRoot, saveRun } from "./index";
-import { appendVerdict, readRuns, repositoryKey, writeRun } from "./store";
-import { HISTORY_RUN_FORMAT } from "./types";
+import { replay } from "./match";
+import { appendVerdict, readRuns, readVerdicts, repositoryKey, writeRun } from "./store";
+import { HISTORY_RUN_FORMAT, type HistoryRun } from "./types";
 
 const temps: string[] = [];
 const temp = (prefix: string) => {
@@ -28,40 +32,48 @@ interface Reviewed {
   credential?: string;
   /** A result that names no branch, as the runs saved before series. */
   legacy?: boolean;
-  /** Defaults to `src/a.ts`. */
+  /** The one file of the review. Defaults to `src/a.ts`. */
+  path?: string;
+  /** The branch to review, checked out or not, as a parallel worktree does. Defaults to the checked-out one. */
+  at?: string;
+  /** The base of the range. Defaults to where the branch left `main`. */
+  base?: string;
+  /** Defaults to `path`. */
   reviewed?: string[];
 }
 
 let clock = Date.now();
 
 /**
- * Reviews the repository's current HEAD against where it left `main`, with `src/a.ts` as committed,
- * reporting `findings` (a bare title is at line 2). Returns the saved run and the annotation.
+ * Reviews a branch of the repository with its one file as committed, reporting `findings` (a bare
+ * title is at line 2). Returns the saved run and the annotation.
  */
 function review(home: string, repo: string, findings: (string | { title: string; line: number })[], opts: Reviewed = {}) {
-  const sha = git(repo, "rev-parse", "HEAD").trim();
-  const base = git(repo, "merge-base", "main", "HEAD").trim();
-  const ref = git(repo, "rev-parse", "--abbrev-ref", "HEAD").trim();
+  const path = opts.path ?? "src/a.ts";
+  const ref = opts.at ?? git(repo, "rev-parse", "--abbrev-ref", "HEAD").trim();
+  const sha = git(repo, "rev-parse", ref).trim();
+  const base = git(repo, "rev-parse", opts.base ?? git(repo, "merge-base", "main", sha).trim()).trim();
   const headDir = temp("wachiman-hist-snap-");
   const files: ReviewInput["files"] = [];
-  if (git(repo, "ls-tree", "--name-only", "HEAD", "--", "src/a.ts").trim()) {
-    mkdirSync(join(headDir, "src"));
-    writeFileSync(join(headDir, "src/a.ts"), git(repo, "show", "HEAD:src/a.ts"));
-    const diff = git(repo, "diff", base, "HEAD", "--", "src/a.ts");
+  if (git(repo, "ls-tree", "--name-only", sha, "--", path).trim()) {
+    mkdirSync(dirname(join(headDir, path)), { recursive: true });
+    writeFileSync(join(headDir, path), git(repo, "show", `${sha}:${path}`));
+    const diff = git(repo, "diff", base, sha, "--", path);
     files.push({
-      filename: "src/a.ts",
-      sha: git(repo, "rev-parse", "HEAD:src/a.ts").trim(),
+      filename: path,
+      sha: git(repo, "rev-parse", `${sha}:${path}`).trim(),
       ...(diff ? { patch: diff.slice(diff.indexOf("@@")) } : {}),
     } as ReviewInput["files"][number]);
   }
-  const reviewed = opts.reviewed ?? ["src/a.ts"];
+  const reviewed = opts.reviewed ?? [path];
   const result = {
     format: "wachiman.review-result/1",
+    provider: { model: "m" },
     change: opts.legacy ? { head: { sha } } : { kind: "branch", base: { sha: base, ref: "main" }, head: { sha, ref } },
     coverage: { reviewed, expected: reviewed, skipped: [] },
     findings: findings
       .map((f) => (typeof f === "string" ? { title: f, line: 2 } : f))
-      .map((f) => ({ path: "src/a.ts", ...f, topic: "bug", severity: "fix", body: "b" })),
+      .map((f) => ({ path, ...f, topic: "bug", severity: "fix", body: "b" })),
   } as unknown as ReviewResult;
   const annotation = saveRun({
     root: historyRoot(home),
@@ -212,6 +224,188 @@ describe("saveRun settles a finding on line evidence", () => {
     git(repo, "commit", "-q", "-m", "rename");
     const after = review(home, repo, [], { reviewed: [] });
     expect(after).toMatchObject({ settled: [], unknown: 1 });
+  });
+});
+
+describe("stacked branches and parallel runs", () => {
+  /** 30 lines of `src/tabs.ts`, with `lines` (1-based) put in place of the fillers. */
+  const tabs = (lines: Record<number, string>) =>
+    Array.from({ length: 30 }, (_, i) => lines[i + 1] ?? `const filler${i + 1} = ${i + 1};`).join("\n") + "\n";
+  const REPEATED = "  tabs.push(active);";
+  const L1 = { 2: REPEATED, 6: REPEATED, 10: "  tabs.splice(index, 1);" };
+  const L2 = { ...L1, 20: "const twenty = true;" };
+  const L3 = { ...L2, 25: "const twentyFive = true;" };
+
+  /** `main -> L1 -> L2 -> L3`, and `other` off `main`. */
+  function stack() {
+    const repoAndHome = setup("stack", "export {};\n");
+    const { repo } = repoAndHome;
+    commit(repo, { "src/tabs.ts": tabs({}) }, "tabs");
+    for (const [name, lines] of [
+      ["L1", L1],
+      ["L2", L2],
+      ["L3", L3],
+    ] as const) {
+      branch(repo, name);
+      commit(repo, { "src/tabs.ts": tabs(lines) }, name);
+    }
+    git(repo, "switch", "-q", "main");
+    branch(repo, "other");
+    commit(repo, { "src/other.ts": "export const other = 1;\n" }, "other");
+    return repoAndHome;
+  }
+
+  const reviews = {
+    L1: (home: string, repo: string) =>
+      review(
+        home,
+        repo,
+        [
+          { title: "Pushes the tab twice", line: 2 },
+          { title: "Splices without a bounds check", line: 10 },
+        ],
+        {
+          at: "L1",
+          path: "src/tabs.ts",
+        },
+      ),
+    L2: (home: string, repo: string) => review(home, repo, [], { at: "L2", base: "L1", path: "src/tabs.ts" }),
+    L3: (home: string, repo: string) =>
+      review(home, repo, [{ title: "Flag is never read", line: 25 }], { at: "L3", base: "L2", path: "src/tabs.ts" }),
+    other: (home: string, repo: string) => review(home, repo, [{ title: "Unused export", line: 1 }], { at: "other", path: "src/other.ts" }),
+  };
+
+  test.each([
+    ["L3", "L1", "L2", "other"],
+    ["other", "L1", "L2", "L3"],
+  ] as const)("a stack and a divergent branch stay apart when saved %s, %s, %s, %s", (first, second, third, fourth) => {
+    const order = [first, second, third, fourth];
+    const { home, repo } = stack();
+    const saved = new Map(order.map((name) => [name, reviews[name](home, repo)]));
+
+    const l2 = saved.get("L2")!;
+    expect(l2).toMatchObject({ settled: [], unknown: 0 });
+    expect(l2.annotation).toMatchObject({ lastRun: undefined, hasRepoRuns: true });
+
+    const key = repositoryKey(repo).key;
+    const runs = readRuns(historyRoot(home), key, () => {});
+    const state = replay(runs, readVerdicts(historyRoot(home), key)).findings;
+    expect(state.map((f) => f.status)).toEqual(["open", "open", "open", "open"]);
+
+    const report = buildReport({ runs, verdicts: new Map(), files: undefined, use: { known: true, used: {} } });
+    expect(report.total).toMatchObject({ comments: 4, outcomes: { fixed: 0, unjudged: 4 } });
+
+    const db = new Database(refreshIndex(home, () => {}).path, { readonly: true });
+    const rows = db.query("SELECT first_id, status FROM findings").all() as { first_id: string; status: string }[];
+    db.close();
+    expect(new Set(rows.map((r) => r.first_id)).size).toBe(4);
+    expect(rows.map((r) => r.status)).toEqual(["open", "open", "open", "open"]);
+  });
+
+  test("a repeated cited line: unknown when untouched, not-repeated when re-indented, probably-fixed when edited", () => {
+    const { home, repo } = setup("repeated", "export {};\n");
+    commit(repo, { "src/tabs.ts": tabs({ 2: REPEATED, 6: REPEATED }) }, "tabs");
+    branch(repo, "L1");
+    const step = (lines: Record<number, string>, message: string) => commit(repo, { "src/tabs.ts": tabs(lines) }, message);
+    const first = { 2: REPEATED, 6: REPEATED, 15: "const fifteen = true;" };
+    const found = step(first, "one");
+    const run1 = review(home, repo, [{ title: "Pushes the tab twice", line: 2 }], { path: "src/tabs.ts" });
+    // Repeated, so there is no line text to search for: the diff is the evidence.
+    expect(replay([run1], new Map()).findings[0].lineText).toBeUndefined();
+
+    const second = { ...first, 20: "const twenty = true;" };
+    const untouched = step(second, "two");
+    expect(review(home, repo, [], { path: "src/tabs.ts", base: found })).toMatchObject({ settled: [], unknown: 1 });
+
+    // Wrapping line 2 in a block moves it to line 3, indented.
+    const wrapped = tabs(second).replace(REPEATED, `  if (ok) {\n  ${REPEATED}\n  }`);
+    const wrappedHead = commit(repo, { "src/tabs.ts": wrapped }, "three");
+    expect(statuses(review(home, repo, [], { path: "src/tabs.ts", base: untouched }))).toEqual(["not-repeated"]);
+
+    // `not-repeated` stays settled until the finding is reported again.
+    const again = review(home, repo, [{ title: "Pushes the tab twice", line: 3 }], { path: "src/tabs.ts", base: untouched });
+    expect(again.tracking[0]).toMatchObject({ status: "open", reopened: 1 });
+    commit(repo, { "src/tabs.ts": wrapped.replace("push(active)", "push(next)") }, "four");
+    expect(statuses(review(home, repo, [], { path: "src/tabs.ts", base: wrappedHead }))).toEqual(["probably-fixed"]);
+  });
+
+  test("a file added and deleted on the branch settles, though it is in no diff of the branch", () => {
+    const { home, repo } = setup("added", CLEAN);
+    branch(repo, "L1");
+    commit(repo, { "src/new.ts": BROKEN }, "add");
+    review(home, repo, ["Reads one past the end"], { path: "src/new.ts" });
+    git(repo, "rm", "-q", "src/new.ts");
+    git(repo, "commit", "-q", "-m", "delete");
+    expect(statuses(review(home, repo, [], { reviewed: [] }))).toEqual(["probably-fixed"]);
+  });
+
+  test("a finding about a file that was already deleted is not fixed by the file staying deleted", () => {
+    const { home, repo } = setup("removal", CLEAN);
+    branch(repo, "L1");
+    git(repo, "rm", "-q", "src/a.ts");
+    git(repo, "commit", "-q", "-m", "delete");
+    review(home, repo, [{ title: "Removing this file breaks its importers", line: 0 }]);
+    expect(review(home, repo, [], { reviewed: [] })).toMatchObject({ settled: [], unknown: 1 });
+  });
+
+  test("runs saved before series cannot settle or cloud another branch's finding, in history, dashboard or memory report", () => {
+    const { home, repo } = setup("legacy-replay", CLEAN);
+    const root = historyRoot(home);
+    const repository = repositoryKey(repo);
+    const finding = (title: string) => ({ path: "src/a.ts", line: 2, title, topic: "bug", severity: "fix", body: "b" });
+    const tracked = (id: string) => ({ id, status: "new", firstId: id, firstHead: "h1", runs: 1, reopened: 0, titleKey: id });
+    const legacy = (day: number, ref: string, head: string, extra: object) =>
+      writeRun(root, {
+        format: HISTORY_RUN_FORMAT,
+        savedAt: new Date(Date.now() - (3 - day) * 60_000).toISOString(),
+        engine: { version: "0" },
+        repository,
+        result: {
+          format: "wachiman.review-result/1",
+          provider: { model: "m" },
+          change: { head: { sha: head.repeat(40), ref } },
+          coverage: { reviewed: ["src/a.ts"], expected: ["src/a.ts"], skipped: [] },
+          findings: [],
+        },
+        tracking: [],
+        settled: [],
+        unknown: 0,
+        unknownIds: [],
+        ...extra,
+      } as unknown as HistoryRun);
+    legacy(1, "layer-1", "a", {
+      result: {
+        format: "wachiman.review-result/1",
+        provider: { model: "m" },
+        change: { head: { sha: "a".repeat(40), ref: "layer-1" } },
+        coverage: { reviewed: ["src/a.ts"], expected: ["src/a.ts"], skipped: [] },
+        findings: [finding("Fixed on the layer above"), finding("Not read on the layer above")],
+      },
+      tracking: [tracked("aaaaaaaaaa"), tracked("bbbbbbbbbb")],
+    });
+    legacy(2, "layer-2", "b", {
+      settled: [{ firstId: "aaaaaaaaaa", status: "probably-fixed", path: "src/a.ts", line: 2, title: "Fixed", lastHead: "a".repeat(40) }],
+      unknown: 1,
+      unknownIds: ["bbbbbbbbbb"],
+    });
+
+    const runs = readRuns(root, repository.key, () => {});
+    expect(runs.map((r) => r.series)).toEqual([undefined, undefined]);
+    expect(replay(runs, new Map()).findings.map((f) => f.status)).toEqual(["open", "open"]);
+
+    const cli = Bun.spawnSync([process.execPath, join(import.meta.dir, "..", "cli.ts"), "history", "--json", "--repo-dir", repo], {
+      env: { PATH: process.env.PATH ?? "", HOME: home, WACHIMAN_HOME: home },
+    });
+    const listed = JSON.parse(cli.stdout.toString()).repositories[0].findings as { status: string }[];
+    expect(listed.map((f) => f.status)).toEqual(["open", "open"]);
+
+    const report = buildReport({ runs, verdicts: new Map(), files: undefined, use: { known: true, used: {} } });
+    expect(report.total.outcomes).toMatchObject({ fixed: 0, unjudged: 2 });
+
+    const db = new Database(refreshIndex(home, () => {}).path, { readonly: true });
+    const rows = db.query("SELECT status FROM findings").all() as { status: string }[];
+    db.close();
+    expect(rows.map((r) => r.status)).toEqual(["open", "open"]);
   });
 });
 

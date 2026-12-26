@@ -26,6 +26,11 @@ export interface LedgerEntry {
   /** The cited line without whitespace, or the file's blob when there is no such line: what a later round compares. */
   lineText?: string;
   blobSha?: string;
+  /**
+   * The head and path a round last reported it at, where `line` is valid: what a short or repeated
+   * line is followed from. Absent in states written before it was kept.
+   */
+  seenAt?: { head: string; path: string };
 }
 
 export interface LoopRound {
@@ -81,7 +86,8 @@ function valid(s: any, branch: string): s is LoopState {
         typeof e.refuted === "boolean" &&
         (e.linesChanged === undefined || typeof e.linesChanged === "boolean") &&
         (e.lineText === undefined || typeof e.lineText === "string") &&
-        (e.blobSha === undefined || typeof e.blobSha === "string"),
+        (e.blobSha === undefined || typeof e.blobSha === "string") &&
+        (e.seenAt === undefined || (typeof e.seenAt?.head === "string" && typeof e.seenAt.path === "string")),
     )
   );
 }
