@@ -150,10 +150,9 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
 ## Decisions
 
 - **Resume a capped Codex review in its scratch home.** A [closing message](../providers/codex.md#when-the-command-cap-stops-a-call)
-  can recover what the model already read within the original deadline. Saving the thread in the
-  developer profile was rejected because it could retain reviewed code. Reopen if Codex changes
+  can recover what the model already read within the original deadline. *Rejected:* saving the
+  thread in the developer profile, which could retain reviewed code. *Reopen when:* Codex changes
   session storage, cumulative usage or the sandbox available on resume.
-
 - **Keep a turn-capped Claude review in one process.** Up to [two closing messages](../providers/claude-code.md#when-the-turn-cap-stops-a-call)
   can recover an answer from the files already read within the original time and dollar limits.
   *Rejected:* resuming a saved session, which would write reviewed code to the local profile even
