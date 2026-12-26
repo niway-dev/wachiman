@@ -41,6 +41,13 @@ agy --input-format stream-json --output-format stream-json
   choices, because Gemini rejects empty enum values with `INVALID_ARGUMENT`.
 - Turns are the finished tool steps, else the result's `num_turns`, else 1.
 
+The classifier tests use messages from the `agy` 1.6.4 binary. “Model quota reached” and
+“You have exhausted your capacity on this model” mean `billing`. A sign-in refusal
+(`UNAUTHENTICATED:`) means `auth`. Neither gets a batch retry. `MODEL_CAPACITY_EXHAUSTED`
+and bare `RESOURCE_EXHAUSTED` get one retry after a backoff. Synthetic tests also cover
+`RESOURCE_EXHAUSTED` with a quota reset in hours or days, which counts as `billing`.
+These errors were not captured live.
+
 ## Why it is hardened differently
 
 Like Codex, `agy` has no read-only tool list; the model reads and the settings file closes the rest.

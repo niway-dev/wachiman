@@ -155,6 +155,11 @@ text. A usage limit is `billing`, and the run ends with `stop: "quota"`. If `cla
 `InterruptedError` in this mode only, and `local` stops the review instead of trying the next
 batch.
 
+A live CI review returned “You've hit your weekly limit · resets 5am (UTC)”. Wachiman treats
+that refusal as `billing`, so the batch skips the retry and CI honors `on_provider_unavailable`.
+The classifier tests also cover “You've hit your limit” and the session and Opus variants
+from the Claude Code changelog and binary. Only the weekly variant was captured live.
+
 **Profiles.** `--profile default` runs your `claude` as your shell would, with its configuration
 directory (`CLAUDE_CONFIG_DIR` passes through). `--profile isolated[:<name>]` forces
 `CLAUDE_CONFIG_DIR` to `~/.wachiman/claude-<name>`, created by `wachiman --setup-profile

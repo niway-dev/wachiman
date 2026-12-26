@@ -12,9 +12,8 @@ export type ProviderErrorClass = "billing" | "auth" | "rate_limit" | "other";
  * The patterns, checked in this order; the first class with a match wins. All are matched
  * case-insensitively.
  *
- * Only the no-credit message is confirmed against a live run (`errors.test.ts`, `CREDIT_LIVE`); the
- * rest is from memory of Anthropic's API and Claude Code. When a real message is classified wrongly,
- * add it to the tests as a live fixture, then adjust the lists here. A bare
+ * See errors.test.ts for live captures and messages read from CLI binaries. Add new live
+ * refusals there before adjusting these lists. A bare
  * status code must not match random numbers, so each one needs an "API Error" / "HTTP" / "status"
  * prefix; the error type names (`authentication_error`, `rate_limit_error`) are matched as they are.
  *
@@ -27,6 +26,11 @@ const PATTERNS: { class: Exclude<ProviderErrorClass, "other">; patterns: RegExp[
     patterns: [
       /credit balance/i, // "Your credit balance is too low to access the Anthropic API."
       /spend limit/i,
+      /\byou've hit your (?:weekly |session |opus )?limit\b/i,
+      /\bmodel quota reached\b/i,
+      /\byou have exhausted your capacity on this model\b/i,
+      // A long quota reset outlasts the single backoff even if the message also says 429.
+      /\bresource_exhausted\b.*?\bquota\b.{0,100}?\bresets? in [1-9]\d*\s*(?:hours?\b|days?\b|[hd](?=\b|\d))/i,
       /(?<!free[\s_-])usage limit/i,
       /usage_limit_reached/i,
       /purchase credits/i,
@@ -36,6 +40,7 @@ const PATTERNS: { class: Exclude<ProviderErrorClass, "other">; patterns: RegExp[
     class: "auth",
     patterns: [
       /authentication_error/i,
+      /\bunauthenticated:/i,
       /invalid x-api-key/i,
       /invalid api key/i,
       /invalid_api_key/i,
@@ -57,6 +62,7 @@ const PATTERNS: { class: Exclude<ProviderErrorClass, "other">; patterns: RegExp[
       /provider\.free-limit/i,
       /free[\s_-]?usage[\s_-]?limit/i,
       /rate_limit_error/i,
+      /\b(?:resource_exhausted|model_capacity_exhausted)\b/i,
       /\brate[-_ ]limit\b/i,
       /rate limit/i,
       /too many requests/i,

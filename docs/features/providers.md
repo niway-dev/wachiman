@@ -1,7 +1,7 @@
 ---
 title: Model providers
 description: The adapter boundary behind every review, the CLI adapters that do the reading (Claude Code, Codex, Antigravity and OpenCode), and the opt-in local cross-provider role routing and home provider registry.
-lastVerified: 2026-12-22
+lastVerified: 2026-12-26
 paths:
   - src/providers
   - src/local.ts
@@ -299,6 +299,11 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
   Antigravity and OpenCode checks. The same helper backs local verifier checks. *Rejected:* applying
   any file model and letting preflight reject it later. *Reopen when:* Codex accepts `#variant`
   slugs or a repo needs a different model family routed to Codex.
+- **Explicit account limits take precedence over temporary throttling.** Claude subscription
+  refusals and Antigravity model quota refusals count as `billing` because a short backoff cannot
+  restore the account. *Rejected:* treating every `RESOURCE_EXHAUSTED` as billing. A per-minute
+  limit can clear on retry. *Reopen when:* a live refusal contradicts the binary fixtures or
+  a provider exposes the reset window as a structured field.
 - **OpenAI underscore error codes share the Anthropic provider-error classes.** `usage_limit_reached`
   maps to `billing`; `invalid_api_key`, `refresh_token_reused`, `refresh_token_revoked`,
   `token_expired` and `access token could not be refreshed` map to `auth`. *Rejected:* relying on
@@ -347,6 +352,3 @@ Codex's decisions (sandbox, pinned models, not in CI, no dollar cap, K9 only loc
 - `KEY_SHAPE` (`sk-ant-[a-z0-9]+-[A-Za-z0-9_-]{20,}`) was not loosened for the token. It would match
   a token shaped `sk-ant-oat01-…`, but Anthropic does not document the token's shape, so the
   exact-value comparison in `leaksSecret` is the guarantee and the shape match a bonus.
-- The text a subscription usage limit produces has not been observed on a real run. `/usage limit/i`
-  in `src/providers/errors.ts` classifies it as billing if it matches; an unrecognized refusal is
-  classified as a generic rejection with the standard notice.
