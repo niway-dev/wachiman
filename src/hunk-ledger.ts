@@ -107,7 +107,7 @@ export const HUNK_LEDGER_SCHEMA = {
   },
 } as const;
 
-const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/;
+const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@([\s\S]*)$/;
 
 /** Every hunk of every file's patch, numbered H1, H2, ... across files in order. */
 export function enumerateHunks(files: readonly { filename: string; patch?: string }[]): HunkRef[] {

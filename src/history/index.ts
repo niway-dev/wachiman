@@ -5,7 +5,7 @@
 import { spawnGit, type GitRunner } from "../evidence";
 import type { ReviewInput, ReviewResult } from "../engine";
 import type { HistoryAnnotation } from "../sinks/common";
-import { diffBlobLine, isLineInPatchHunks, pathExistsInCommit, removedWithoutMove, renamesBetween } from "./diff-lines";
+import { diffBlobLine, isLineInPatchHunks, pathExistsInCommit, removedWithoutMove, renamesBetween, type RemovalCache } from "./diff-lines";
 import { lineHashOf, readHeadFileLines, stripWhitespace, titleKey } from "./fingerprint";
 import { reconcile, replay, type TrackedFinding } from "./match";
 import { LEGACY_REPO_SERIES, resolveSeries, seriesOf } from "./series";
@@ -76,12 +76,13 @@ export function saveRun(p: SaveRunParams): HistoryAnnotation {
     return since.get(t.path) ?? t.path;
   };
 
+  const removalCache = new Map<string, RemovalCache>();
   const settleFinding = (path: string, t: TrackedFinding, reviewed: boolean) => {
     if (ephemeral(t.lastHead) || !inOrder(t.lastHead)) return "unknown";
     // Before the coverage check: a deleted file is in no batch. Deleted since it was last seen, not merely
     // absent: a finding can be about a removed file.
     if (pathExistsInCommit(p.repoDir, head, path, git) === false && pathExistsInCommit(p.repoDir, t.lastHead, t.path, git) === true)
-      return removedWithoutMove(p.repoDir, t.lastHead, t.path, head, t.lineText, t.line, git) ? "probably-fixed" : "unknown";
+      return removedWithoutMove(p.repoDir, t.lastHead, t.path, head, t.lineText, t.line, git, removalCache) ? "probably-fixed" : "unknown";
     if (!reviewed) return "unknown";
 
     // Where the cited code is now.

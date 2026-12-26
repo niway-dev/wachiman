@@ -16,7 +16,7 @@ import { neutralise, SEVERITY, TOPIC, type ReviewResult } from "../engine";
 import { spawnGit } from "../evidence";
 import { readReviewResultFormat } from "../formats";
 import { wachimanHome } from "../accounts/config";
-import { diffBlobLine, pathExistsInCommit, removedWithoutMove, renamesBetween } from "../history/diff-lines";
+import { diffBlobLine, pathExistsInCommit, removedWithoutMove, renamesBetween, type RemovalCache } from "../history/diff-lines";
 import { MIN_LINE_CHARS, stripWhitespace, titleKey } from "../history/fingerprint";
 import { replay, type ReplayedFinding } from "../history/match";
 import { historyRoot, readRuns, readVerdicts, repositoryKey } from "../history/store";
@@ -428,12 +428,13 @@ function settle(
   // moved: a move git does not report as a rename looks like a deletion. A state with no sighting asks
   // the previous round's head.
   const priorPath = new Map(state.ledger.map((e) => [e.id, e.path]));
+  const removalCache = new Map<string, RemovalCache>();
   const deleted = (e: LedgerEntry) => {
     const was = e.seenAt ?? { head: rangeFrom, path: priorPath.get(e.id)! };
     return (
       pathExistsInCommit(repoDir, head, e.path) === false &&
       pathExistsInCommit(repoDir, was.head, was.path) === true &&
-      removedWithoutMove(repoDir, was.head, was.path, head, fingerprintOf(e)?.lineText, e.seenAt ? e.line : 0)
+      removedWithoutMove(repoDir, was.head, was.path, head, fingerprintOf(e)?.lineText, e.seenAt ? e.line : 0, spawnGit, removalCache)
     );
   };
   // A reported finding is the ledger entry with its id, or failing that the one in the same file with the same topic and title.

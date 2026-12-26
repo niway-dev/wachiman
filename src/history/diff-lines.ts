@@ -64,6 +64,12 @@ function strippedLines(repoDir: string, headSha: string, path: string, git: GitR
   return blob.stdout.replace(/\n$/, "").split("\n").map(stripWhitespace);
 }
 
+export interface RemovalCache {
+  renames?: Map<string, string> | null;
+  hasAddedFiles?: boolean | null;
+  addedLines?: Set<string> | null;
+}
+
 /**
  * Whether the removal of a finding's file is evidence that the cited code is gone and did not move: git
  * compared the two heads and no line it added holds the cited one, `lineText` or else `line` of the old
@@ -79,9 +85,16 @@ export function removedWithoutMove(
   lineText: string | undefined,
   line: number,
   git: GitRunner = spawnGit,
+  cache?: Map<string, RemovalCache>,
 ): boolean {
-  const renames = renamesBetween(repoDir, fromHead, toHead, git);
-  if (!renames || renames.has(fromPath)) return false;
+  const pair = `${fromHead}\0${toHead}`;
+  let entry = cache?.get(pair);
+  if (!entry) {
+    entry = {};
+    cache?.set(pair, entry);
+  }
+  if (entry.renames === undefined) entry.renames = renamesBetween(repoDir, fromHead, toHead, git) ?? null;
+  if (!entry.renames || entry.renames.has(fromPath)) return false;
   const opts = { cwd: repoDir, timeoutMs: GIT_TIMEOUT_MS };
   let cited = lineText;
   let sought: Set<string>;
@@ -93,12 +106,25 @@ export function removedWithoutMove(
     sought = new Set(cited ? [cited] : long.length > 0 ? long : old.filter(Boolean));
   } else sought = new Set([cited]);
   if (!cited) {
-    const added = git(["diff", "--name-only", "--diff-filter=A", "--no-renames", "--no-relative", fromHead, toHead], opts);
-    if (added.status !== 0 || added.error || added.outputCut || added.stdout !== "") return false;
+    if (entry.hasAddedFiles === undefined) {
+      const added = git(["diff", "--name-only", "--diff-filter=A", "--no-renames", "--no-relative", fromHead, toHead], opts);
+      entry.hasAddedFiles = added.status !== 0 || added.error || added.outputCut ? null : added.stdout !== "";
+    }
+    if (entry.hasAddedFiles !== false) return false;
   }
-  const out = git([...PINNED_DIFF, "--no-renames", "--text", "-U0", fromHead, toHead], opts);
-  if (out.status !== 0 || out.error || out.outputCut) return false;
-  return !out.stdout.split("\n").some((l) => l.startsWith("+") && sought.has(stripWhitespace(l.slice(1))));
+  if (entry.addedLines === undefined) {
+    const out = git([...PINNED_DIFF, "--no-renames", "--text", "-U0", fromHead, toHead], opts);
+    if (out.status !== 0 || out.error || out.outputCut) {
+      entry.addedLines = null;
+    } else {
+      const set = new Set<string>();
+      for (const l of out.stdout.split("\n")) if (l.startsWith("+")) set.add(stripWhitespace(l.slice(1)));
+      entry.addedLines = set;
+    }
+  }
+  if (!entry.addedLines) return false;
+  for (const s of sought) if (entry.addedLines.has(s)) return false;
+  return true;
 }
 
 /**

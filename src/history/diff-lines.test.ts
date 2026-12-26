@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
 import type { GitRunner } from "../evidence";
-import { diffBlobLine, isLineInPatchHunks, pathExistsInCommit, renamesBetween } from "./diff-lines";
+import { diffBlobLine, isLineInPatchHunks, pathExistsInCommit, removedWithoutMove, renamesBetween, type RemovalCache } from "./diff-lines";
 
 afterAll(removeTempRepos);
 
@@ -155,6 +155,37 @@ describe("diffBlobLine", () => {
   test("a cut output is unknown, not an unchanged line", () => {
     const cut: GitRunner = () => ({ status: 0, stdout: "", stderr: "", outputCut: true });
     expect(diffBlobLine("/x", "a".repeat(40), "a.ts", "b".repeat(40), "a.ts", 1, cut)).toEqual({ kind: "unknown" });
+  });
+
+  test("an edited line still reads as edited when the hunk-header context contains U+2028 or a lone CR", () => {
+    for (const sep of ["\u2028", "\r"]) {
+      const dir = emptyRepo();
+      const before = [`const s = "a${sep}b";`, "const two = 2;", "const three = 3;", "const four = 4;", "return old;"].join("\n") + "\n";
+      const after = [`const s = "a${sep}b";`, "const two = 2;", "const three = 3;", "const four = 4;", "return fixed;"].join("\n") + "\n";
+      const from = commit(dir, { "a.ts": before }, "before");
+      const to = commit(dir, { "a.ts": after }, "after");
+      expect(diffBlobLine(dir, from, "a.ts", to, "a.ts", 5)).toEqual({ kind: "edited" });
+    }
+  });
+});
+
+describe("removedWithoutMove cache", () => {
+  test("runs the whole-tree diff once across multiple findings in a deleted file", () => {
+    const dir = emptyRepo();
+    const from = commit(dir, { "gone.ts": "export const first = computeOne();\nexport const second = computeTwo();\n" }, "add");
+    git(dir, "rm", "-q", "gone.ts");
+    const to = commit(dir, { "other.ts": "export const keep = 1;\n" }, "remove");
+    const calls: string[][] = [];
+    const countingGit: GitRunner = (args, opts) => {
+      calls.push(args);
+      const out = Bun.spawnSync(["git", ...args], { cwd: opts.cwd });
+      return { status: out.exitCode, stdout: out.stdout.toString(), stderr: out.stderr.toString() };
+    };
+    const cache = new Map<string, RemovalCache>();
+    expect(removedWithoutMove(dir, from, "gone.ts", to, "exportconstfirst=computeOne();", 1, countingGit, cache)).toBe(true);
+    expect(removedWithoutMove(dir, from, "gone.ts", to, "exportconstsecond=computeTwo();", 2, countingGit, cache)).toBe(true);
+    const treeDiffs = calls.filter((a) => a.includes("-U0") && a.includes("--no-renames"));
+    expect(treeDiffs).toHaveLength(1);
   });
 });
 
