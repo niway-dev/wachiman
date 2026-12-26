@@ -166,7 +166,7 @@ export function codeFirstTask(graph: boolean, supporting: boolean, spilledTo?: s
     ? `
 
 The supporting files (tests and documentation) are context for the code. Do not ask the five questions about them. Once you are done with the code, check them only for:
-- A deleted or weakened assertion that hides a defect in the changed code. Anchor the finding on the code line.
+- A deleted or weakened assertion that hides a defect in the changed code (do not report a test expectation change that the pull request already describes as intentional). Anchor the finding on the code line.
 - A test that asserts something false about the code it calls.
 - Documentation that contradicts the changed code, or tells its reader to do something harmful.
 - A broken rule you can quote from the repository instructions above.
@@ -191,7 +191,7 @@ Report findings only on this part's files.`;
 
 /** The task of `code-first` for a part with no code file: the checks a test or a document deserves, and none of the five questions. */
 export const SUPPORTING_ONLY_TASK = `This part changes only tests or documentation. Check its diff only for:
-1. A test that deletes or weakens the coverage of behavior that still exists, or asserts something false about the code it calls.
+1. A test that deletes or weakens the coverage of behavior that still exists, or asserts something false about the code it calls (do not report a test expectation change that the pull request already describes as intentional).
 2. Documentation that contradicts the current code, or tells its reader to do something harmful.
 3. A broken rule you can quote from the repository instructions above.
 Report a finding only after you read the line that establishes it. Leave out remarks about wording, style, cleanup and missing tests. Report findings only on this part's files.`;
