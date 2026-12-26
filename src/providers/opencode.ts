@@ -1314,6 +1314,7 @@ export async function closeCall(opts: {
   schema: object | undefined;
   maxTurns: number | undefined;
   remaining: () => number;
+  minMs?: number;
   spawn: (session: string, input: string) => ReturnType<typeof spawnCapture>;
 }): Promise<{ events: ReturnType<typeof readEvents>; run?: Awaited<ReturnType<typeof spawnCapture>>; timedOut: boolean }> {
   let events = opts.events;
@@ -1322,7 +1323,7 @@ export async function closeCall(opts: {
   if (!opts.schema || !session) return { events, timedOut: false };
   for (let attempt = 0; attempt < CLOSING_ATTEMPTS; attempt += 1) {
     const prompt = closingPrompt(events, opts.schema, opts.maxTurns);
-    if (!prompt || opts.remaining() <= CLOSING_MIN_MS) break;
+    if (!prompt || opts.remaining() <= (opts.minMs ?? CLOSING_MIN_MS)) break;
     const closeRun = await opts.spawn(session, prompt);
     traceCall(closeRun.stdout);
     if (closeRun.signal === "SIGINT" || closeRun.signal === "SIGTERM") {
@@ -1387,6 +1388,8 @@ export class OpencodeProvider implements ProviderAdapter {
       /** For tests: another executable. */
       binary?: string;
       warn?: (line: string) => void;
+      /** For tests: the time that must be left to send a closing message. Default `CLOSING_MIN_MS`. */
+      closingMinMs?: number;
       /** Shared probe cache between primary and verifier adapters so a session spawns preflight probes once. */
       preflightCache?: { value?: OpencodePreflightCache };
       /** Bounded retries for transient OpenCode CLI errors (SQLite lock, empty response, disappeared agent). Default 1. */
@@ -1726,7 +1729,7 @@ export class OpencodeProvider implements ProviderAdapter {
         killSignal: "SIGKILL",
       });
       traceCall(run.stdout);
-      const timedOut = run.error?.code === "ETIMEDOUT";
+      let timedOut = run.error?.code === "ETIMEDOUT";
       if (!timedOut && (run.signal === "SIGINT" || run.signal === "SIGTERM")) {
         throw new InterruptedError(`opencode was stopped by ${run.signal}`);
       }
@@ -1753,6 +1756,7 @@ export class OpencodeProvider implements ProviderAdapter {
         schema: timedOut ? undefined : request.outputSchema,
         maxTurns: request.maxTurns,
         remaining,
+        minMs: this.opts.closingMinMs,
         spawn: (session, input) =>
           spawnCapture(this.binary, buildOpencodeArgs({ model: this.opts.model, effort: this.effort, auth: this.auth, session }), {
             cwd: workDir,
@@ -1764,7 +1768,7 @@ export class OpencodeProvider implements ProviderAdapter {
           }),
       });
       events = closedBy.events;
-      const closeTimedOut = closedBy.timedOut;
+      timedOut ||= closedBy.timedOut;
       if (closedBy.run) {
         run = closedBy.run;
         closedCall = true;
@@ -1838,7 +1842,7 @@ export class OpencodeProvider implements ProviderAdapter {
         text: events.text,
         costUsd: costOf(events.hasUsage ? events.usage : undefined, this.price ?? { input: 0, cachedInput: 0, output: 0 }),
         // A killed call, or a stream that never reached a step_finish with tokens, has no complete usage report.
-        costKnown: !timedOut && !closeTimedOut && events.hasUsage,
+        costKnown: !timedOut && events.hasUsage,
         model: baseModel(this.opts.model, this.auth),
         usage: events.usage,
         turns: events.stepFinishes > 0 ? events.stepFinishes : events.toolUses,

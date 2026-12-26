@@ -188,6 +188,8 @@ export class OpencodeFreeProvider implements ProviderAdapter {
       /** For tests: another executable. */
       binary?: string;
       warn?: (line: string) => void;
+      /** For tests: the time that must be left to send a closing message. Default `CLOSING_MIN_MS`. */
+      closingMinMs?: number;
     },
   ) {
     this.binary = opts.binary ?? BINARY;
@@ -302,7 +304,7 @@ export class OpencodeFreeProvider implements ProviderAdapter {
         timeoutMs,
         killSignal: "SIGKILL",
       });
-      const timedOut = run.error?.code === "ETIMEDOUT";
+      let timedOut = run.error?.code === "ETIMEDOUT";
       if (!timedOut && (run.signal === "SIGINT" || run.signal === "SIGTERM")) {
         throw new InterruptedError(`opencode was stopped by ${run.signal}`);
       }
@@ -328,6 +330,7 @@ export class OpencodeFreeProvider implements ProviderAdapter {
         schema: timedOut ? undefined : request.outputSchema,
         maxTurns: request.maxTurns,
         remaining,
+        minMs: this.opts.closingMinMs,
         spawn: (session, input) =>
           spawnCapture(this.binary, buildOpencodeFreeArgs({ model: this.opts.model, effort: this.effort, session }), {
             cwd: paths.workDir,
@@ -340,6 +343,7 @@ export class OpencodeFreeProvider implements ProviderAdapter {
       });
       const events = closedBy.events;
       if (closedBy.run) run = closedBy.run;
+      timedOut ||= closedBy.timedOut;
       const durationMs = Date.now() - started;
       const succeeded = !timedOut && run.status === 0 && events.errors.length === 0 && events.stepFinishes > 0;
       const finalStepAdmitted =
@@ -407,7 +411,7 @@ export class OpencodeFreeProvider implements ProviderAdapter {
         structuredOutput,
         text: events.text,
         costUsd: costOf(events.hasUsage ? events.usage : undefined, this.price),
-        costKnown: !timedOut && !closedBy.timedOut && events.hasUsage,
+        costKnown: !timedOut && events.hasUsage,
         model: freeBaseModel(this.opts.model),
         usage: events.usage,
         turns: events.stepFinishes > 0 ? events.stepFinishes : Math.max(1, events.toolUses),

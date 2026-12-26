@@ -145,7 +145,8 @@ opencode run --standalone --archived --format json --agent wachiman-reviewer -m 
   gets no closing message. A call whose closing message was answered is not retried from zero; one
   that got no closing answer keeps the transient retry. A closing answer that is still not valid
   is a turn-limit stop only when the first run reached the cap, and an ordinary error otherwise.
-  What a closing run spent is counted even when it timed out, and the cost is then marked unknown.
+  The call time limit covers the closing runs too: one it kills makes the whole call a timeout, which
+  the engine does not retry. What that run spent is counted, and the cost is marked unknown.
 - An answer with small schema slips is repaired instead of discarded: keys an object schema does
   not name are dropped, and an array item that does not match its item schema is dropped alone, with
   a warning that says how many. A missing top-level key still fails the call. When the turn cap is reached without a valid answer,
