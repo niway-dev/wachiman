@@ -441,6 +441,7 @@ describe("CodexProvider with a stub binary", () => {
   };
   function closingStub(body: string, beforeCap = "") {
     const dir = mkdtempSync(join(tmpdir(), "codex-close-"));
+    temps.push(dir);
     const binary = stubBinary(`
 out=$(${flagValue("--output-last-message")})
 echo "$CODEX_HOME" >> "${dir}/homes"
@@ -452,6 +453,7 @@ case " $* " in
     echo synthetic > "$CODEX_HOME/session"
     ${beforeCap}
     echo '{"type":"thread.started","thread_id":"abc-123"}'
+    echo '{"type":"turn.completed","usage":{"input_tokens":40,"output_tokens":4}}'
     echo '{"type":"item.completed","item":{"type":"command_execution","id":"a"}}'
     echo '{"type":"item.started","item":{"type":"command_execution","id":"b"}}'
     exec sleep 3 ;;
@@ -472,6 +474,7 @@ ${body}`);
   const completed = `echo '{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":10}}'`;
   test("resumes only the capped thread, corrects a schema miss and keeps the last cumulative usage", async () => {
     const signInHome = mkdtempSync(join(tmpdir(), "codex-login-"));
+    temps.push(signInHome);
     writeFileSync(join(signInHome, "auth.json"), '{"token":"old"}');
     const stub = closingStub(`
 if [ ! -f "$CODEX_HOME/retry" ]; then
@@ -482,6 +485,8 @@ else
   grep -q old "${signInHome}/auth.json" || exit 1
   echo '{"token":"final"}' > "$CODEX_HOME/auth.json"
   echo '{"answer":"ok"}' > "$out"
+  echo '{"type":"turn.completed","usage":{"input_tokens":160,"output_tokens":16}}'
+  exit 0
 fi
 ${completed}`);
     const result = await new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary: stub.binary, signInHome }).run(capped);
@@ -489,7 +494,7 @@ ${completed}`);
       terminalReason: "success",
       isError: false,
       structuredOutput: { answer: "ok" },
-      usage: { input: 100, output: 10 },
+      usage: { input: 160, output: 16 },
       costKnown: false,
     });
     stub.check(3);
@@ -514,7 +519,6 @@ ${completed}`,
     ["malformed stream", "echo '{broken'", 2],
     ["bad schema", `echo '{"answer":false}' > "$out"; ${completed}`, 3],
     ["missing completion", `echo '{"answer":"ignore"}' > "$out"`, 2],
-    ["stale file", `if [ ! -e "$CODEX_HOME/retry" ]; then touch "$CODEX_HOME/retry"; echo 'bad' > "$out"; fi; ${completed}`, 3],
     ["process failure", "exit 1", 2],
     ["kill", "kill -9 $$", 2],
   ] as const) {
@@ -527,6 +531,13 @@ ${completed}`,
     });
   }
 
+  test("an answer file left by the capped run is not taken as the closing answer", async () => {
+    const stub = closingStub(completed, `echo '{"answer":"stale"}' > "$out"`);
+    const result = await new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary: stub.binary }).run(capped);
+    expect(result).toMatchObject({ terminalReason: "turns", isError: true });
+    stub.check(3);
+  });
+
   for (const signal of ["INT", "TERM"]) {
     test(`SIG${signal} during closing interrupts the review and removes the session`, async () => {
       const stub = closingStub(`kill -${signal} $$`);
@@ -536,8 +547,12 @@ ${completed}`,
       stub.check(2);
     });
   }
-  for (const signal of ["INT", "TERM"]) {
-    test(`a SIG${signal} sent only to Wachiman cancels closing and deletes its home`, () => {
+  for (const [signal, owned] of [
+    ["INT", true],
+    ["INT", false],
+    ["TERM", false],
+  ] as const) {
+    test(`a SIG${signal} sent only to Wachiman ${owned ? "is left to the caller that handles it" : "still ends the process"}`, () => {
       const stub = closingStub(`kill -${signal} "$PPID"; exec sleep 3`);
       const child = Bun.spawnSync([
         process.execPath,
@@ -545,18 +560,21 @@ ${completed}`,
         `
         import {CodexProvider} from ${JSON.stringify(join(import.meta.dir, "codex.ts"))};
         import {InterruptedError} from ${JSON.stringify(join(import.meta.dir, "claude-code.ts"))};
+        if (${owned}) process.on("SIG${signal}", () => {});
         try {
           await new CodexProvider({model:"gpt-6.1-sol",requireApiKey:false,binary:${JSON.stringify(stub.binary)}}).run(${JSON.stringify(capped)});
-          process.exitCode=1;
-        } catch(error) { if(!(error instanceof InterruptedError)) throw error; }
+        } catch(error) { if(error instanceof InterruptedError) process.exit(7); }
+        process.exit(1);
       `,
       ]);
-      expect(child.exitCode).toBe(0);
+      if (owned) expect(child.exitCode).toBe(7);
+      else expect(child.signalCode).toBe(`SIG${signal}`);
       stub.check(2);
     });
   }
   test("a timed-out call deletes the scratch home", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codex-timeout-"));
+    temps.push(dir);
     const binary = stubBinary(`echo "$CODEX_HOME" > "${dir}/home"; touch "$CODEX_HOME/session"; exec sleep 3`);
     const result = await new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary }).run({ ...capped, timeoutMs: 300 });
     expect(result.terminalReason).toBe("timeout");

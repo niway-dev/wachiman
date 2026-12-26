@@ -244,6 +244,37 @@ export function lendSignIn(fromHome: string, toHome: string): string {
   return bytes.toString("utf8");
 }
 
+// See docs/providers/codex.md#when-the-command-cap-stops-a-call.
+const savedCalls = new Map<AbortController, string>();
+
+function removeSavedCalls() {
+  for (const scratch of savedCalls.values()) rmSync(scratch, { recursive: true, force: true });
+}
+
+function onSignal(signal: NodeJS.Signals) {
+  for (const controller of savedCalls.keys()) controller.abort();
+  if (process.listenerCount(signal) > 1) return;
+  removeSavedCalls();
+  process.off(signal, onSignal);
+  process.kill(process.pid, signal);
+}
+
+function watchSavedCall(controller: AbortController, scratch: string) {
+  if (savedCalls.size === 0) {
+    process.on("SIGINT", onSignal);
+    process.on("SIGTERM", onSignal);
+    process.on("exit", removeSavedCalls);
+  }
+  savedCalls.set(controller, scratch);
+}
+
+function unwatchSavedCall(controller: AbortController) {
+  if (!savedCalls.delete(controller) || savedCalls.size > 0) return;
+  process.off("SIGINT", onSignal);
+  process.off("SIGTERM", onSignal);
+  process.off("exit", removeSavedCalls);
+}
+
 const signInLocks = new Map<string, Promise<void>>();
 
 /**
@@ -667,7 +698,6 @@ export class CodexProvider implements ProviderAdapter {
     const unknown = request.allowedTools.filter((t) => !READ_TOOLS.includes(t));
     if (unknown.length > 0) throw new Error(`The Codex adapter only grants reads; asked for ${unknown.join(", ")}.`);
     const controller = new AbortController();
-    const interrupt = () => controller.abort();
     const signInHome = this.opts.signInHome;
     const signInKey = signInHome !== undefined ? realpathSync(signInHome) : undefined;
     let lent: string | undefined;
@@ -685,10 +715,7 @@ export class CodexProvider implements ProviderAdapter {
       const commandLimit = request.maxTurns !== undefined && request.maxTurns > 0 ? request.maxTurns : undefined;
       const persist =
         this.opts.codexHome === undefined && !!request.outputSchema && commandLimit !== undefined && timeoutMs > CLOSING_MIN_MS;
-      if (persist) {
-        process.on("SIGINT", interrupt);
-        process.on("SIGTERM", interrupt);
-      }
+      if (persist) watchSavedCall(controller, scratch);
       let schemaFile: string | undefined;
       if (request.outputSchema) {
         schemaFile = join(scratch, "schema.json");
@@ -798,9 +825,8 @@ export class CodexProvider implements ProviderAdapter {
           }
         }
       } finally {
-        process.off("SIGINT", interrupt);
-        process.off("SIGTERM", interrupt);
         rmSync(scratch, { recursive: true, force: true });
+        unwatchSavedCall(controller);
       }
     }
   }
