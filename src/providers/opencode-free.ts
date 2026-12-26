@@ -26,6 +26,7 @@ import {
   BINARY,
   buildChildEnv,
   buildOpencodeConfig,
+  closeCall,
   costOf,
   expandReadDirs,
   findEscapingSymlinks,
@@ -138,7 +139,7 @@ export function buildFreeChildEnv(
   return child;
 }
 
-export function buildOpencodeFreeArgs(opts: { model: string; effort: Effort }) {
+export function buildOpencodeFreeArgs(opts: { model: string; effort: Effort; session?: string }) {
   return [
     "run",
     "--standalone",
@@ -149,6 +150,7 @@ export function buildOpencodeFreeArgs(opts: { model: string; effort: Effort }) {
     AGENT_NAME,
     "-m",
     opencodeFreeModelArg(opts.model, opts.effort),
+    ...(opts.session ? ["--session", opts.session] : []),
   ];
 }
 
@@ -292,7 +294,7 @@ export class OpencodeFreeProvider implements ProviderAdapter {
       );
       const timeoutMs = request.timeoutMs ?? this.opts.timeoutMs ?? OPENCODE_FREE_DEFAULT_TIMEOUT_S * 1000;
       const started = Date.now();
-      const run = await spawnCapture(this.binary, buildOpencodeFreeArgs({ model: this.opts.model, effort: this.effort }), {
+      let run = await spawnCapture(this.binary, buildOpencodeFreeArgs({ model: this.opts.model, effort: this.effort }), {
         cwd: paths.workDir,
         input: schemaPrompt(locatePrompt(request.prompt, request.cwd, request.addDirs), request.outputSchema),
         env: buildFreeChildEnv(process.env, { ...paths, configContent }),
@@ -300,7 +302,6 @@ export class OpencodeFreeProvider implements ProviderAdapter {
         timeoutMs,
         killSignal: "SIGKILL",
       });
-      const durationMs = Date.now() - started;
       const timedOut = run.error?.code === "ETIMEDOUT";
       if (!timedOut && (run.signal === "SIGINT" || run.signal === "SIGTERM")) {
         throw new InterruptedError(`opencode was stopped by ${run.signal}`);
@@ -311,7 +312,35 @@ export class OpencodeFreeProvider implements ProviderAdapter {
       if (!timedOut && !run.stdout && !run.stderr?.trim()) {
         throw new Error(`opencode did not run (status ${run.status}): no output`);
       }
-      const events = readEvents(run.stdout ?? "");
+      const first = readEvents(run.stdout ?? "");
+      const reachedCap = request.maxTurns !== undefined && first.stepFinishes >= request.maxTurns;
+      const remaining = () => Math.max(1, timeoutMs - (Date.now() - started));
+      const closeConfig = JSON.stringify(
+        buildOpencodeConfig({
+          readDirs: expandReadDirs(readDirs),
+          maxTurns: 2,
+          systemPrompt: "Respond with only a single valid JSON object matching the requested schema.",
+        }),
+      );
+      // The same closing message as the OpenCode Go adapter: docs/providers/opencode.md, "How a call runs".
+      const closedBy = await closeCall({
+        events: first,
+        schema: timedOut ? undefined : request.outputSchema,
+        maxTurns: request.maxTurns,
+        remaining,
+        spawn: (session, input) =>
+          spawnCapture(this.binary, buildOpencodeFreeArgs({ model: this.opts.model, effort: this.effort, session }), {
+            cwd: paths.workDir,
+            input,
+            env: buildFreeChildEnv(process.env, { ...paths, configContent: closeConfig }),
+            maxBuffer: 256 * 1024 * 1024,
+            timeoutMs: remaining(),
+            killSignal: "SIGKILL",
+          }),
+      });
+      const events = closedBy.events;
+      if (closedBy.run) run = closedBy.run;
+      const durationMs = Date.now() - started;
       const succeeded = !timedOut && run.status === 0 && events.errors.length === 0 && events.stepFinishes > 0;
       const finalStepAdmitted =
         events.stepCompleted && events.lastStepFinishReason !== "tool-calls" && events.lastStepFinishReason !== "error";
@@ -324,6 +353,11 @@ export class OpencodeFreeProvider implements ProviderAdapter {
             )
           : undefined;
       const structuredOutput = resolved?.value;
+      if (resolved?.dropped) {
+        (this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`)))(
+          `opencode-free: ${resolved.dropped} item(s) of the answer did not match the schema and were dropped; the rest was kept.`,
+        );
+      }
       const schemaDiagnostic = resolved?.diagnostic;
       const schemaFailure = Boolean(succeeded && request.outputSchema && structuredOutput === undefined);
       const hitMaxTurns =
@@ -331,7 +365,7 @@ export class OpencodeFreeProvider implements ProviderAdapter {
         run.status === 0 &&
         events.errors.length === 0 &&
         request.maxTurns !== undefined &&
-        events.stepFinishes >= request.maxTurns &&
+        reachedCap &&
         (request.outputSchema ? structuredOutput === undefined : events.lastStepFinishReason === "tool-calls");
       const isError = !succeeded || hitMaxTurns || (request.outputSchema !== undefined && structuredOutput === undefined);
       const terminalReason = timedOut ? "timeout" : hitMaxTurns ? "turns" : isError ? "error" : "success";
@@ -355,7 +389,7 @@ export class OpencodeFreeProvider implements ProviderAdapter {
         : undefined;
       const turnLimitText = hitMaxTurns
         ? request.outputSchema
-          ? `opencode-free reached the ${request.maxTurns}-turn limit before returning valid JSON matching the requested schema`
+          ? `opencode-free reached the ${request.maxTurns}-turn limit before returning valid JSON matching the requested schema${schemaDiagnostic ? ` (${schemaDiagnostic})` : ""}`
           : `opencode-free reached the ${request.maxTurns}-turn limit before finishing its answer`
         : undefined;
       const schemaErrorText =
@@ -373,7 +407,7 @@ export class OpencodeFreeProvider implements ProviderAdapter {
         structuredOutput,
         text: events.text,
         costUsd: costOf(events.hasUsage ? events.usage : undefined, this.price),
-        costKnown: !timedOut && events.hasUsage,
+        costKnown: !timedOut && !closedBy.timedOut && events.hasUsage,
         model: freeBaseModel(this.opts.model),
         usage: events.usage,
         turns: events.stepFinishes > 0 ? events.stepFinishes : Math.max(1, events.toolUses),

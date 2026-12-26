@@ -28,6 +28,7 @@ and Medium changes, `high` for Large or sensitive changes); default per-call tim
 | Allowed models | `opencode-go/*` (and explicit `<provider>/<model>`) | Only `opencode/*-free` (bare names qualify with `opencode/`) |
 | Per-call state isolation | Shares user `HOME` and `XDG_DATA_HOME` (`opencode.db`) | Fresh scratch `HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `XDG_CONFIG_HOME` per call |
 | Parallel SQLite safety | Shared `opencode.db` can contend under concurrency | Fully isolated per call (no `opencode.db` lock contention, no session clutter) |
+| A call that ends without a valid answer | Asked for it in the same session, up to twice ([how a call runs](opencode.md#how-a-call-runs)) | The same; the session lives in the call's scratch state, so both closing messages run before it is removed |
 | Default effort (`local`) | `high` | `auto` (clamped: `medium` -> `low` on `deepseek-v4.1-flash-free`) |
 | Default timeout | `900s` | `1800s` |
 | Pricing | API-equivalent table in `src/providers/opencode.ts` | `$0` (`0,0,0`), overridable via `WACHIMAN_PRICE_PER_MTOK` |

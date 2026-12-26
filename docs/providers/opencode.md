@@ -133,12 +133,14 @@ opencode run --standalone --archived --format json --agent wachiman-reviewer -m 
 - `WACHIMAN_MAX_TURNS` becomes the session agent's `steps` cap
   (`agents.wachiman-reviewer.steps`). Turns are the finished `step_finish` events, else the tool
   uses (at least 1).
-- A call that ends without a valid answer is asked once more for it, in the same session. At the
+- A call that ends without a valid answer is asked for it again, in the same session. At the
   `steps` cap OpenCode disables the tools and asks the model for a prose status report, so a model
   that read to the cap would answer in prose and lose everything it read. When the last step is not
   the requested JSON (the cap, a late empty response, or a JSON object that does not match the
   schema), the adapter sends one closing message to the same session (`--session`) with a two-step
-  cap: reply with the JSON object, from what was already read. Its tokens and steps are added to the
+  cap: reply with the JSON object, from what was already read. If that answer is still not valid (a JSON
+  typo in a long answer, for example), a second closing message says what was wrong with it; there
+  is no third. Its tokens and steps are added to the
   call's. A call the provider refused (a quota, a sign-in) or one that took fewer than four steps
   gets no closing message. A call whose closing message was answered is not retried from zero; one
   that got no closing answer keeps the transient retry. A closing answer that is still not valid
