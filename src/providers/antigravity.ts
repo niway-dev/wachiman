@@ -25,6 +25,7 @@ import { containsSecretValue } from "../secrets";
 import { classifyProviderError } from "./errors";
 import { parsePrice, type Price } from "./codex";
 import { locatePrompt as locate } from "./locate";
+import { resolveStructuredOutput } from "./opencode";
 import { spawnCapture } from "./spawn";
 import {
   DEFAULT_CALL_TIMEOUT_S,
@@ -319,15 +320,11 @@ export function readEvents(stdout: string) {
   return { result, toolSteps: toolSteps.size };
 }
 
-/** The answer as a JSON value when the model returned it as text, possibly in a code fence. */
-function parseJsonText(text: string | undefined): unknown {
-  if (!text) return undefined;
-  const fenced = /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/.exec(text);
-  try {
-    return JSON.parse(fenced ? fenced[1] : text);
-  } catch {
-    return undefined;
-  }
+/** Prefer the native answer, then look for an independently valid answer in the final text. */
+function resolveAnswer(result: AgyResult, schema: object) {
+  const text = typeof result.response === "string" ? result.response : "";
+  const sources = result.structured_output == null ? [text] : [{ value: result.structured_output }, text];
+  return resolveStructuredOutput(sources, text, schema, "safe");
 }
 
 export class AntigravityProvider implements ProviderAdapter {
@@ -459,28 +456,26 @@ export class AntigravityProvider implements ProviderAdapter {
       }
       const { result, toolSteps } = readEvents(run.stdout ?? "");
       const text = result?.response;
-      let structuredOutput: unknown;
-      if (request.outputSchema && result?.status === "SUCCESS") {
-        structuredOutput = result.structured_output ?? parseJsonText(text);
-      }
       const succeeded = !timedOut && run.status === 0 && result?.status === "SUCCESS";
-      const isError = !succeeded || (request.outputSchema !== undefined && !structuredOutput);
-      const errorText =
-        isError && !timedOut
-          ? [
-              result?.error,
-              result === undefined
-                ? "agy ended without a result event"
-                : result.status === "SUCCESS"
-                  ? undefined
-                  : `status ${result.status}`,
-              run.stderr?.trim(),
-            ]
-              .filter((s): s is string => Boolean(s))
-              .join("\n")
-              .slice(-2000) || undefined
-          : undefined;
-      const providerError = errorText ? classifyProviderError(errorText) : undefined;
+      const resolved = succeeded && request.outputSchema ? resolveAnswer(result, request.outputSchema) : undefined;
+      const structuredOutput = resolved?.value;
+      if (resolved?.dropped) {
+        (this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`)))(
+          `antigravity: dropped ${resolved.dropped} item(s) that did not match the schema and kept the rest of the answer.`,
+        );
+      }
+      const isError = !succeeded || (request.outputSchema !== undefined && structuredOutput === undefined);
+      let errorText: string | undefined;
+      if (timedOut) errorText = `agy timed out after ${timeoutMs} ms`;
+      else if (!succeeded) {
+        const status = !result ? "agy ended without a result event" : result.status !== "SUCCESS" ? `status ${result.status}` : undefined;
+        errorText =
+          [result?.error, status, run.stderr?.trim()].filter(Boolean).join("\n").trim().slice(-2000) ||
+          (run.signal ? `agy killed by ${run.signal}` : `agy exited with status ${run.status}`);
+      } else if (isError) {
+        errorText = `agy did not return the requested schema: ${resolved?.diagnostic ?? "invalid answer"}`;
+      }
+      const providerError = errorText && !timedOut ? (succeeded ? "other" : classifyProviderError(errorText)) : undefined;
       return {
         structuredOutput,
         text,

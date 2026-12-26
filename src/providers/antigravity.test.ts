@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync as mkdtempRaw, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { SCHEMA } from "../engine";
 import {
   AntigravityProvider,
   agyModelAndEffort,
@@ -436,13 +437,83 @@ echo '${SUCCESS_LINE()}'`);
     expect(result.structuredOutput).toBeUndefined();
   });
 
-  test("a schema that was asked for and not answered is an error", async () => {
-    const binary = stubBinary(
-      `cat >/dev/null\necho '{"event":"result","result":{"status":"SUCCESS","response":"prose","usage":{"input_tokens":1,"output_tokens":1}}}'`,
-    );
-    const result = await new AntigravityProvider({ model: "gemini-4-neon", effort: "high", binary }).run(request);
-    expect(result.isError).toBe(true);
+  const review = { files_reviewed: ["a.ts"], files_skipped: [], findings: [], contracts: [], thread_replies: [], summary: "" };
+  const json = JSON.stringify(review);
+  const answer = async (fields: object, warnings: string[] = [], exit = 0) => {
+    const line = JSON.stringify({ event: "result", result: { status: "SUCCESS", usage: { input_tokens: 10 }, ...fields } });
+    const binary = stubBinary(`cat >/dev/null\nprintf '%s\\n' '${line}'\nexit ${exit}`);
+    return new AntigravityProvider({ model: "gemini-4-neon", effort: "high", binary, warn: (s) => warnings.push(s) }).run({
+      ...request,
+      outputSchema: SCHEMA,
+    });
+  };
+
+  test("prefers a valid structured answer and can recover a valid response when it is malformed", async () => {
+    const response = JSON.stringify({ ...review, summary: "second" });
+    expect((await answer({ structured_output: review, response })).structuredOutput).toEqual(review);
+    expect((await answer({ structured_output: { summary: "bad" }, response: json })).structuredOutput).toEqual(review);
+  });
+
+  test.each([
+    ["prose", `Here is the review: ${json}`],
+    ["fence", "```json\n" + json + "\n```"],
+    ["wrapped fence", "Here is the review:\n```json\n" + json + "\n```\nDone."],
+    ["stray closing bracket", json + "]"],
+  ])("recovers a complete object with %s", async (_, response) => {
+    const result = await answer({ response });
+    expect(result.terminalReason).toBe("success");
+    expect(result.structuredOutput).toEqual(review);
+  });
+
+  test("strips extra keys and drops only the invalid finding, warning without its contents", async () => {
+    const finding = { path: "a.ts", line: 1, severity: "fix", topic: "bug", confidence: "high", title: "bug", body: "details" };
+    const structured_output = { ...review, extra: true, findings: [{ ...finding, extra: 1 }, { title: "PRIVATE" }, finding] };
+    const warnings: string[] = [];
+    const result = await answer({ structured_output }, warnings);
+    expect(result.structuredOutput).toEqual({ ...review, findings: [finding, finding] });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("1 item");
+    expect(warnings[0]).not.toContain("PRIVATE");
+  });
+
+  const missing = { files_reviewed: ["a.ts"], files_skipped: [], summary: "PRIVATE" };
+  test.each([
+    [{ response: "PRIVATE prose only, rate limit" }, "no JSON"],
+    [{ response: '{"findings": [PRIVATE}' }, "invalid JSON"],
+    [{ response: JSON.stringify(missing) }, "findings"],
+    [{ structured_output: missing }, "findings"],
+    [{ structured_output: [review] }, "expected object"],
+    [{ structured_output: { ...review, findings: "PRIVATE" } }, "expected array"],
+    [{}, "no text"],
+  ] as const)("explains an unusable answer without quoting it (%j)", async (fields, reason) => {
+    const result = await answer(fields);
     expect(result.terminalReason).toBe("error");
+    expect(result.structuredOutput).toBeUndefined();
+    expect(result.errorText).toContain(reason);
+    expect(result.errorText).not.toContain("PRIVATE");
+    expect(result.providerError).toBe("other");
+    expect(result.costKnown).toBe(true);
+    expect(result.usage?.input).toBe(10);
+  });
+
+  test("a schema error never echoes an enum value or classifies it as a provider refusal", async () => {
+    const binary = stubBinary(
+      `cat >/dev/null\necho '{"event":"result","result":{"status":"SUCCESS","structured_output":{"choice":"PRIVATE rate limit"}}}'`,
+    );
+    const result = await new AntigravityProvider({ model: "gemini-4-neon", effort: "high", binary }).run({
+      ...request,
+      outputSchema: { type: "object", properties: { choice: { enum: ["", "ok"] } } },
+    });
+    expect(result.isError).toBe(true);
+    expect(result.errorText).toContain("schema");
+    expect(result.errorText).not.toContain("PRIVATE");
+    expect(result.providerError).toBe("other");
+  });
+
+  test("a nonzero exit after a success event still has an error reason", async () => {
+    const result = await answer({ structured_output: review }, [], 3);
+    expect(result.isError).toBe(true);
+    expect(result.errorText).toContain("status 3");
   });
 
   test("a non-SUCCESS status is an error with its text, and its tokens are still counted", async () => {
@@ -487,6 +558,7 @@ echo '${SUCCESS_LINE()}'`);
       timeoutMs: 200,
     });
     expect(result.terminalReason).toBe("timeout");
+    expect(result.errorText).toContain("timed out");
     expect(result.isError).toBe(true);
     expect(result.costKnown).toBe(false);
   });

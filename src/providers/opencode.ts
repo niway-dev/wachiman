@@ -1028,15 +1028,17 @@ function describeArrayMismatch(value: unknown[], schema: Record<string, unknown>
   return undefined;
 }
 
+/** Only text needs extraction. A native structured answer is a single candidate, even when it is an array. */
 export function resolveStructuredOutput(
-  sources: readonly string[],
+  sources: readonly (string | { value: unknown })[],
   fallbackTail: string | undefined,
   schema: object,
+  diagnostics: "detailed" | "safe" = "detailed",
 ): { value?: unknown; diagnostic?: string; dropped?: number } {
   let firstParsed: unknown;
   let sawCandidate = false;
   for (const source of sources) {
-    for (const rawCandidate of extractJsonCandidates(source)) {
+    for (const rawCandidate of typeof source === "string" ? extractJsonCandidates(source) : [source.value]) {
       sawCandidate = true;
       const normalized = stripOptionalNulls(rawCandidate, schema);
       if (matchesSchema(normalized, schema)) return { value: normalized };
@@ -1048,8 +1050,18 @@ export function resolveStructuredOutput(
       if (firstParsed === undefined) firstParsed = kept;
     }
   }
-  if (sawCandidate) return { diagnostic: describeSchemaMismatch(firstParsed, schema) };
+  if (sawCandidate) {
+    const diagnostic = describeSchemaMismatch(firstParsed, schema);
+    // Enum values and unexpected keys can include source text. Keep them out of operator logs.
+    if (diagnostics === "safe" && diagnostic && /: (?:value |unexpected key )/.test(diagnostic)) {
+      return { diagnostic: "answer does not match the schema" };
+    }
+    return { diagnostic };
+  }
   const syntax = jsonSyntaxError(fallbackTail);
+  if (diagnostics === "safe") {
+    return { diagnostic: syntax ? "invalid JSON" : fallbackTail?.trim() ? "no JSON object found" : "final step emitted no text" };
+  }
   if (syntax) return { diagnostic: `the reply is not valid JSON (${syntax}); check every bracket, brace, comma and quote` };
   const tail = (fallbackTail ?? "").replace(/\s+/g, " ").trim().slice(-120);
   return { diagnostic: tail ? `no JSON object found in final step (tail: "${tail}")` : "final step emitted no text" };

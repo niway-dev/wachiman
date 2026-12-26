@@ -34,8 +34,13 @@ agy --input-format stream-json --output-format stream-json
 - Stdout is NDJSON: `init`, `step_update` and a final `result` with `status`, `response`, `error`,
   `structured_output`, `usage` and `num_turns`. Only `status: SUCCESS` is a success. A stream that
   ends before its `result` is an error with an unknown cost.
-- The answer is `structured_output`; if only text came back, a JSON object in the `response`
-  (bare or in a code fence) is read instead. A schema that was asked for and not answered is an error.
+- When a schema is requested, Wachiman checks `structured_output` first, then looks in `response`
+  for a complete JSON answer. Prose, a code fence or an extra bracket outside the object can surround it.
+  Wachiman checks the original schema, removes unrecognized fields on closed objects and warns with
+  the count of invalid array items it drops. It never fills in a missing `findings` array.
+- If no answer fits, the call reports a JSON or schema error without quoting the reply. The batch
+  can be retried. Files still uncovered after the retry remain unreviewed. These recovery cases
+  were tested with a stub `agy` executable.
 - Before writing `--json-schema`, `geminiSchema()` converts any `enum` that contains `""` (such as
   `hunk_ledger`'s `if_true_severity`) to `{ type: "string", description }` naming the non-empty
   choices, because Gemini rejects empty enum values with `INVALID_ARGUMENT`.

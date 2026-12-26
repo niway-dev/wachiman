@@ -1,7 +1,7 @@
 ---
 title: Model providers
 description: The adapter boundary behind every review, the CLI adapters that do the reading (Claude Code, Codex, Antigravity and OpenCode), and the opt-in local cross-provider role routing and home provider registry.
-lastVerified: 2026-12-22
+lastVerified: 2026-12-26
 paths:
   - src/providers
   - src/local.ts
@@ -39,8 +39,8 @@ remain non-goals.
    `--output-last-message`; when a schema is set, the answer must parse as JSON or the call fails.
    The session starts in an empty scratch directory (`--cd`), so the prompt gives the head's
    absolute path for the model to read by. Antigravity and OpenCode also refuse `webfetch`, carry
-   the read-only rules in their session settings, and take the schema in the prompt because their
-   CLIs have no schema flag here.
+   the read-only rules in their session settings and check the answer locally. Antigravity passes
+   the schema through `--json-schema`. OpenCode includes it in the prompt.
 5. The adapter returns a `ProviderResult`: the parsed answer or text, cost, token usage, and a
    `terminalReason` of `success`, `budget`, `turns`, `timeout` or `error`.
 6. Before posting, the engine runs a two-layer credential guard (`src/secrets.ts`): `leaksSecret` plus
@@ -175,6 +175,11 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
 - **Antigravity is local only, and named for the CLI.** `agy` has no API-key mode here, and a direct
   Gemini API adapter would need its own isolation and key handling. *Rejected:* a `gemini` provider
   that later changes meaning. *Reopen when:* the owner wants Gemini reviews in CI.
+- **Antigravity checks both native and text answers against the requested schema.** A complete
+  review can come wrapped in prose. The engine also rejects a review without a `findings` array
+  before normalizing paths so other batches survive. *Rejected:* defaulting to an empty array,
+  which would mark the files reviewed. *Reopen when:* a captured `agy` reply contains a valid
+  answer the [shared parser](../providers/antigravity.md#how-a-call-runs) misses.
 - **Cross-provider review is an opt-in exception to the single-provider non-goal, and only in
   `wachiman local`.** Stage-level routing (Adaptive Squad specialists, verifier and K9 units)
   sends only the code of that stage to another local provider the consumer already configured;
