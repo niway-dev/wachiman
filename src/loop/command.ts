@@ -433,7 +433,7 @@ function settle(
     return (
       pathExistsInCommit(repoDir, head, e.path) === false &&
       pathExistsInCommit(repoDir, was.head, was.path) === true &&
-      removedWithoutMove(repoDir, was.head, was.path, head, fingerprintOf(e)?.lineText)
+      removedWithoutMove(repoDir, was.head, was.path, head, fingerprintOf(e)?.lineText, e.seenAt ? e.line : 0)
     );
   };
   // A reported finding is the ledger entry with its id, or failing that the one in the same file with the same topic and title.

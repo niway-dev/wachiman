@@ -74,6 +74,16 @@ describe("diffBlobLine", () => {
     expect(follow(around(run), around(left), 1)).toEqual({ kind: "unchanged", mappedLine: 1 });
   });
 
+  test.each([
+    ["at the end of a periodic block", ["X();"], ["a();", "b();", "X();"]],
+    ["at the start of a periodic block", ["X();"], ["X();", "a();", "b();"]],
+  ])("which copy survived is unknown after replacing lines %s", (_, __, left) => {
+    const before = ["a();", "b();", "a();", "b();", "c();"];
+    const after = [...left, "c();"];
+    for (let line = 1; line <= 4; line++) expect(follow(before, after, line)).toEqual({ kind: "unknown" });
+    expect(follow(before, after, 5)).toEqual({ kind: "unchanged", mappedLine: 4 });
+  });
+
   test("removing every copy of a repeated line is an edit", () => {
     expect(follow(["a();", "x();", "x();", "b();"], ["a();", "b();"], 2)).toEqual({ kind: "edited" });
     expect(follow(["a();", "x();", "x();", "b();"], ["a();", "b();"], 3)).toEqual({ kind: "edited" });

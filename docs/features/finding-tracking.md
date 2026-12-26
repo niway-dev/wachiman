@@ -34,13 +34,14 @@ decides any of this. The user guide is [local review](../local-review.md#keep-a-
    - this head is behind the head it was last seen at, or git cannot tell their order: `unknown`, and that
      run is not the "since the last run" one;
    - its file was deleted since then, although no batch holds a deleted file: `probably-fixed` when no line
-     added since holds the cited text (with no cited text: no file was added), else `unknown`, because the
-     code may have moved (`removedWithoutMove`, `src/history/diff-lines.ts`);
+     added since holds the cited line (the unique text, else that line of the old file; for `line: 0` or a
+     blank line: no file was added and no old line of 8 characters or more, or any if none is that long),
+     else `unknown`, because the code may have moved (`removedWithoutMove`, `src/history/diff-lines.ts`);
    - its file was not reviewed: `unknown`;
    - the cited code changed: `probably-fixed`. A unique line is searched by its text; a short or repeated
      one is followed through a whitespace-ignoring diff of the two blobs; `line: 0` compares the file's blob.
-     When a removal could have taken another copy instead (some of a run of identical lines, or one of a
-     repeated block), which copy survived is not known: `unknown`;
+     When a removal or replacement could have taken another copy instead (some of a run of identical lines,
+     or one of a repeated block), which copy survived is not known: `unknown`;
    - the code is unchanged: `not-repeated` if the run reviewed the same base and head again, or every line
      with the cited text is inside a hunk of its diff (`line: 0` needs neither), else `unknown`. Git failing
      is also `unknown`.

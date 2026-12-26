@@ -81,7 +81,7 @@ export function saveRun(p: SaveRunParams): HistoryAnnotation {
     // Before the coverage check: a deleted file is in no batch. Deleted since it was last seen, not merely
     // absent: a finding can be about a removed file.
     if (pathExistsInCommit(p.repoDir, head, path, git) === false && pathExistsInCommit(p.repoDir, t.lastHead, t.path, git) === true)
-      return removedWithoutMove(p.repoDir, t.lastHead, t.path, head, t.lineText, git) ? "probably-fixed" : "unknown";
+      return removedWithoutMove(p.repoDir, t.lastHead, t.path, head, t.lineText, t.line, git) ? "probably-fixed" : "unknown";
     if (!reviewed) return "unknown";
 
     // Where the cited code is now.

@@ -106,6 +106,9 @@ echo 'no answer scripted'; exit 3
     /** A review outside the loop that is saved to the same history. */
     local: (...args: string[]) => run(["local", "--repo-dir", repo.dir, "--history", ...args]),
     ghCalled: () => existsSync(join(bin, "gh-called")),
+    /** The status of each finding the history tracks. */
+    historyStatuses: () =>
+      (JSON.parse(run(["history", "--json"]).stdout).repositories[0]?.findings ?? []).map((f: { status: string }) => f.status) as string[],
     /** The id the history lists for the one finding it tracks. */
     historyIds: () =>
       (JSON.parse(run(["history", "--json"]).stdout).repositories[0]?.findings ?? []).map((f: { id: string }) => f.id) as string[],
@@ -367,7 +370,7 @@ describe("wachiman loop", () => {
     s.script(2, ["src/a.ts"], []);
     expect(s.local("--base", a1, "--format", "json").code).toBe(0);
     // The stacked branch is another series: its review says nothing about the finding, in the history either.
-    expect(s.history().stdout).not.toContain("probably-fixed");
+    expect(s.historyStatuses()).toEqual(["open"]);
     // Back on the loop's branch, a commit to an unrelated file: the Blocker is still there and still open.
     git(s.repo.dir, "switch", "-q", "feat/x");
     commit(s.repo.dir, { "docs/note.md": "a note\n" }, "unrelated file");
@@ -414,7 +417,7 @@ describe("wachiman loop", () => {
     commit(s.repo.dir, { "src/a.ts": A_FIXED_LINE2 }, "fix on the stacked branch");
     s.script(2, ["src/a.ts"], []);
     expect(s.local("--base", a1, "--format", "json").code).toBe(0);
-    expect(s.history().stdout).not.toContain("probably-fixed");
+    expect(s.historyStatuses()).toEqual(["open"]);
     // The same fix lands on the loop's branch: the loop round reads it and the Blocker is gone.
     git(s.repo.dir, "switch", "-q", "feat/x");
     commit(s.repo.dir, { "src/a.ts": A_FIXED_LINE2 }, "fix line two");
@@ -460,6 +463,16 @@ describe("wachiman loop", () => {
     const second = round(2, {}, ["src/a.ts"]);
     expect(second.code).toBe(0);
     expect(second.released).toEqual([expect.objectContaining({ path: "src/a.ts", why: "probably-fixed" })]);
+  }, 300_000);
+
+  test("a Blocker on a repeated line is not released when its file is merged into an existing one and deleted", () => {
+    const { s, round } = repeatedLineLoop();
+    git(s.repo.dir, "rm", "-q", "src/a.ts");
+    const second = round(2, { "src/b.ts": `export const b = 'new';\n${REPEATED}` }, ["src/a.ts", "src/b.ts"]);
+    expect(second.code).toBe(10);
+    expect(second.open).toEqual([expect.objectContaining({ path: "src/a.ts", status: "open" })]);
+    expect(second.released).toEqual([]);
+    expect(s.historyStatuses()).toEqual(["unknown"]);
   }, 300_000);
 
   test("a Blocker whose file moved without git calling it a rename is not released", () => {

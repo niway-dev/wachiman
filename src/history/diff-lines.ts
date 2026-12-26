@@ -4,7 +4,7 @@
  */
 import { spawnGit, type GitRunner } from "../evidence";
 import { enumerateHunks, type HunkRef } from "../hunk-ledger";
-import { stripWhitespace } from "./fingerprint";
+import { MIN_LINE_CHARS, stripWhitespace } from "./fingerprint";
 
 const GIT_TIMEOUT_MS = 30_000;
 
@@ -57,10 +57,19 @@ export function pathExistsInCommit(repoDir: string, headSha: string, path: strin
   return git(["cat-file", "-e", `${headSha}^{commit}`], opts).status === 0 ? false : undefined;
 }
 
+/** The lines of `path` at `headSha` without whitespace; undefined when git cannot read them. */
+function strippedLines(repoDir: string, headSha: string, path: string, git: GitRunner): string[] | undefined {
+  const blob = git(["cat-file", "blob", `${headSha}:${path}`], { cwd: repoDir, timeoutMs: GIT_TIMEOUT_MS });
+  if (blob.status !== 0 || blob.error || blob.outputCut) return undefined;
+  return blob.stdout.replace(/\n$/, "").split("\n").map(stripWhitespace);
+}
+
 /**
  * Whether the removal of a finding's file is evidence that the cited code is gone and did not move: git
- * compared the two heads and no line it added holds the cited text. With no text to look for, no file
- * may have been added. Anything else cannot be told. It does not depend on git pairing a rename.
+ * compared the two heads and no line it added holds the cited one, `lineText` or else `line` of the old
+ * file. With neither (line 0, or a blank or missing line), no file may have been added and no added
+ * line may hold a line of the old file that is long enough to identify it (any line, when none is).
+ * Anything else cannot be told. It does not depend on git pairing a rename.
  */
 export function removedWithoutMove(
   repoDir: string,
@@ -68,18 +77,28 @@ export function removedWithoutMove(
   fromPath: string,
   toHead: string,
   lineText: string | undefined,
+  line: number,
   git: GitRunner = spawnGit,
 ): boolean {
   const renames = renamesBetween(repoDir, fromHead, toHead, git);
   if (!renames || renames.has(fromPath)) return false;
-  const args =
-    lineText === undefined
-      ? ["diff", "--name-only", "--diff-filter=A", "--no-renames", "--no-relative", fromHead, toHead]
-      : [...PINNED_DIFF, "--no-renames", "--text", "-U0", fromHead, toHead];
-  const out = git(args, { cwd: repoDir, timeoutMs: GIT_TIMEOUT_MS });
+  const opts = { cwd: repoDir, timeoutMs: GIT_TIMEOUT_MS };
+  let cited = lineText;
+  let sought: Set<string>;
+  if (cited === undefined) {
+    const old = strippedLines(repoDir, fromHead, fromPath, git);
+    if (!old) return false;
+    cited = old[line - 1];
+    const long = old.filter((l) => l.length >= MIN_LINE_CHARS);
+    sought = new Set(cited ? [cited] : long.length > 0 ? long : old.filter(Boolean));
+  } else sought = new Set([cited]);
+  if (!cited) {
+    const added = git(["diff", "--name-only", "--diff-filter=A", "--no-renames", "--no-relative", fromHead, toHead], opts);
+    if (added.status !== 0 || added.error || added.outputCut || added.stdout !== "") return false;
+  }
+  const out = git([...PINNED_DIFF, "--no-renames", "--text", "-U0", fromHead, toHead], opts);
   if (out.status !== 0 || out.error || out.outputCut) return false;
-  if (lineText === undefined) return out.stdout === "";
-  return !out.stdout.split("\n").some((l) => l.startsWith("+") && stripWhitespace(l.slice(1)) === lineText);
+  return !out.stdout.split("\n").some((l) => l.startsWith("+") && sought.has(stripWhitespace(l.slice(1))));
 }
 
 /**
@@ -98,8 +117,9 @@ function isAmbiguousRemoval(old: string[], hunks: HunkRef[], line: number): bool
     0,
   );
   if (gone > 0 && gone <= last - first) return true;
+  // A replacement too: the same removal slid, with the new lines inserted apart, costs the diff the same.
   return hunks.some((h) => {
-    if (h.newLines !== 0) return false;
+    if (h.oldLines === 0) return false;
     let lo = h.oldStart - 1;
     let hi = lo;
     while (lo > 0 && old[lo - 1] === old[lo + h.oldLines - 1]) lo--;
@@ -136,10 +156,8 @@ export function diffBlobLine(
   if (out.status !== 0 || out.error || out.outputCut) return { kind: "unknown" };
   const hunks = enumerateHunks([{ filename: newPath, patch: out.stdout }]);
   if (hunks.some((h) => h.oldLines > 0)) {
-    const blob = git(["cat-file", "blob", `${fromHead}:${oldPath}`], { cwd: repoDir, timeoutMs: GIT_TIMEOUT_MS });
-    if (blob.status !== 0 || blob.error || blob.outputCut) return { kind: "unknown" };
-    const old = blob.stdout.replace(/\n$/, "").split("\n").map(stripWhitespace);
-    if (isAmbiguousRemoval(old, hunks, oldLine)) return { kind: "unknown" };
+    const old = strippedLines(repoDir, fromHead, oldPath, git);
+    if (!old || isAmbiguousRemoval(old, hunks, oldLine)) return { kind: "unknown" };
   }
   let delta = 0;
   for (const h of hunks) {

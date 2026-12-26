@@ -77,11 +77,11 @@ The other flags (`--max-depth`, `--format terminal|json`, `--profile`, `--verify
   model is asked and breaks prompt parity). *Reopen when:* converged loops are later found to hide a
   defect a full pass would catch; then make a final full pass the default
   ([designed, not built](../research/2026-12-12-review-loop-record.md#designed-not-built-a-final-full-pass)).
-- **The loop decides release itself, not from history statuses.** The history is shared by the
-  whole repository, so a review on another branch could settle the loop's findings; the history only
-  supplies ids. An unfixed finding at unchanged lines is often not reported by a round that reads
-  only the fix commits, so silence there is not evidence of a fix: unlike the history, an unchanged
-  line stays `not-repeated` even when the round's diff did not show it.
+- **The loop decides release itself, not from history statuses.** The history supplies ids and
+  cited-line fingerprints. It keeps one series per branch, which a plain review of that branch also
+  writes, and it marks an unchanged line `unknown` when the diff did not show it. An unfixed finding
+  at unchanged lines is often not reported by a round that reads only the fix commits, so silence is
+  not evidence of a fix: in the loop that line stays `not-repeated`.
   *Reopen when:* (proposed) `not-repeated` findings keep loops open after the owner confirms the fix.
 - **Only Blockers and Fixes count; three rounds by default.** A loop that chases every note never
   ends; the top two levels are what the author is expected to act on in this pull request. Other

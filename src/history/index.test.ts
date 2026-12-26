@@ -222,11 +222,12 @@ describe("saveRun settles a finding on line evidence", () => {
     const { home, repo } = setup("renamed", CLEAN);
     branch(repo, "feat");
     commit(repo, { "src/a.ts": long(BAD) }, "a");
-    review(home, repo, [found]);
+    const first = review(home, repo, [found]);
     git(repo, "mv", "src/a.ts", "src/b.ts");
     git(repo, "commit", "-q", "-m", "rename");
-    const after = review(home, repo, [], { reviewed: [] });
-    expect(after).toMatchObject({ settled: [], unknown: 1 });
+    const after = review(home, repo, [found], { path: "src/b.ts" });
+    expect(after.tracking[0]).toMatchObject({ status: "open", firstId: first.tracking[0].firstId });
+    expect(after).toMatchObject({ settled: [], unknown: 0 });
   });
 });
 
@@ -241,34 +242,52 @@ describe("saveRun settles nothing when the evidence is ambiguous", () => {
   const timedOut: GitResult = { status: null, stdout: "", stderr: "", error: "ETIMEDOUT", timedOut: true };
 
   /** A finding reported on `src/a.ts` at `feat`, then the file removed with `after` put in place. */
-  function removed(name: string, before: string, after: Record<string, string>, git_?: GitRunner) {
+  function removed(name: string, before: string, after: Record<string, string>, opts: { git?: GitRunner; line?: number } = {}) {
     const { home, repo } = setup(name, CLEAN);
     commit(repo, { "src/old.ts": "export const kept = 1;\n" }, "old");
     branch(repo, "feat");
     commit(repo, { "src/a.ts": before }, "a");
-    review(home, repo, [found]);
+    review(home, repo, [{ title: found, line: opts.line ?? 2 }]);
     git(repo, "rm", "-q", "src/a.ts");
     commit(repo, after, "remove");
-    return review(home, repo, [], { reviewed: [], ...(git_ ? { git: git_ } : {}) });
+    return review(home, repo, [], { reviewed: [], ...(opts.git ? { git: opts.git } : {}) });
   }
 
-  test.each([
-    ["moved into a new file that git does not call a rename", BROKEN, { "src/b.ts": `${others}\n  ${BAD}\n` }],
-    ["moved into a file that was already there", BROKEN, { "src/old.ts": `export const kept = 1;\n${BAD}\n` }],
-    ["holding a short line, while a file was added", long("i++;"), { "src/b.ts": "export const b = 1;\n" }],
-  ])("a removed file %s is unknown", (_, before, after) => {
-    expect(removed("moved", before, after)).toMatchObject({ settled: [], unknown: 1 });
-  });
-
-  test("a removed file whose cited line no new content holds is probably fixed", () => {
-    expect(statuses(removed("gone", BROKEN, { "src/b.ts": "export const b = 1;\n" }))).toEqual(["probably-fixed"]);
-  });
+  const APPENDED = { "src/old.ts": `export const kept = 1;\n${BAD}\n` };
+  const ADDED = { "src/b.ts": "export const b = 1;\n" };
 
   test.each([
-    ["the rename lookup fails", (args: string[]) => args.includes("--name-status")],
-    ["the content lookup fails", (args: string[]) => args.includes("--no-renames")],
-  ])("a removed file is unknown when %s", (_, broken) => {
-    expect(removed("lookup", BROKEN, {}, faulty(broken, timedOut))).toMatchObject({ settled: [], unknown: 1 });
+    ["moved into a new file that git does not call a rename", BROKEN, { "src/b.ts": `${others}\n  ${BAD}\n` }, 2],
+    ["moved into a file that was already there", BROKEN, APPENDED, 2],
+    ["holding a short line, moved into a file that was already there", long("i++;"), { "src/old.ts": "export const kept = 1;\ni++;\n" }, 2],
+    ["cited as a whole, moved into a file that was already there", BROKEN, APPENDED, 0],
+    ["cited past its end, moved into a file that was already there", BROKEN, APPENDED, 99],
+    ["cited as a whole, while a file was added", BROKEN, ADDED, 0],
+    [
+      "of short lines only, cited as a whole, moved into a file that was already there",
+      "i++;\n}\n",
+      { "src/old.ts": "export const kept = 1;\ni++;\n" },
+      0,
+    ],
+  ])("a removed file %s is unknown", (_, before, after, line) => {
+    expect(removed("moved", before, after, { line })).toMatchObject({ settled: [], unknown: 1 });
+  });
+
+  test.each([
+    ["whose cited line no new content holds", BROKEN, ADDED, 2],
+    ["whose short cited line no new content holds", long("i++;"), ADDED, 2],
+    ["cited as a whole, with nothing added", BROKEN, {}, 0],
+    ["cited as a whole, with only short and unrelated lines added elsewhere", BROKEN, { "src/old.ts": "export const kept = 1;\n}\n" }, 0],
+  ])("a removed file %s is probably fixed", (_, before, after, line) => {
+    expect(statuses(removed("gone", before, after, { line }))).toEqual(["probably-fixed"]);
+  });
+
+  test.each([
+    ["the rename lookup fails", BROKEN, (args: string[]) => args.includes("--name-status")],
+    ["the content lookup fails", BROKEN, (args: string[]) => args.includes("--no-renames")],
+    ["the old content of a short line cannot be read", long("i++;"), (args: string[]) => args[0] === "cat-file" && args[1] === "blob"],
+  ])("a removed file is unknown when %s", (_, before, broken) => {
+    expect(removed("lookup", before, {}, { git: faulty(broken, timedOut) })).toMatchObject({ settled: [], unknown: 1 });
   });
 
   test.each([
