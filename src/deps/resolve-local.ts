@@ -6,7 +6,7 @@
  * never writes. Packages come from the checkout's own `node_modules` (TypeScript and JavaScript) and from the Go module
  * cache (Go). Source files are read from the head snapshot, because that is the commit under review.
  */
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { homedir } from "node:os";
 import { delimiter, join, posix } from "node:path";
@@ -28,15 +28,24 @@ export type ResolvedDep = { name: string; version?: string; dir: string };
 export type LocalDeps = { dirs: string[]; entries: ResolvedDep[]; note: string };
 
 export type LocalDepsInput = {
-  /** The real checkout the person runs `wachiman local` in: its `node_modules` is read. */
+  /** The real checkout the person runs `wachiman local` in: its `node_modules`, `.venv`, and `.build/checkouts` are read. */
   localRepoDir: string;
-  /** The head snapshot the review reads: its changed files and `go.mod` files are read. */
+  /** The head snapshot the review reads: its changed files, `go.mod`, `Cargo.lock`, and `Package.resolved` are read. */
   headDir: string;
   /** Changed files, repository-relative. Deleted files and paths that leave the repository are skipped. */
   files: string[];
   /** The Go module cache, see `goModCacheOf`. */
   goModCache: string;
+  /** Optional Cargo home directory (`CARGO_HOME`, else `~/.cargo`) for read-only crate source lookup. */
+  cargoHome?: string;
+  /** Optional active Python virtual environment (`VIRTUAL_ENV`) checked alongside `<localRepoDir>/.venv` and `venv`. */
+  virtualEnv?: string;
 };
+
+/** The Cargo home directory: `CARGO_HOME`, else `~/.cargo`. */
+export function cargoHomeOf(env: NodeJS.ProcessEnv): string {
+  return env.CARGO_HOME || join(env.HOME ?? homedir(), ".cargo");
+}
 
 /** The Go module cache: `GOMODCACHE`, else `pkg/mod` under the first `GOPATH` entry, else `~/go/pkg/mod`. */
 export function goModCacheOf(env: NodeJS.ProcessEnv): string {
@@ -126,6 +135,339 @@ function isSafeModulePath(path: string): boolean {
 
 /** A Go module version as `go.mod` writes it, such as `v1.2.3`, `v0.0.0-20240101-abc+incompatible`. */
 const SAFE_GO_VERSION = /^v[0-9A-Za-z.+-]+$/;
+
+/** A semver / crate version string without path separators or traversal characters. */
+const SAFE_PKG_VERSION = /^[0-9A-Za-z.+-]+$/;
+
+const PYTHON_STDLIB = new Set([
+  "abc",
+  "argparse",
+  "array",
+  "ast",
+  "asyncio",
+  "base64",
+  "bisect",
+  "builtins",
+  "collections",
+  "concurrent",
+  "configparser",
+  "contextlib",
+  "copy",
+  "csv",
+  "ctypes",
+  "dataclasses",
+  "datetime",
+  "decimal",
+  "difflib",
+  "email",
+  "enum",
+  "errno",
+  "fnmatch",
+  "fractions",
+  "functools",
+  "gc",
+  "getopt",
+  "getpass",
+  "glob",
+  "gzip",
+  "hashlib",
+  "heapq",
+  "hmac",
+  "html",
+  "http",
+  "importlib",
+  "inspect",
+  "io",
+  "ipaddress",
+  "itertools",
+  "json",
+  "keyword",
+  "linecache",
+  "locale",
+  "logging",
+  "lzma",
+  "math",
+  "mimetypes",
+  "multiprocessing",
+  "numbers",
+  "operator",
+  "os",
+  "pathlib",
+  "pickle",
+  "pkgutil",
+  "platform",
+  "plistlib",
+  "pprint",
+  "profile",
+  "queue",
+  "random",
+  "re",
+  "readline",
+  "reprlib",
+  "secrets",
+  "select",
+  "selectors",
+  "shelve",
+  "shlex",
+  "shutil",
+  "signal",
+  "site",
+  "smtplib",
+  "socket",
+  "socketserver",
+  "sqlite3",
+  "ssl",
+  "stat",
+  "statistics",
+  "string",
+  "struct",
+  "subprocess",
+  "sys",
+  "sysconfig",
+  "tarfile",
+  "tempfile",
+  "textwrap",
+  "threading",
+  "time",
+  "timeit",
+  "tkinter",
+  "token",
+  "tokenize",
+  "tomllib",
+  "trace",
+  "traceback",
+  "tracemalloc",
+  "tty",
+  "types",
+  "typing",
+  "unicodedata",
+  "unittest",
+  "urllib",
+  "uuid",
+  "venv",
+  "warnings",
+  "wave",
+  "weakref",
+  "webbrowser",
+  "xml",
+  "xmlrpc",
+  "zipfile",
+  "zipimport",
+  "zlib",
+  "zoneinfo",
+  "__future__",
+]);
+
+const RUST_STD_CRATES = new Set(["std", "core", "alloc", "proc_macro", "test", "crate", "self", "super"]);
+
+const SWIFT_SYSTEM_MODULES = new Set([
+  "Foundation",
+  "Swift",
+  "SwiftUI",
+  "UIKit",
+  "AppKit",
+  "Combine",
+  "Dispatch",
+  "CoreGraphics",
+  "CoreFoundation",
+  "CoreData",
+  "CoreLocation",
+  "CoreAnimation",
+  "QuartzCore",
+  "Darwin",
+  "Glibc",
+  "os",
+  "OSLog",
+  "Security",
+  "CryptoKit",
+  "Network",
+  "WebKit",
+  "Observation",
+  "XCTest",
+  "Testing",
+  "Concurrency",
+  "RegexBuilder",
+]);
+
+/** Top-level external Python module names imported by a Python file (relative imports and stdlib skipped). */
+export function pythonImports(text: string): string[] {
+  const names = new Set<string>();
+  for (const m of text.matchAll(/^\s*from\s+([A-Za-z_][\w]*)(?:\.[\w.]+)?\s+import\b/gm)) {
+    const mod = m[1]!;
+    if (!PYTHON_STDLIB.has(mod)) names.add(mod);
+  }
+  for (const m of text.matchAll(/^\s*import\s+([^\n#;]+)/gm)) {
+    for (const part of m[1]!.split(",")) {
+      const mod = part.trim().split(/[\s.]/)[0];
+      if (mod && /^[A-Za-z_][\w]*$/.test(mod) && !PYTHON_STDLIB.has(mod)) names.add(mod);
+    }
+  }
+  return [...names].sort(byText);
+}
+
+/** External crate names imported or referenced with `use <crate>::` in a Rust file. */
+export function rustImports(text: string): string[] {
+  const names = new Set<string>();
+  for (const m of text.matchAll(/^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+(?:::)?([a-z][a-z0-9_]*)::/gm)) {
+    const crate = m[1]!;
+    if (!RUST_STD_CRATES.has(crate)) names.add(crate);
+  }
+  return [...names].sort(byText);
+}
+
+/** External module names imported by a Swift file (system frameworks skipped). */
+export function swiftImports(text: string): string[] {
+  const names = new Set<string>();
+  for (const m of text.matchAll(
+    /^\s*(?:@\w+\s+)?import\s+(?:(?:typealias|struct|class|enum|protocol|let|var|func)\s+)?([A-Za-z_][\w]*)/gm,
+  )) {
+    const mod = m[1]!;
+    if (!SWIFT_SYSTEM_MODULES.has(mod)) names.add(mod);
+  }
+  return [...names].sort(byText);
+}
+
+function sitePackagesDirs(localRepoDir: string, virtualEnv?: string): string[] {
+  const roots = [join(localRepoDir, ".venv"), join(localRepoDir, "venv"), ...(virtualEnv ? [virtualEnv] : [])];
+  const dirs: string[] = [];
+  for (const root of roots) {
+    const win = realDirectory(join(root, "Lib", "site-packages"));
+    if (win) dirs.push(win);
+    const libDir = realDirectory(join(root, "lib"));
+    if (!libDir) continue;
+    try {
+      for (const entry of readdirSync(libDir, { withFileTypes: true })) {
+        if (!entry.isDirectory() || !entry.name.startsWith("python")) continue;
+        const sp = realDirectory(join(libDir, entry.name, "site-packages"));
+        if (sp) dirs.push(sp);
+      }
+    } catch {
+      // ignore unreadable venv dir
+    }
+  }
+  return [...new Set(dirs)];
+}
+
+function pythonPackageVersion(sitePackages: string, pkg: string): string | undefined {
+  const norm = pkg.toLowerCase().replace(/-/g, "_");
+  try {
+    for (const entry of readdirSync(sitePackages, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !entry.name.endsWith(".dist-info")) continue;
+      const lower = entry.name.toLowerCase().replace(/-/g, "_");
+      if (!lower.startsWith(`${norm}_`)) continue;
+      const meta = readFileSync(join(sitePackages, entry.name, "METADATA"), "utf8");
+      const m = meta.match(/^Version:\s*(\S+)/m);
+      if (m?.[1]) return m[1];
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+function resolvePython(siteDirs: readonly string[], mod: string): ResolvedDep | undefined {
+  if (!isSafeModulePath(mod)) return undefined;
+  for (const sp of siteDirs) {
+    const real = realDirectory(join(sp, mod));
+    if (real) return { name: mod, version: pythonPackageVersion(sp, mod), dir: real };
+  }
+  return undefined;
+}
+
+function parseCargoLock(text: string): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const m of text.matchAll(/name\s*=\s*"([^"]+)"\s*\nversion\s*=\s*"([^"]+)"/g)) {
+    const name = m[1]!;
+    const version = m[2]!;
+    if (isSafeModulePath(name) && SAFE_PKG_VERSION.test(version)) map.set(name, version);
+  }
+  return map;
+}
+
+function nearestCargoLock(
+  headDir: string,
+  fileDir: string,
+  cache: Map<string, Map<string, string> | null>,
+): Map<string, string> | undefined {
+  let dir = fileDir;
+  for (;;) {
+    if (!cache.has(dir)) {
+      const text = readSource(headDir, posix.join(dir, "Cargo.lock"));
+      cache.set(dir, text === undefined ? null : parseCargoLock(text));
+    }
+    const found = cache.get(dir);
+    if (found) return found;
+    if (dir === "") return undefined;
+    dir = parentOf(dir);
+  }
+}
+
+function cargoRegistryIndexDirs(cargoHome: string): string[] {
+  const srcRoot = realDirectory(join(cargoHome, "registry", "src"));
+  if (!srcRoot) return [];
+  const out: string[] = [];
+  try {
+    for (const entry of readdirSync(srcRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const d = realDirectory(join(srcRoot, entry.name));
+      if (d) out.push(d);
+    }
+  } catch {
+    return [];
+  }
+  return out.sort(byText);
+}
+
+function resolveRust(
+  headDir: string,
+  fileDir: string,
+  crateIdent: string,
+  registryDirs: readonly string[],
+  lockCache: Map<string, Map<string, string> | null>,
+): ResolvedDep | undefined {
+  if (registryDirs.length === 0) return undefined;
+  const lock = nearestCargoLock(headDir, fileDir, lockCache);
+  if (!lock) return undefined;
+  const candidates = [crateIdent, crateIdent.replace(/_/g, "-")];
+  for (const name of candidates) {
+    const version = lock.get(name);
+    if (!version || !isSafeModulePath(name) || !SAFE_PKG_VERSION.test(version)) continue;
+    for (const reg of registryDirs) {
+      const real = realDirectory(join(reg, `${name}-${version}`));
+      if (real) return { name, version, dir: real };
+    }
+  }
+  return undefined;
+}
+
+function swiftCheckouts(localRepoDir: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const root = realDirectory(join(localRepoDir, ".build", "checkouts"));
+  if (!root) return out;
+  try {
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const d = realDirectory(join(root, entry.name));
+      if (d) out.set(entry.name.toLowerCase(), d);
+    }
+  } catch {
+    return out;
+  }
+  return out;
+}
+
+function resolveSwift(checkouts: ReadonlyMap<string, string>, mod: string): ResolvedDep | undefined {
+  if (checkouts.size === 0 || !isSafeModulePath(mod)) return undefined;
+  const key = mod.toLowerCase();
+  const exact = checkouts.get(key);
+  if (exact) return { name: mod, dir: exact };
+  for (const [folder, dir] of checkouts) {
+    if (folder.replace(/[-_]/g, "") === key.replace(/[-_]/g, "") || folder.endsWith(`-${key}`)) {
+      return { name: mod, dir };
+    }
+  }
+  return undefined;
+}
 
 function isRepoPath(file: string): boolean {
   return file !== "" && !file.startsWith("/") && !file.includes("\0") && !file.split("/").includes("..");
@@ -241,6 +583,10 @@ function noteOf(entries: ResolvedDep[]): string {
 export function resolveLocalDeps(input: LocalDepsInput): LocalDeps {
   const found = new Map<string, { count: number; dep: ResolvedDep }>();
   const goMods = new Map<string, GoModFile | null>();
+  const cargoLocks = new Map<string, Map<string, string> | null>();
+  let pySiteDirs: string[] | undefined;
+  let cargoRegDirs: string[] | undefined;
+  let swiftDirs: Map<string, string> | undefined;
   for (const file of input.files) {
     if (!isRepoPath(file)) continue;
     const text = readSource(input.headDir, file);
@@ -258,6 +604,15 @@ export function resolveLocalDeps(input: LocalDepsInput): LocalDeps {
       for (const importPath of goImports(text)) add(resolveGo(input.headDir, fileDir, importPath, input.goModCache, goMods));
     } else if (TS_FILE.test(file)) {
       for (const name of externalImports(file, text)) add(resolveTs(input.localRepoDir, fileDir, name));
+    } else if (/\.pyi?$/.test(file)) {
+      pySiteDirs ??= sitePackagesDirs(input.localRepoDir, input.virtualEnv);
+      for (const mod of pythonImports(text)) add(resolvePython(pySiteDirs, mod));
+    } else if (file.endsWith(".rs")) {
+      cargoRegDirs ??= input.cargoHome ? cargoRegistryIndexDirs(input.cargoHome) : [];
+      for (const crate of rustImports(text)) add(resolveRust(input.headDir, fileDir, crate, cargoRegDirs, cargoLocks));
+    } else if (file.endsWith(".swift")) {
+      swiftDirs ??= swiftCheckouts(input.localRepoDir);
+      for (const mod of swiftImports(text)) add(resolveSwift(swiftDirs, mod));
     }
   }
   const ranked = [...found.values()]

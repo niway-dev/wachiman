@@ -319,6 +319,8 @@ export function buildSecondLookPrompt(args: {
   codeFiles: readonly ReviewFile[];
   annotatedDiff: string;
   graph?: string;
+  /** Additional numbered checks appended to the second-look task (e.g. state exits and pinned dependency verification). */
+  extraChecks?: readonly string[];
 }): string {
   const defang = (text: string) => defuseDiffTags(text);
   const prior =
@@ -335,6 +337,12 @@ export function buildSecondLookPrompt(args: {
       : args.annotatedDiff;
 
   const fileList = args.codeFiles.map((f) => `- ${f.filename} (+${f.additions ?? 0}/-${f.deletions ?? 0})`).join("\n");
+  const extras = (args.extraChecks ?? []).filter(Boolean);
+  const extraBlock = extras.length > 0 ? `\n${extras.join("\n")}` : "";
+  const checkHeading =
+    extras.length > 0
+      ? `Do not repeat a generic line-by-line scan. Run these ${2 + extras.length} focused checks with Read and Grep:`
+      : "Do not repeat a generic line-by-line scan. Run exactly these two checks with Read and Grep:";
 
   return [
     `You are doing a targeted **second look** on ${args.describe}, checked out at head commit ${args.headSha}.`,
@@ -344,10 +352,10 @@ export function buildSecondLookPrompt(args: {
     ...(args.graph ? [`<context-graph>\n${args.graph.trimEnd()}\n</context-graph>`] : []),
     `## Your task: find severe defects the first pass missed
 
-Do not repeat a generic line-by-line scan. Run exactly these two checks with Read and Grep:
+${checkHeading}
 
 1. **Follow one real case to the end.** Pick the main real use case this change touches (a request from route to response, a screen on first open before its data arrives, a library call with a concrete input, a query or parse on a real input, or a command run twice). Walk that single case line by line from entry through every helper, state write, branch, and cleanup to its final observable result. Report any step where the case fails, drops data, uses stale state, or takes the wrong path.
-2. **Compare every new or rewritten path with the removed path or its sibling twin.** For each new handler, branch, or refactored path, identify the removed code or the sibling that does the same job (another route, screen, mode, provider, or retry path). List every permission check, guard, validation, normalization, limit, fallback, or cleanup the old/twin path enforces, and report any one that the new path omitted.
+2. **Compare every new or rewritten path with the removed path or its sibling twin.** For each new handler, branch, or refactored path, identify the removed code or the sibling that does the same job (another route, screen, mode, provider, or retry path). List every permission check, guard, validation, normalization, limit, fallback, or cleanup the old/twin path enforces, and report any one that the new path omitted.${extraBlock}
 
 Rules:
 - Report only real behavioural defects (prefer \`blocker\` and \`fix\`; use \`consider\` only for a concrete bug with a nameable failure). Never report style, naming, cleanup, documentation wording, or missing tests on their own.

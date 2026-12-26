@@ -1,6 +1,6 @@
 # Plan: Combine State and Pinned Dependency Source in the Second Look
 
-Status: **queued** (draft PR 3 of 4 from the 2026-12-26 severe-recall track).
+Status: **working** (draft PR 3 of 4 from the 2026-12-26 severe-recall track).
 
 ## Problem
 

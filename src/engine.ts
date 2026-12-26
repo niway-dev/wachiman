@@ -42,6 +42,7 @@ import {
   SECOND_LOOK_SCHEMA,
   type SecondLookOutput,
 } from "./second-look";
+import { buildSecondLookDependencyCheck, detectDependencyChanges, SECOND_LOOK_STATES_CHECK } from "./second-look-deps";
 import { rankerRunLine } from "./ranker/line";
 import { RANKER_MODEL } from "./ranker/prompt";
 import { readerForChange } from "./ranker/read";
@@ -235,7 +236,7 @@ import { buildView, refusedView, type OwnPromptNotice, type ReviewView } from ".
 import { batchDistributed, distributedResultFields, plainText, verifierDistributed, type DistributedContext } from "./distributed";
 import { gatherVerifyEvidence, type VerifyEvidence } from "./verify-evidence";
 import { isCheckedLockfile, lockfileCheckOf } from "./lockfile-check";
-import { resolveLocalDeps } from "./deps/resolve-local";
+import { resolveLocalDeps, type LocalDeps } from "./deps/resolve-local";
 import { countable, settleModelText } from "./sibling-references";
 import { armFor, priorityOf, PRIORITY_GLOSS, PRIORITY_WORD, TRACK_RECORD, type Arm, type Priority } from "./priority";
 import {
@@ -4481,6 +4482,8 @@ export interface ReviewOptions {
   enclosingCode?: boolean;
   /** `WACHIMAN_EXP_SECOND_LOOK`: targeted second look on large/high-risk PRs and whole-PR manifest on multi-batch reviews. Absent: off. */
   secondLook?: boolean;
+  /** `WACHIMAN_EXP_SECOND_LOOK_DEPS`: combined state-exits + conditional pinned dependency verification in the second look (defers `readDeps` out of pass 1). Absent: off. */
+  secondLookDeps?: boolean;
   /**
    * `WACHIMAN_EXP_OBLIGATIONS` (experimental, operator environment): the batches and the squad gate also select the four obligation
    * questions, `secret-redaction` is asked as split obligations with boundary witnesses, the Patrol v2 ledger lists the active
@@ -4491,7 +4494,7 @@ export interface ReviewOptions {
    * `WACHIMAN_READ_DEPS` (repository-settings opt-in rule), `wachiman local` only: the installed packages the diff imports are read from the
    * checkout's `node_modules` and the Go module cache, read-only. Absent: no package is read and the prompt is unchanged.
    */
-  readDeps?: { localRepoDir: string; goModCache: string };
+  readDeps?: { localRepoDir: string; goModCache: string; cargoHome?: string; virtualEnv?: string };
   /**
    * Risk-aware adaptive escalation (`WACHIMAN_ADAPTIVE_SQUAD`, on by default; skipped when `WACHIMAN_LENSES` selects K9 units): after the
    * batches, a deterministic gate picks a tier from the change's risk to the product; a `standard` or `exhaustive` change
@@ -4542,6 +4545,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     ...(config.expCodeFirst ? { codeFirst: true } : {}),
     ...(config.expEnclosingCode ? { enclosingCode: true } : {}),
     ...(config.expSecondLook ? { secondLook: true } : {}),
+    ...(config.expSecondLookDeps ? { secondLookDeps: true } : {}),
     ...(config.expObligations ? { obligations: true } : {}),
     ...(config.dumpPrompts ? { dumpPrompts: config.dumpPrompts } : {}),
     ...(local && config.provider === "claude-code" && config.expStaticSystemPrompt ? { staticSystemPrompt: true } : {}),
@@ -4707,17 +4711,22 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ...(options.contractHints ? { contractHints: true } : {}),
   });
   let readDeps: ReviewContext["readDeps"];
+  let resolvedLocalDeps: LocalDeps | undefined;
   if (options.readDeps) {
     const resolved = resolveLocalDeps({
       localRepoDir: options.readDeps.localRepoDir,
       headDir: input.headDir,
       files: kept.map((f) => f.filename),
       goModCache: options.readDeps.goModCache,
+      ...(options.readDeps.cargoHome ? { cargoHome: options.readDeps.cargoHome } : {}),
+      ...(options.readDeps.virtualEnv ? { virtualEnv: options.readDeps.virtualEnv } : {}),
     });
+    resolvedLocalDeps = resolved;
     core.log(
-      `read deps: ${resolved.entries.length} installed package${resolved.entries.length === 1 ? "" : "s"}${resolved.entries.length > 0 ? `: ${resolved.entries.map((e) => e.name).join(", ")}` : ""}`,
+      `read deps: ${resolved.entries.length} installed package${resolved.entries.length === 1 ? "" : "s"}${resolved.entries.length > 0 ? `: ${resolved.entries.map((e) => e.name).join(", ")}` : ""}${options.secondLookDeps ? " (deferred to second look)" : ""}`,
     );
-    if (resolved.dirs.length > 0) readDeps = { dirs: resolved.dirs, note: resolved.note };
+    // With WACHIMAN_EXP_SECOND_LOOK_DEPS=1, keep dependency source out of the first pass so it does not steal attention from repository code.
+    if (resolved.dirs.length > 0 && !options.secondLookDeps) readDeps = { dirs: resolved.dirs, note: resolved.note };
   }
   const context: ReviewContext = {
     evidenceRun,
@@ -4762,7 +4771,9 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ...(options.oneReader && options.finder ? { finder: true as const } : {}),
     ...(codeFirst ? { codeFirst: true as const } : {}),
     ...(options.enclosingCode ? { enclosingCode: true as const } : {}),
-    ...(options.secondLook ? { secondLook: true as const, prManifestFiles: kept, ...(graphFacts ? { graphFacts } : {}) } : {}),
+    ...(options.secondLook || options.secondLookDeps
+      ? { secondLook: true as const, prManifestFiles: kept, ...(graphFacts ? { graphFacts } : {}) }
+      : {}),
     ...(options.obligations ? { obligations: true as const } : {}),
     ...(options.exec ? { exec: true as const } : {}),
     ...(input.ownPrompt ? { ownPrompt: input.ownPrompt } : {}),
@@ -5172,12 +5183,23 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       if (inReach.length > 0) merged.findings = dedupeFindings([...merged.findings, ...inReach]);
     }
   }
-  // Targeted second look (`WACHIMAN_EXP_SECOND_LOOK`): at most one extra call on large or high-risk code changes,
-  // before the confidence rule, deduplication and verifier. Small ordinary changes pay $0 extra.
-  if (options.secondLook && parts.length > 0 && !refused) {
+  // Targeted second look (`WACHIMAN_EXP_SECOND_LOOK` / `WACHIMAN_EXP_SECOND_LOOK_DEPS`): at most one extra call on large,
+  // high-risk, or dependency-changing PRs, before the confidence rule, deduplication and verifier. Small ordinary changes pay $0 extra.
+  if ((options.secondLook || options.secondLookDeps) && parts.length > 0 && !refused) {
     const beforeSecondLook = costs.length;
     try {
-      const sl = await secondLookStep(core, options, context, kept, graphFacts, merged, input.pathRules, batchTotal - spent);
+      const sl = await secondLookStep(
+        core,
+        options,
+        context,
+        kept,
+        graphFacts,
+        merged,
+        input.pathRules,
+        batchTotal - spent,
+        options.secondLookDeps === true,
+        resolvedLocalDeps,
+      );
       if (sl) {
         spent += sl.costUsd;
         usage = addUsage(usage, sl.usage);
@@ -5612,8 +5634,24 @@ async function secondLookStep(
   patrol: ReviewOutput,
   pathRules: PathRule[] | undefined,
   room: number,
+  includeDepsMode = false,
+  resolvedDeps?: LocalDeps,
 ): Promise<{ findings: Finding[]; costUsd: number; usage: TokenUsage } | undefined> {
-  const decision = assessSecondLook({ files: kept, pathRules, graph });
+  const baseDecision = assessSecondLook({ files: kept, pathRules, graph });
+  const depChanges = includeDepsMode ? detectDependencyChanges(kept, pathRules) : undefined;
+  const triggeredByDeps = depChanges?.hasDependencyChange === true;
+  const decision =
+    !baseDecision.run && triggeredByDeps
+      ? {
+          ...baseDecision,
+          run: true,
+          reason: `dependency change (${depChanges.packages.slice(0, 4).join(", ")})`,
+          signals: depChanges.signals,
+        }
+      : {
+          ...baseDecision,
+          signals: triggeredByDeps ? [...baseDecision.signals, ...depChanges.signals] : baseDecision.signals,
+        };
   if (!decision.run) {
     core.log(`second look: skipped (${decision.reason}), $0.00`);
     return undefined;
@@ -5628,14 +5666,24 @@ async function secondLookStep(
   try {
     writeFileSync(join(dir, "pr.json"), JSON.stringify({ title: ctx.meta.title, body: ctx.meta.body, author: ctx.meta.author }, null, 2));
     const { code } = splitSupporting(kept, pathRules);
+    const scopeFiles = code.length > 0 ? code : kept;
+    const extraChecks: string[] = [];
+    if (includeDepsMode) {
+      extraChecks.push(SECOND_LOOK_STATES_CHECK);
+      if (depChanges && depChanges.hasDependencyChange) {
+        extraChecks.push(buildSecondLookDependencyCheck(depChanges, resolvedDeps));
+      }
+    }
+    const extraDirs = includeDepsMode && triggeredByDeps && resolvedDeps ? resolvedDeps.dirs : [];
     const prompt = buildSecondLookPrompt({
       describe: ctx.describe,
       headSha: ctx.headSha,
       decision,
       existingFindings: patrol.findings,
-      codeFiles: code,
-      annotatedDiff: annotateDiff(code),
+      codeFiles: scopeFiles,
+      annotatedDiff: annotateDiff(scopeFiles),
       graph: ctx.contextGraph?.block,
+      extraChecks,
     });
     const res = await runProvider(
       core,
@@ -5646,6 +5694,7 @@ async function secondLookStep(
       dir,
       budgetUsd,
       SECOND_LOOK_SCHEMA,
+      extraDirs,
     );
     const raw = res.structuredOutput as SecondLookOutput | undefined;
     if (res.isError || !raw || !Array.isArray(raw.findings)) {

@@ -27,7 +27,7 @@ import {
   type RankerSetting,
   type VerifyMinSeverity,
 } from "./config";
-import { goModCacheOf } from "./deps/resolve-local";
+import { cargoHomeOf, goModCacheOf } from "./deps/resolve-local";
 import {
   DEFAULT_OWN_PROMPT_ROLE,
   loadOwnPrompt,
@@ -1637,7 +1637,16 @@ async function runLocalAttempt(
           config.provider === "claude-code" && profile.kind === "managed" ? "isolated" : "default",
           true,
         ),
-        ...(config.readDeps ? { readDeps: { localRepoDir: repoDir, goModCache: goModCacheOf(env) } } : {}),
+        ...(config.readDeps
+          ? {
+              readDeps: {
+                localRepoDir: repoDir,
+                goModCache: goModCacheOf(env),
+                cargoHome: cargoHomeOf(env),
+                ...(env.VIRTUAL_ENV ? { virtualEnv: env.VIRTUAL_ENV } : {}),
+              },
+            }
+          : {}),
         ...(memory ? { memory } : {}),
         ...(siblingContext ? { distributed: siblingContext } : {}),
         ...(args.allowWebFetch ? { allowWebFetch: true } : {}),

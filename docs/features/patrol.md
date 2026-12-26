@@ -135,6 +135,12 @@ hard $1.00 / 25-turn cap, and asks two severe-bug questions: follow one real end
 path against the removed path or its sibling twin. On multi-batch PRs, each batch prompt also carries a compact `<pr-manifest>` of changed
 code files and symbols from the other batches.
 
+Behind `WACHIMAN_EXP_SECOND_LOOK_DEPS` (off by default, model-agnostic), the same targeted second look adds state-machine exit checks
+always and conditional pinned-dependency contract checks when the PR adds, bumps, or starts importing an external package
+(`src/second-look-deps.ts`). Local read-only dependency directories (npm, Go, Python `.venv`, Cargo registry, Swift `.build/checkouts` via
+`src/deps/resolve-local.ts`) are deferred out of the first pass into the second look so they do not steal attention from repository code.
+Nothing is installed or executed.
+
 ## Modes & flags
 
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
@@ -144,6 +150,7 @@ code files and symbols from the other batches.
 | `WACHIMAN_EXP_ONE_READER` | off | Operator environment only; `1` or `true` turns it on, `finder` turns it on with the five questions, and `code-first` asks those of the code files only. No effect with `WACHIMAN_EXP_PROMPT=v1` | [One reader](#one-reader) replaces the batches' task and the ledger | When its trial on the Validation Bench adopts it as the default or rejects it |
 | `WACHIMAN_EXP_ENCLOSING_CODE` | off | Operator environment only; `1` or `true` turns it on. Works with every task of the review call | The prompt carries the rest of the function around each production change, right before the diff | When its trial shows more bugs found, or no gain |
 | `WACHIMAN_EXP_SECOND_LOOK` | off | Operator environment only; `1` or `true` turns it on. Model-agnostic | Runs at most one severe-focused second look on large (>= 1,000 code lines) or high-risk (>= 20 code lines + risk signal) PRs, and adds `<pr-manifest>` to multi-batch prompts | When measured on Validation Bench (Opus 5.5) and `wachiman-41` (Claude 5.6) |
+| `WACHIMAN_EXP_SECOND_LOOK_DEPS` | off | Operator environment only; `1` or `true` turns it on. Model-agnostic | Combines state-machine exits and conditional pinned-dependency source verification in the second look, deferring local read-only dependency dirs out of pass 1 | When measured on Validation Bench (Opus 5.5) and `wachiman-41` (Claude 5.6) |
 | `WACHIMAN_LENSES` | unset (no units) | Internal and undocumented; no stability promise. `between`, `outside`, `twice`; `all` (or `1`, `true`) is those three; `settle` only by name or `all+settle`; `0`, `false`, `none` select none; `--exec` adds `repro` | K9 calls per code batch; the adaptive squad is skipped unless `WACHIMAN_EXP_SQUAD_WITH_LENSES=1` | When the K9 research ends ([record](../research/2026-12-12-k9-units-record.md)) |
 | `WACHIMAN_K9_COVERAGE` | off | Internal, with `WACHIMAN_LENSES` | Every K9 call must return `checked_sites`, up to 15 rows | With the K9 hook |
 
