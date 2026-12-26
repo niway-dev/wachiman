@@ -154,7 +154,7 @@ const IDENT = "[A-Za-z_$][\\w$]*";
 const CALL_RE = new RegExp(`(?<![\\w$])(\\.?${IDENT}(?:!?(?:\\?\\.|\\.|::)${IDENT})*)(?:<[^<>()]*>)?\\(`, "g");
 const CHANNEL_SHAPE = "[A-Za-z][\\w]*(?:[-:.][\\w]+)+";
 /** `ipcRenderer.invoke("recording-ready:show"` and `const SHOW_CHANNEL = "recording-ready:show"`. */
-const CHANNEL_ARG_RE = new RegExp(`(${IDENT})\\s*\\(\\s*(["'])(${CHANNEL_SHAPE})\\2`, "g");
+const CHANNEL_ARG_RE = new RegExp(`(?<![\\w$])(${IDENT})\\s*\\(\\s*(["'])(${CHANNEL_SHAPE})\\2`, "g");
 const CHANNEL_CONST_RE = new RegExp(`\\b\\w*(?:channel|event)\\w*\\s*[:=]\\s*(["'])(${CHANNEL_SHAPE})\\1`, "gi");
 const STRING_RE = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g;
 /** `window.electronAPI.startFileDrag(`, `globalThis.bridge?.open(`: the host exposes `electronAPI` to the page. */
@@ -165,15 +165,20 @@ const IPC_CHANNEL_RE =
 
 const isCommentLine = (line: string) => /^\s*(?:\/\/|\/\*|\*|#)/.test(line);
 
+/** How much of an added line is read for definitions. */
+const DEFINITION_LINE_CHARS = 2000;
+
 /** Names the given added lines define: functions, classes, variables, methods and parameters. */
 export function definedSymbols(addedLines: string[]): Set<string> {
+  // The method pattern below backtracks over runs of spaces, so its time grows with the square of the
+  // line: one added line of 64,000 spaces took 2 s. No hand-written definition needs more than this.
   const defined = new Set<string>();
   const add = (name: string | undefined) => {
     if (name) defined.add(name);
   };
   for (const raw of addedLines) {
     if (isCommentLine(raw)) continue;
-    const line = raw.replace(STRING_RE, '""');
+    const line = raw.trimStart().slice(0, DEFINITION_LINE_CHARS).replace(STRING_RE, '""');
     for (const m of line.matchAll(new RegExp(`\\b(?:function\\*?|class|interface|type|enum|def|fn|func|struct|trait)\\s+(${IDENT})`, "g")))
       add(m[1]);
     for (const m of line.matchAll(new RegExp(`\\b(?:const|let|var|val)\\s+(${IDENT})`, "g"))) add(m[1]);

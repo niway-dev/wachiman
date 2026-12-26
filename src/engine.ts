@@ -3206,6 +3206,12 @@ export const MIN_BATCH_USD = 0.05;
 export const BATCH_CONCURRENCY = 4;
 
 /**
+ * Calls in a row that end in an unclassified error with no output, no tokens and no cost, after which a review starts
+ * no more. The provider is down or refuses in words no rule knows: one run made 80 such calls over 40 batches.
+ */
+export const DEAD_CALLS_LIMIT = 4;
+
+/**
  * What the pull request's automatic runs have spent, and the ceilings the engine already told
  * the owner about. Both come only from the engine's own signed footers (`readAutoCost`,
  * `readCeilingNotice`): `github-actions[bot]` is shared by every workflow of the repository, and
@@ -4734,6 +4740,13 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     if (r.kind === "other") otherError ??= r.text;
     else rejection ??= { kind: r.kind, text: r.text };
   };
+  // Calls in a row, over all batches, that failed with an unclassified error before the model did anything.
+  let deadCalls = 0;
+  const noteCall = (r: BatchResult) => {
+    const dead = r.rejection?.kind === "other" && !r.output && r.costUsd === 0 && r.usage.output === 0;
+    deadCalls = dead ? deadCalls + 1 : 0;
+    if (deadCalls === DEAD_CALLS_LIMIT) core.warn(`${deadCalls} calls in a row failed before any work; no more calls are started.`);
+  };
 
   // Batches run side by side, at most `BATCH_CONCURRENCY` at a time, launched in risk order. Each
   // one ends in its own outcome; the report, the parts and the file lists are put together in
@@ -4782,7 +4795,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     const fullCalls = launching ? launchCallsOf(id) : 1;
     for (;;) {
       if (fatal) return { why: "failed" };
-      if (rejection) return { why: "rejected" };
+      if (rejection || deadCalls >= DEAD_CALLS_LIMIT) return { why: "rejected" };
       if (!launching || inFlight < BATCH_CONCURRENCY) {
         const left = room();
         // Why: docs/costs.md, "Near a review's budget".
@@ -4849,6 +4862,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     notify();
     out.usage = addUsage(out.usage, first.usage);
     noteRejection(first.rejection);
+    noteCall(first);
     if (first.rejection) out.rejections.push(first.rejection);
     if (first.hunkLedgerBatch) out.ledger.push(first.hunkLedgerBatch);
     if (first.evidenceTrace) out.evidenceTraces.push(first.evidenceTrace);
@@ -4921,6 +4935,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       cost += retry.costUsd;
       split = { initialCostUsd: first.costUsd, retryCostUsd: retry.costUsd, retryTurns: retry.turns };
       noteRejection(retry.rejection);
+      noteCall(retry);
       if (retry.rejection) out.rejections.push(retry.rejection);
       if (retry.budget || retry.stopped) out.anyLimit = true;
       if (retry.hunkLedgerBatch) out.ledger.push(retry.hunkLedgerBatch);
