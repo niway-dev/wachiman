@@ -3,7 +3,7 @@
  * immutable file per run under `<root>/<repo-key>/runs/`, an append-only `verdicts.jsonl` beside
  * it, directories 0700 and files 0600. A file that cannot be read is moved aside, never deleted.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   appendFileSync,
   chmodSync,
@@ -141,18 +141,38 @@ function ensureKeyDirs(root: string, key: string) {
   for (const dir of [root, keyDir(root, key), runsDir(root, key)]) chmodSync(dir, 0o700);
 }
 
-/** Writes `text` to `path` 0600 through a temporary name in the same directory: all or nothing. */
-function writeAtomic(path: string, text: string) {
-  const tmp = `${path}.tmp`;
-  const fd = openSync(tmp, "w", 0o600);
+/** Another process removed the file first: two worktrees of one repository share a history. */
+const vanished = (error: unknown) => (error as NodeJS.ErrnoException)?.code === "ENOENT";
+
+function unlinkIfPresent(path: string) {
   try {
-    writeSync(fd, text);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
+    unlinkSync(path);
+  } catch (error) {
+    if (!vanished(error)) throw error;
   }
-  chmodSync(tmp, 0o600);
-  renameSync(tmp, path);
+}
+
+/**
+ * Writes `text` to `path` 0600 through a temporary name in the same directory: all or nothing. The
+ * name is unique to this write, so two processes never share one, and a failed write removes it:
+ * a run file quotes code.
+ */
+function writeAtomic(path: string, text: string) {
+  const tmp = `${path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    const fd = openSync(tmp, "w", 0o600);
+    try {
+      writeSync(fd, text);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    chmodSync(tmp, 0o600);
+    renameSync(tmp, path);
+  } catch (error) {
+    unlinkIfPresent(tmp);
+    throw error;
+  }
 }
 
 /** Writes one immutable run file and returns its path. */
@@ -162,8 +182,10 @@ export function writeRun(root: string, run: HistoryRun): string {
   const stamp = run.savedAt.replace(/[:.]/g, "-");
   const sha7 = run.result.change.head.sha.slice(0, 7);
   const dir = runsDir(root, key);
-  let path = join(dir, `${stamp}-${sha7}.json`);
-  for (let n = 2; existsSync(path); n++) path = join(dir, `${stamp}-${sha7}-${n}.json`);
+  // The nonce keeps two processes saving at the same millisecond and head apart: both could pass the existence check.
+  const name = `${stamp}-${randomBytes(3).toString("hex")}-${sha7}`;
+  let path = join(dir, `${name}.json`);
+  for (let n = 2; existsSync(path); n++) path = join(dir, `${name}-${n}.json`);
   writeAtomic(path, `${JSON.stringify(run, null, 2)}\n`);
   return path;
 }
@@ -242,6 +264,7 @@ export function readRunEntries(root: string, key: string, warn: (line: string) =
     try {
       runs.push({ path, run: parseRun(path) });
     } catch (error) {
+      if (vanished(error)) continue;
       const reason = error instanceof Error ? error.message : String(error);
       if (error instanceof ForeignFormat) {
         warn(`history: ${path} skipped (${reason}); it was written by another version and is left in place`);
@@ -267,8 +290,9 @@ export function listKeys(root: string): string[] {
 }
 
 /**
- * Deletes the repository's runs older than `days` and the verdicts whose first id no longer
- * resolves in what is left. `0` keeps everything.
+ * Deletes the repository's runs older than `days` and the verdicts, as old as that, whose first id
+ * no longer resolves in what is left. A newer one may belong to a run saved while this one pruned.
+ * `0` keeps everything.
  */
 export function prune(root: string, key: string, days: number, now: () => Date): { runs: string[]; verdicts: number } {
   const removed = { runs: [] as string[], verdicts: 0 };
@@ -283,7 +307,7 @@ export function prune(root: string, key: string, days: number, now: () => Date):
       continue; // readRuns moves it aside
     }
     if (Date.parse(run.savedAt) < cutoff) {
-      unlinkSync(path);
+      unlinkIfPresent(path);
       removed.runs.push(path);
     } else {
       for (const t of run.tracking) kept.add(t.firstId);
@@ -292,16 +316,22 @@ export function prune(root: string, key: string, days: number, now: () => Date):
   if (removed.runs.length === 0) return removed;
   const verdicts = verdictsPath(root, key);
   if (existsSync(verdicts)) {
+    const sizeBefore = statSync(verdicts).size;
     const lines = readFileSync(verdicts, "utf8").split("\n").filter(Boolean);
     const alive = lines.filter((l) => {
       try {
-        return kept.has(JSON.parse(l).firstId);
+        const v = JSON.parse(l);
+        // A time that cannot be read parses to NaN, which is never at or after the cutoff.
+        return kept.has(v.firstId) || Date.parse(v.at) >= cutoff;
       } catch {
         return false;
       }
     });
-    removed.verdicts = lines.length - alive.length;
-    if (removed.verdicts > 0) writeAtomic(verdicts, alive.map((l) => `${l}\n`).join(""));
+    // A file that grew was appended to after it was read: a rewrite would lose that verdict, so the next prune does it.
+    if (alive.length < lines.length && statSync(verdicts).size === sizeBefore) {
+      writeAtomic(verdicts, alive.map((l) => `${l}\n`).join(""));
+      removed.verdicts = lines.length - alive.length;
+    }
   }
   return removed;
 }

@@ -1,12 +1,34 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UsageError } from "../config";
 import { REVIEW_RESULT_V2 } from "../formats";
 import { spawnGit } from "../evidence";
 import { emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
-import { appendVerdict, forget, historyRoot, historySettings, prune, readRuns, readVerdicts, repositoryKey, writeRun } from "./store";
+import {
+  appendVerdict,
+  forget,
+  historyRoot,
+  historySettings,
+  prune,
+  readRuns,
+  readVerdicts,
+  repositoryKey,
+  writeLoopFile,
+  writeRun,
+} from "./store";
 import { HISTORY_RUN_FORMAT, type HistoryRun } from "./types";
 
 const temps: string[] = [];
@@ -122,7 +144,7 @@ describe("writeRun / readRuns", () => {
     const h = join(home(), ".wachiman");
     const root = historyRoot(h);
     const path = writeRun(root, run("2026-11-05T10:00:00.000Z"));
-    expect(path).toMatch(/runs\/2026-11-05T10-00-00-000Z-1a2b3c4\.json$/);
+    expect(path).toMatch(/runs\/2026-11-05T10-00-00-000Z-[0-9a-f]{6}-1a2b3c4\.json$/);
     for (const d of [h, root, join(root, "r-12345678"), join(root, "r-12345678", "runs")]) expect(mode(d)).toBe(0o700);
     expect(mode(path)).toBe(0o600);
     expect(readdirSync(join(root, "r-12345678", "runs")).filter((n) => n.endsWith(".tmp"))).toEqual([]);
@@ -198,9 +220,36 @@ describe("writeRun / readRuns", () => {
 
   test("two runs in the same millisecond at one head keep two files", () => {
     const root = historyRoot(home());
+    const first = writeRun(root, run("2026-11-05T10:00:00.000Z", ["aaaaaaaaaa"]));
+    const second = writeRun(root, run("2026-11-05T10:00:00.000Z", ["bbbbbbbbbb"]));
+    expect(second).not.toBe(first);
+    expect(
+      readRuns(root, "r-12345678", () => {})
+        .map((r) => r.tracking[0].firstId)
+        .sort(),
+    ).toEqual(["aaaaaaaaaa", "bbbbbbbbbb"]);
+  });
+
+  test("a write that fails leaves no temporary file behind", () => {
+    const root = historyRoot(home());
+    const path = writeLoopFile(root, "r-12345678", "feat/x", { round: 1 });
+    rmSync(path);
+    // A directory with something in it cannot be renamed over, so the last step of the write fails.
+    mkdirSync(join(path, "inside"), { recursive: true });
+    expect(() => writeLoopFile(root, "r-12345678", "feat/x", { round: 2 })).toThrow();
+    expect(readdirSync(join(root, "r-12345678", "loops")).filter((n) => n.endsWith(".tmp"))).toEqual([]);
+  });
+
+  test("a run file that vanishes after the listing is skipped without a warning", () => {
+    const root = historyRoot(home());
     writeRun(root, run("2026-11-05T10:00:00.000Z"));
-    writeRun(root, run("2026-11-05T10:00:00.000Z"));
-    expect(readRuns(root, "r-12345678", () => {})).toHaveLength(2);
+    const dir = join(root, "r-12345678", "runs");
+    // Listed by the directory read and gone when opened, as after another process's prune.
+    symlinkSync(join(dir, "gone"), join(dir, "vanished.json"));
+    const warnings: string[] = [];
+    expect(readRuns(root, "r-12345678", (l) => warnings.push(l))).toHaveLength(1);
+    expect(warnings).toEqual([]);
+    expect(readdirSync(dir).filter((n) => n.includes(".unreadable-"))).toEqual([]);
   });
 
   test("a file that is not JSON is moved aside with a warning and the rest is read", () => {
@@ -310,6 +359,19 @@ describe("prune", () => {
     expect(readRuns(root, "r-12345678", () => {})).toHaveLength(1);
     expect([...readVerdicts(root, "r-12345678").keys()]).toEqual(["newnewnewn"]);
     expect(mode(join(root, "r-12345678", "verdicts.jsonl"))).toBe(0o600);
+  });
+
+  test("an orphan verdict is dropped only when it is older than the limit or its time cannot be read", () => {
+    const root = historyRoot(home());
+    const now = new Date("2026-11-05T12:00:00.000Z");
+    const ago = (days: number) => new Date(now.getTime() - days * DAY).toISOString();
+    writeRun(root, run(ago(31), ["oldoldoldo"]));
+    // A verdict of a run another worktree is saving now: no run here resolves its id yet.
+    appendVerdict(root, "r-12345678", { at: ago(0), firstId: "recentrece", verdict: "wrong" });
+    appendVerdict(root, "r-12345678", { at: ago(31), firstId: "stalestale", verdict: "wrong" });
+    appendVerdict(root, "r-12345678", { at: "t", firstId: "nodatenoda", verdict: "wrong" });
+    expect(prune(root, "r-12345678", 30, () => now).verdicts).toBe(2);
+    expect([...readVerdicts(root, "r-12345678").keys()]).toEqual(["recentrece"]);
   });
 
   test("0 keeps everything", () => {

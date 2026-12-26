@@ -113,9 +113,6 @@ describe("saveRun when pruning fails", () => {
     } as any;
     writeRun(root, old);
     appendVerdict(root, repository.key, { at: "t", firstId: "oldoldoldo", verdict: "wrong" });
-    // Rewriting verdicts.jsonl goes through verdicts.jsonl.tmp: a directory there makes prune throw.
-    mkdirSync(join(root, repository.key, "verdicts.jsonl.tmp"));
-
     const sha = git(repo, "rev-parse", "HEAD").trim();
     const headDir = temp("wachiman-hist-snap-");
     const result = {
@@ -125,6 +122,17 @@ describe("saveRun when pruning fails", () => {
       findings: [],
     } as unknown as ReviewResult;
     const warnings: string[] = [];
+    // The clock is read for `savedAt`, then by prune. By the second read the verdicts have been
+    // loaded, so a directory put in their place then makes only the pruning throw.
+    const verdicts = join(root, repository.key, "verdicts.jsonl");
+    let reads = 0;
+    const now = () => {
+      if (++reads === 2) {
+        rmSync(verdicts);
+        mkdirSync(verdicts);
+      }
+      return new Date();
+    };
     const annotation = saveRun({
       root,
       repoDir: repo,
@@ -132,10 +140,11 @@ describe("saveRun when pruning fails", () => {
       result,
       engineVersion: "0",
       days: 30,
+      now,
       warn: (l) => warnings.push(l),
     });
     expect(annotation.lastRun?.head).toBe("a".repeat(40));
-    // The old run was removed before the verdicts rewrite failed; the new one is on disk.
+    // The old run was removed before the verdicts cleanup failed; the new one is on disk.
     expect(readRuns(root, repository.key, () => {}).map((r) => r.result.change.head.sha)).toEqual([sha]);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain("history: old runs could not be pruned");
