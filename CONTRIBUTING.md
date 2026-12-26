@@ -54,7 +54,7 @@ applied while releases v1.4.0 through v1.x were published under `FSL-1.1-ALv2`.
 - One behavior per pull request; refactors travel separately.
 - Titles follow [Conventional Commits](https://www.conventionalcommits.org/), because releases and
   the changelog are generated from them (see the README, "Commit messages").
-- Run `bun test`, `bun run fmt` (writes the formatting), `bun run lint` and `bun run check` before you
+- Run `bun run test` (the whole suite, one worker per core; add a path to run one file), `bun run fmt` (writes the formatting), `bun run lint` and `bun run check` before you
   push. The last two compare with `scripts/ratchet-baseline.json`: a change may not add a lint
   diagnostic or a type error, and may remove some (then run `bun run ratchet:update` and commit the
   baseline). The tools run on pinned Bun versions through `bunx`; see

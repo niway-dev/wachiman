@@ -48,6 +48,10 @@ although the code already had lint diagnostics and type errors. The runtime cons
 - **Test shards.** `scripts/test-shard.ts` packs test files greedily, slowest first, into four
   shards by the recorded seconds in `scripts/test-timings.json`; a file with no timing gets the
   median. `--check` fails unless every test file is in exactly one shard.
+- **Local test run.** `bun run test` runs the files on one worker process per core, with a 30 second
+  limit per test. A bare `bun test` still runs them one after another. The CI shards call `bun test` themselves
+  and stay serial inside each shard, with Bun's 5 second limit, so a test that became slow can pass here
+  and fail there.
 - **Bounded install.** Every CI `bun install` runs through `scripts/ci-install.sh`: each attempt is
   stopped after 90 seconds (killed 10 seconds later), with one retry, because an install once hung
   on "Resolving dependencies" until the job timed out. It is frozen when a lockfile exists and
@@ -95,6 +99,13 @@ although the code already had lint diagnostics and type errors. The runtime cons
 - **No custom lint rules, type-aware lint, `bun test --check` or pre-commit hook yet.** None was
   needed when the toolchain landed. *Rejected:* adding them up front. *Reopen when:* an unwanted
   pattern recurs (add a custom rule through the ESLint plugin API).
+- **`bun run test` is parallel, one worker per core, with a 30 second limit per test.** One after
+  another, the suite took 227 s on a 16-core laptop; in parallel it takes about 45 s. Bun's default limit
+  of 5 s failed tests that only waited for a busy CPU. *Rejected:* `--no-isolate` (the run did not
+  finish); `--isolate=modules` (223 s); a fixed worker count (8 workers were slower and do not fit other
+  machines); `--timings` (no gain, and a second timings file to keep fresh); changing the CI shards
+  in the same step (four small runners, already split by time). *Reopen when:* a test passes alone and
+  fails in the parallel run more than once, or the CI shards become the wait.
 - **Status checks.** `main` has no required-status-check list. *Reopen when:* (proposed) one is
   added; then `format`, `lint` and `typecheck` belong in it.
 
@@ -109,5 +120,10 @@ although the code already had lint diagnostics and type errors. The runtime cons
 - A formatting commit is hidden from `git blame` through `.git-blame-ignore-revs`, and its SHA
   survives only a merge commit: merge such a pull request with "Create a merge commit". Locally,
   `git config blame.ignoreRevsFile .git-blame-ignore-revs` turns it on.
+- Test files run at the same time, so a test must not count files in the shared temp directory: another
+  file's folders are there too. Use `withPrivateTmp` (`test/support/private-tmp.ts`).
+- A test that runs a tool with a temporary `HOME` must put the real binary on `PATH`. A mise shim finds
+  no tools under that `HOME` and starts to download them: the language-server tests started a 67 MB
+  Go download per server, stopped only by the 5 s limit.
 - `scripts/test-shard.ts` exists because Bun 1.3.4 had no `--shard`. Bun 1.5.0 has `--shard` with
   `--timings`; sharding was not refactored onto it.
