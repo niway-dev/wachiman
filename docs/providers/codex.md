@@ -142,6 +142,17 @@ Claude/Gemini/OpenCode-prefixed models and `#variant` slugs. `wachiman doctor` p
 `auth.json` to exist so it matches local preflight. Codex's own traffic with these switches off has
 not been checked with a packet capture.
 
+## Reconnects
+
+Codex can emit an `error` while it retries a disconnected stream. If the turn then completes
+and Codex exits successfully with a valid answer, Wachiman keeps the answer. A `turn.failed`
+supplies the failure reason. An unresolved `error` in the last turn or a nonzero exit still
+fails the call. Usage includes every reported turn.
+
+We tested Codex CLI 0.174.0 against a local Responses API stub that cut the first stream and
+answered the second request. The adapter returned the structured answer and counted the
+stub's 100 input and 10 output tokens. No paid model ran.
+
 ## Models and cost
 
 Codex reports tokens, not dollars, and the engine's budgets are in dollars. The adapter prices

@@ -192,7 +192,30 @@ describe("prices and cost", () => {
   });
 });
 
+const reconnect = '{"type":"error","message":"Reconnecting... 1/3 (stream disconnected before completion)"}';
+const recoveredTurn = [
+  '{"type":"turn.started"}',
+  reconnect,
+  '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"{}"}}',
+  '{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":10}}',
+].join("\n");
+
 describe("readEvents", () => {
+  test("a completed turn clears reconnect notices even without a usage report", () => {
+    expect(readEvents(recoveredTurn)).toMatchObject({ failure: null, usage: { input_tokens: 100, output_tokens: 10 } });
+    expect(readEvents([reconnect, '{"type":"turn.completed"}'].join("\n"))).toMatchObject({ failure: null, completedTurns: 0 });
+  });
+
+  test("only the last turn decides failure while usage accumulates across turns", () => {
+    const unfinished = [recoveredTurn, '{"type":"turn.started"}', reconnect, reconnect.replace("1/3", "2/3")].join("\n");
+    const usage = { input_tokens: 100, output_tokens: 10 };
+    expect(readEvents(unfinished)).toMatchObject({ failure: "Reconnecting... 1/3 (stream disconnected before completion)", usage });
+    const failed = unfinished + '\n{"type":"turn.failed","error":{"message":"connection lost"}}';
+    expect(readEvents(failed)).toMatchObject({ failure: "connection lost", usage });
+    expect(readEvents(failed + '\n{"type":"turn.started"}\n{"type":"error","message":"offline"}').failure).toBe("offline");
+    expect(readEvents(failed + "\n" + recoveredTurn)).toMatchObject({ failure: null, usage: { input_tokens: 200, output_tokens: 20 } });
+  });
+
   // The shape of `codex exec --json` output, as recorded from Codex 0.153.4.
   const stream = [
     '{"type":"thread.started","thread_id":"t"}',
@@ -397,6 +420,40 @@ describe("CodexProvider with a stub binary", () => {
     outputSchema: { type: "object" },
     promptViaStdin: true,
   };
+
+  for (const status of [0, 1]) {
+    test(`a reconnect followed by completion keeps the answer and respects exit status ${status}`, async () => {
+      const binary = stubBinary(`
+out=$(${flagValue("--output-last-message")})
+cat >/dev/null
+echo '{}' > "$out"
+printf '%s\\n' '${recoveredTurn}'
+exit ${status}`);
+      const result = await new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary }).run(request);
+      expect(result).toMatchObject({
+        structuredOutput: {},
+        isError: status !== 0,
+        terminalReason: status === 0 ? "success" : "error",
+        usage: { input: 100, output: 10 },
+        costKnown: true,
+      });
+    });
+  }
+
+  test("an unresolved error after a completed turn fails even with an answer and exit zero", async () => {
+    const binary = stubBinary(`
+out=$(${flagValue("--output-last-message")})
+cat >/dev/null
+echo '{}' > "$out"
+printf '%s\\n' '${recoveredTurn}' '{"type":"turn.started"}' '{"type":"error","message":"stream disconnected"}'`);
+    const result = await new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary }).run(request);
+    expect(result).toMatchObject({
+      isError: true,
+      terminalReason: "error",
+      errorText: "stream disconnected",
+      usage: { input: 100, output: 10 },
+    });
+  });
 
   test("maps the events and the last message, runs outside the head, and strips GitHub tokens", async () => {
     const binary = stubBinary(`

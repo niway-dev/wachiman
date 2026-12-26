@@ -416,6 +416,8 @@ export function readEvents(stdout: string, opts: { allowTruncatedTail?: boolean 
       if (truncatedTail) continue;
       throw error;
     }
+    // Codex emits error while reconnecting. A completed turn recovered, and a new turn starts fresh.
+    if (event.type === "turn.started" || event.type === "turn.completed") failure = null;
     if (event.type === "turn.completed" && event.usage) {
       completedTurns++;
       usage.cache_write_input_tokens = (usage.cache_write_input_tokens ?? 0) + (event.usage.cache_write_input_tokens ?? 0);
