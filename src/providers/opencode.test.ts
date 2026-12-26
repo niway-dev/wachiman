@@ -50,6 +50,7 @@ import {
   signedInAuthList,
   stripOptionalNulls,
 } from "./opencode";
+import { OpencodeFreeProvider } from "./opencode-free";
 import { DEFAULT_MODELS, getProvider, PROVIDER_NAMES } from "./index";
 import { EFFORTS } from "./types";
 
@@ -2713,6 +2714,27 @@ describe("the closing message, run through a stub binary", () => {
     expect(result.terminalReason).toBe("turns");
     expect(readFileSync(calls, "utf8").trim().split("\n")).toHaveLength(3);
   });
+
+  for (const [name, maxTurns] of [
+    ["under the cap", 40],
+    ["at the cap", 5],
+  ] as const) {
+    for (const free of [false, true]) {
+      test(`a closing run killed by the time limit is a timeout, ${name}${free ? ", on the free adapter" : ""}`, async () => {
+        const binary = twoRuns(reading(5), "exec sleep 30");
+        const opts = { effort: "high" as const, binary, closingMinMs: 1 };
+        const adapter = free
+          ? new OpencodeFreeProvider({ ...opts, model: "opencode/deepseek-v4.1-flash-free" })
+          : new OpencodeProvider({ ...opts, model: "deepseek-v4.1-flash" });
+        const result = await adapter.run({ ...request, outputSchema: schema, maxTurns, timeoutMs: 2_000 });
+        expect(result.turns).toBe(5);
+        expect(result.terminalReason).toBe("timeout");
+        expect(result.isError).toBe(true);
+        expect(result.providerError).toBeUndefined();
+        expect(result.costKnown).toBe(false);
+      });
+    }
+  }
 
   test("a dropped item counts once, whatever it held", () => {
     const nested = {
