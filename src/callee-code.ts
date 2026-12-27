@@ -555,12 +555,13 @@ export async function extractCalleeTargets(headDir: string, files: readonly Encl
         next = Number(hunk[1]);
         continue;
       }
-      if (row.startsWith("+") && !row.startsWith("+++")) {
+      if (next === 0) continue;
+      if (row.startsWith("+")) {
         const content = row.slice(1);
         const lineNo = next++;
         changedTextLines.push(content);
         for (const t of extractCallsFromLine(content, file.filename, "added", lineNo, fileOrder)) addTarget(t);
-      } else if (row.startsWith("-") && !row.startsWith("---")) {
+      } else if (row.startsWith("-")) {
         const content = row.slice(1);
         const lineNo = Math.max(1, next);
         changedTextLines.push(content);
@@ -663,10 +664,12 @@ function createWalkSymbolSearch(headDir: string): SymbolSearch {
     if (!cache.has(file)) cache.set(file, readHeadLines(headDir, file));
     return cache.get(file)!;
   };
-  return (symbol) => {
+  return (symbol, timeoutMs) => {
+    const limit = Date.now() + Math.max(1, timeoutMs);
     const re = new RegExp(`(?<![A-Za-z0-9_])${escapeRegExp(symbol)}(?![A-Za-z0-9_])`);
     const matches: Match[] = [];
     for (const file of files) {
+      if (Date.now() >= limit) return { timedOut: true };
       const lines = linesOf(file);
       if (!lines) continue;
       for (let i = 0; i < lines.length; i++) {
@@ -889,7 +892,9 @@ function importedPathsOf(originFile: string, imports: readonly Import[]): Map<st
   const originDir = dirname(originFile);
   for (const imp of imports) {
     if (!imp.module.startsWith(".")) continue;
-    const base = normalize(join(originDir, imp.module)).replace(/\\/g, "/");
+    const base = normalize(join(originDir, imp.module))
+      .replace(/\\/g, "/")
+      .replace(/\.[cm]?[jt]sx?$/, "");
     for (const b of imp.bindings) {
       const local = b.local;
       if (!map.has(local)) map.set(local, new Set());
@@ -1088,6 +1093,7 @@ export async function buildCalleeCode(
   // Pre-compute relative import maps for TS/JS changed files.
   const originImports = new Map<string, Map<string, Set<string>>>();
   for (const f of files) {
+    if (Date.now() >= deadline) break;
     if (!languageFor(f.filename)) continue;
     const cached = await getFile(f.filename);
     if (cached.imports && cached.imports.length > 0) {
@@ -1101,9 +1107,10 @@ export async function buildCalleeCode(
     const remaining = deadline - Date.now();
     if (remaining <= 0) return [];
     const res = search(token, remaining);
-    const matches = "matches" in res ? res.matches : [];
-    searchCache.set(token, matches);
-    return matches;
+    // Only cache complete match lists: timed-out, failed, or output-cut results must not be treated as complete.
+    if (!("matches" in res) || res.outputCut) return [];
+    searchCache.set(token, res.matches);
+    return res.matches;
   };
 
   const resolved: ResolvedCallee[] = [];

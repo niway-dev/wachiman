@@ -347,3 +347,39 @@ test("multi-line Kotlin signature with `fn:` parameter keeps its body and popula
   expect(built.section).toContain("return fn() + n");
   expect(built.section).toContain("internal/util/config.go:2-4");
 });
+
+test("handles ++/-- diff lines without drift, matches .js->.ts ESM imports, and does not cache outputCut/failed searches", async () => {
+  const dir = repo({
+    "src/a.ts": 'import { helperFn } from "./util.js";\nexport function run(n: number) {\n  ++n;\n  return helperFn(n);\n}\n',
+    "src/util.ts": "export function helperFn(x: number) { return x + 1; }\n",
+    "src/other/util.ts": "export function helperFn(x: number) { return x + 999; }\n",
+  });
+  const patch = [
+    "@@ -1,3 +1,5 @@",
+    ' import { helperFn } from "./util.js";',
+    " export function run(n: number) {",
+    "+++n;",
+    "+  return helperFn(n);",
+    " }",
+  ].join("\n");
+  // Line 3 is `++n`, so `return helperFn(n)` is at head line 4 (no drift), and `./util.js` matches `src/util.ts`.
+  const built = await buildCalleeCode(dir, [{ filename: "src/a.ts", status: "modified", patch }]);
+  expect(built.section).toContain("src/util.ts:1-1");
+  expect(built.section).toContain("from src/a.ts:4]");
+
+  // Failed / outputCut search results are not cached as complete definition lists.
+  let calls = 0;
+  const incomplete = await buildCalleeCode(
+    dir,
+    [{ filename: "src/a.ts", status: "modified", patch: "@@ -3,1 +3,2 @@\n-  oldCall();\n+  oldCall();" }],
+    {
+      search: (token) => {
+        if (token === "oldCall") calls++;
+        return { matches: [{ file: "src/other/util.ts", line: 1, text: "export function oldCall() {}" }], outputCut: true };
+      },
+    },
+  );
+  expect(incomplete.resolved).toBe(0);
+  // Both removed and added targets re-query because outputCut was not cached.
+  expect(calls).toBe(2);
+});
