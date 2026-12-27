@@ -4492,7 +4492,8 @@ export interface ReviewOptions {
   obligations?: boolean;
   /**
    * `WACHIMAN_READ_DEPS` (repository-settings opt-in rule), `wachiman local` only: the installed packages the diff imports are read from the
-   * checkout's `node_modules` and the Go module cache, read-only. Absent: no package is read and the prompt is unchanged.
+   * checkout's `node_modules`, Go module cache, Python `.venv`/`venv`/`VIRTUAL_ENV`, Cargo registry, and Swift `.build/checkouts`, read-only.
+   * Absent: no package is read and the prompt is unchanged.
    */
   readDeps?: { localRepoDir: string; goModCache: string; cargoHome?: string; virtualEnv?: string };
   /**

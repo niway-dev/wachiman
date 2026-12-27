@@ -6,9 +6,9 @@
  * Strictly read-only and local: inspects diff text and local read-only package directories only. Never installs,
  * executes, or sends reviewed diff text to external endpoints.
  */
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { builtinModules } from "node:module";
-import { resolve, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { externalImports, goImports, pythonImports, rustImports, swiftImports, type LocalDeps } from "./deps/resolve-local";
 import type { ReviewFile } from "./engine";
 import { readHeadLines } from "./evidence";
@@ -130,14 +130,147 @@ function detectUnpinnedManifestSpecs(filename: string, added: string): string[] 
   return warnings.slice(0, 4);
 }
 
-function extractAddedCodeImports(filename: string, added: string): string[] {
+function extractLockfileChanges(filename: string, patch: string | undefined): { all: string[]; added: string[] } {
+  if (!patch) return { all: [], added: [] };
+  const base = basenameOf(filename);
+  const nameRe = base === "Cargo.lock" ? /^\s*name\s*=\s*"([^"]+)"/ : /"identity"\s*:\s*"([^"]+)"/;
+  const bumpRe = base === "Cargo.lock" ? /^\s*(?:version|checksum|source)\s*=/ : /"(?:version|revision|branch)"\s*:/;
+  const touched = new Set<string>();
+  const addedNames = new Set<string>();
+  const removedNames = new Set<string>();
+  let currentPkg: string | undefined;
+
+  for (const row of patch.split("\n")) {
+    if (row.startsWith("@@")) {
+      currentPkg = undefined;
+      continue;
+    }
+    if (row.startsWith("+++") || row.startsWith("---")) continue;
+    const prefix = row[0];
+    const body = prefix === "+" || prefix === "-" || prefix === " " ? row.slice(1) : row;
+    const nameMatch = body.match(nameRe);
+    if (nameMatch) {
+      const pkg = nameMatch[1]!;
+      if (prefix === "-") {
+        removedNames.add(pkg);
+      } else {
+        currentPkg = pkg;
+        if (prefix === "+") {
+          touched.add(pkg);
+          addedNames.add(pkg);
+        }
+      }
+      continue;
+    }
+    if (prefix === "+" && currentPkg && bumpRe.test(body)) touched.add(currentPkg);
+  }
+
+  const added = [...addedNames].filter((p) => !removedNames.has(p));
+  return { all: [...touched], added };
+}
+
+interface FirstPartyContext {
+  goModule?: string;
+  pythonRoots: Set<string>;
+  swiftTargets: Set<string>;
+  rustManifestCrates?: Set<string>;
+}
+
+function readOptionalText(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+function collectPythonRoots(dir: string, out: Set<string>) {
+  try {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith(".")) continue;
+      if (entry.isDirectory()) out.add(entry.name);
+      else if (entry.name.endsWith(".py")) out.add(entry.name.slice(0, -3));
+    }
+  } catch {
+    // ignore missing or unreadable dir
+  }
+}
+
+function collectRustDeclaredCrates(headDir: string): Set<string> | undefined {
+  const lock = readOptionalText(join(headDir, "Cargo.lock"));
+  const toml = readOptionalText(join(headDir, "Cargo.toml"));
+  if (!lock && !toml) return undefined;
+  const crates = new Set<string>();
+  if (lock) {
+    for (const m of lock.matchAll(/^\s*name\s*=\s*"([^"]+)"/gm)) {
+      crates.add(m[1]!);
+      crates.add(m[1]!.replace(/-/g, "_"));
+    }
+  }
+  if (toml) {
+    for (const m of toml.matchAll(/^\s*([a-z0-9_-]+)\s*=\s*(?:"[\^~>=<\d*]|\{)/gim)) {
+      crates.add(m[1]!);
+      crates.add(m[1]!.replace(/-/g, "_"));
+    }
+  }
+  return crates;
+}
+
+function buildFirstPartyContext(headDir: string | undefined): FirstPartyContext {
+  const pythonRoots = new Set<string>();
+  const swiftTargets = new Set<string>();
+  if (!headDir) return { pythonRoots, swiftTargets };
+
+  const goMod = readOptionalText(join(headDir, "go.mod"));
+  const goModule = goMod?.match(/^\s*module\s+(\S+)/m)?.[1];
+  collectPythonRoots(headDir, pythonRoots);
+  collectPythonRoots(join(headDir, "src"), pythonRoots);
+
+  for (const dir of [join(headDir, "Sources"), join(headDir, "Tests")]) {
+    try {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isDirectory()) swiftTargets.add(entry.name);
+      }
+    } catch {
+      // ignore missing Sources/Tests dir
+    }
+  }
+
+  return { goModule, pythonRoots, swiftTargets, rustManifestCrates: collectRustDeclaredCrates(headDir) };
+}
+
+function isLocalRustModule(headDir: string, filename: string, crate: string): boolean {
+  const fileDir = dirname(filename);
+  const dirs = fileDir === "." ? ["src", "."] : [fileDir, "src"];
+  for (const d of dirs) {
+    if (existsSync(join(headDir, d, `${crate}.rs`)) || existsSync(join(headDir, d, crate, "mod.rs"))) return true;
+  }
+  return false;
+}
+
+function isFirstPartyImport(filename: string, pkg: string, headDir: string | undefined, fp: FirstPartyContext): boolean {
+  if (/\.[cm]?[jt]sx?$/.test(filename)) return pkg.startsWith("@/") || pkg.startsWith("~/") || pkg === "~";
+  if (filename.endsWith(".go")) return Boolean(fp.goModule && (pkg === fp.goModule || pkg.startsWith(`${fp.goModule}/`)));
+  if (/\.pyi?$/.test(filename)) return fp.pythonRoots.has(pkg);
+  if (filename.endsWith(".swift")) return fp.swiftTargets.has(pkg);
+  if (filename.endsWith(".rs") && headDir) {
+    if (isLocalRustModule(headDir, filename, pkg)) return true;
+    if (fp.rustManifestCrates && !fp.rustManifestCrates.has(pkg) && !fp.rustManifestCrates.has(pkg.replace(/_/g, "-"))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function extractAddedCodeImports(filename: string, added: string, headDir: string | undefined, fp: FirstPartyContext): string[] {
   if (!added) return [];
-  if (/\.[cm]?[jt]sx?$/.test(filename)) return externalImports(filename, added);
-  if (filename.endsWith(".go")) return goImports(added);
-  if (/\.pyi?$/.test(filename)) return pythonImports(added);
-  if (filename.endsWith(".rs")) return rustImports(added);
-  if (filename.endsWith(".swift")) return swiftImports(added);
-  return [];
+  let raw: string[] = [];
+  if (/\.[cm]?[jt]sx?$/.test(filename)) raw = externalImports(filename, added);
+  else if (filename.endsWith(".go")) raw = goImports(added);
+  else if (/\.pyi?$/.test(filename)) raw = pythonImports(added);
+  else if (filename.endsWith(".rs")) raw = rustImports(added);
+  else if (filename.endsWith(".swift")) raw = swiftImports(added);
+  return raw.filter((pkg) => !isFirstPartyImport(filename, pkg, headDir, fp));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -146,6 +279,7 @@ function extractAddedCodeImports(filename: string, added: string): string[] {
 
 function normalizeTsPkg(specifier: string): string | null {
   if (/^[./#]/.test(specifier) || specifier.includes(":")) return null;
+  if (specifier.startsWith("@/") || specifier.startsWith("~/") || specifier === "~") return null;
   const parts = specifier.split("/");
   const pkg = specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]!;
   return pkg && !BUILTIN_NODE.has(pkg) ? pkg : null;
@@ -259,7 +393,7 @@ function calledExpressions(code: string): Set<string> {
 }
 
 /** Find external packages invoked via a NEW call in `+` lines (absent from `-` lines) using bindings already imported in the file. */
-function detectNewCallsToImportedDeps(filename: string, patch: string | undefined, headDir: string): string[] {
+function detectNewCallsToImportedDeps(filename: string, patch: string | undefined, headDir: string, fp: FirstPartyContext): string[] {
   if (!patch) return [];
   const headLines = readHeadLines(headDir, filename);
   if (!headLines) return [];
@@ -275,7 +409,7 @@ function detectNewCallsToImportedDeps(filename: string, patch: string | undefine
     if (removedCalls.has(expr)) continue;
     const root = expr.split(".")[0]!;
     const pkg = bindings.get(root);
-    if (pkg) hitPkgs.add(pkg);
+    if (pkg && !isFirstPartyImport(filename, pkg, headDir, fp)) hitPkgs.add(pkg);
   }
   return [...hitPkgs].sort();
 }
@@ -304,10 +438,22 @@ export function detectDependencyChanges(
     signals.push(s);
   };
 
+  const fp = buildFirstPartyContext(headDir);
+
   // 1. Manifest & lockfile changes (read across ALL PR files, including lockfiles dropped from the review diff).
   for (const file of allFiles) {
-    if (!MANIFEST_BASENAME_RE.test(basenameOf(file.filename))) continue;
+    const base = basenameOf(file.filename);
+    if (!MANIFEST_BASENAME_RE.test(base)) continue;
     const added = diffSideLines(file.patch, "+");
+    if (base === "Cargo.lock" || base === "Package.resolved") {
+      const lockChanges = extractLockfileChanges(file.filename, file.patch);
+      for (const p of lockChanges.all) packages.add(p);
+      for (const p of lockChanges.added) addedPackages.add(p);
+      if (lockChanges.all.length > 0) {
+        addSignal(`dependency manifest/lockfile change in ${file.filename} (${lockChanges.all.slice(0, 4).join(", ")})`);
+      }
+      continue;
+    }
     const removed = diffSideLines(file.patch, "-");
     const addedPkgs = extractManifestPackages(file.filename, added);
     const removedSet = new Set(extractManifestPackages(file.filename, removed));
@@ -325,13 +471,13 @@ export function detectDependencyChanges(
   const { code } = splitSupporting(reviewableFiles ?? allFiles, pathRules);
   for (const file of code) {
     const added = diffSideLines(file.patch, "+");
-    const imports = extractAddedCodeImports(file.filename, added);
+    const imports = extractAddedCodeImports(file.filename, added, headDir, fp);
     for (const imp of imports) packages.add(imp);
     if (imports.length > 0) {
       addSignal(`new external import in ${file.filename} (${imports.slice(0, 4).join(", ")})`);
     }
     if (headDir) {
-      const called = detectNewCallsToImportedDeps(file.filename, file.patch, headDir).filter((p) => !imports.includes(p));
+      const called = detectNewCallsToImportedDeps(file.filename, file.patch, headDir, fp).filter((p) => !imports.includes(p));
       for (const p of called) packages.add(p);
       if (called.length > 0) {
         addSignal(`new external call in ${file.filename} (${called.slice(0, 4).join(", ")})`);

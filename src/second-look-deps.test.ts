@@ -62,8 +62,8 @@ test("detectDependencyChanges ignores internal refactors and test-only imports",
 test("resolveLocalDeps resolves Python .venv, Rust Cargo registry, and Swift .build/checkouts read-only", () => {
   const head = makeTree({
     "app/sensor.py": "import os\nimport pyatmo\nfrom .internal import x\n",
-    "Cargo.lock": '[[package]]\nname = "opendal"\nversion = "0.51.0"\n\n[[package]]\nname = "../escape"\nversion = "1.0.0"\n',
-    "src/io.rs": "use std::io;\nuse opendal::Operator;\n",
+    "Cargo.lock": '[[package]]\nname = "opendal"\nversion = "0.51.0"\n\n[[package]]\nname = "hostile"\nversion = "../escape"\n',
+    "src/io.rs": "use std::io;\nuse opendal::Operator;\nuse hostile::Evil;\n",
     "Sources/View.swift": "import SwiftUI\nimport Kingfisher\n",
   });
   const local = makeTree({
@@ -73,6 +73,7 @@ test("resolveLocalDeps resolves Python .venv, Rust Cargo registry, and Swift .bu
   });
   const cargoHome = makeTree({
     "registry/src/index.crates.io-6f17d22bba15001f/opendal-0.51.0/src/lib.rs": "pub struct Operator;\n",
+    "registry/src/escape/src/lib.rs": "pub struct Evil;\n",
   });
 
   const resolved = resolveLocalDeps({
@@ -90,8 +91,96 @@ test("resolveLocalDeps resolves Python .venv, Rust Cargo registry, and Swift .bu
   expect(resolved.dirs).toContain(realpathSync(join(local, ".venv/lib/python3.12/site-packages/pyatmo")));
   expect(resolved.dirs).toContain(realpathSync(join(cargoHome, "registry/src/index.crates.io-6f17d22bba15001f/opendal-0.51.0")));
   expect(resolved.dirs).toContain(realpathSync(join(local, ".build/checkouts/Kingfisher")));
-  // Path traversal crate name in Cargo.lock is refused.
-  expect(resolved.entries.some((e) => e.name.includes(".."))).toBe(false);
+  // Imported crate with a path-traversal version in Cargo.lock is actively refused.
+  expect(resolved.entries.some((e) => e.name === "hostile" || e.dir.includes("escape"))).toBe(false);
+});
+
+test("resolveLocalDeps handles duplicate Cargo.lock crate versions via Cargo.toml or skips when ambiguous", () => {
+  const cargoHome = makeTree({
+    "registry/src/index.crates.io-1/rand-0.7.3/src/lib.rs": "pub fn old() {}\n",
+    "registry/src/index.crates.io-1/rand-0.8.5/src/lib.rs": "pub fn new() {}\n",
+  });
+  const duplicateLock = '[[package]]\nname = "rand"\nversion = "0.7.3"\n\n[[package]]\nname = "rand"\nversion = "0.8.5"\n';
+
+  // Ambiguous (no Cargo.toml version spec): skips instead of blindly picking 0.8.5.
+  const ambiguousHead = makeTree({ "Cargo.lock": duplicateLock, "src/lib.rs": "use rand::Rng;\n" });
+  const ambiguous = resolveLocalDeps({
+    localRepoDir: ambiguousHead,
+    headDir: ambiguousHead,
+    files: ["src/lib.rs"],
+    goModCache: "/nonexistent",
+    cargoHome,
+  });
+  expect(ambiguous.entries).toEqual([]);
+
+  // Disambiguated via Cargo.toml pinning 0.7: resolves 0.7.3, not 0.8.5.
+  const pinnedHead = makeTree({
+    "Cargo.lock": duplicateLock,
+    "Cargo.toml": '[package]\nname = "demo"\n[dependencies]\nrand = "0.7"\n',
+    "src/lib.rs": "use rand::Rng;\n",
+  });
+  const pinned = resolveLocalDeps({
+    localRepoDir: pinnedHead,
+    headDir: pinnedHead,
+    files: ["src/lib.rs"],
+    goModCache: "/nonexistent",
+    cargoHome,
+  });
+  expect(pinned.entries.map((e) => `${e.name}@${e.version}`)).toEqual(["rand@0.7.3"]);
+});
+
+test("detectDependencyChanges ignores first-party imports and complete Python stdlib modules", () => {
+  const head = makeTree({
+    "go.mod": "module github.com/acme/widget\n\ngo 1.22\n",
+    "myapp/__init__.py": "",
+    "myapp/models.py": "class User: pass\n",
+    "src/config.rs": "pub struct Settings;\n",
+    "Sources/CoreKit/Core.swift": "public struct Core {}\n",
+  });
+
+  const report = detectDependencyChanges(
+    [
+      file("src/ui.ts", '@@ -1,0 +1,2 @@\n+import { Button } from "@/components/ui";\n+import { util } from "~/lib/util";'),
+      file("internal/server.go", '@@ -1,0 +1,1 @@\n+import "github.com/acme/widget/internal/auth"'),
+      file("app/handler.py", "@@ -1,0 +1,2 @@\n+import codecs, calendar, atexit, bz2, contextvars\n+from myapp.models import User"),
+      file("src/main.rs", "@@ -1,0 +1,1 @@\n+use config::Settings;"),
+      file("Sources/App/Main.swift", "@@ -1,0 +1,1 @@\n+import CoreKit"),
+    ],
+    undefined,
+    head,
+  );
+  expect(report.hasDependencyChange).toBe(false);
+  expect(report.packages).toEqual([]);
+});
+
+test("detectDependencyChanges catches pure version bumps in Cargo.lock and Package.resolved via context lines", () => {
+  const report = detectDependencyChanges([
+    file(
+      "Cargo.lock",
+      [
+        "@@ -40,5 +40,5 @@",
+        " [[package]]",
+        ' name = "serde"',
+        '-version = "1.0.200"',
+        '+version = "1.0.210"',
+        ' source = "registry+https://github.com/rust-lang/crates.io-index"',
+      ].join("\n"),
+    ),
+    file(
+      "Package.resolved",
+      [
+        "@@ -10,6 +10,6 @@",
+        '      "identity" : "swift-nio",',
+        '      "state" : {',
+        '-       "version" : "2.60.0"',
+        '+       "version" : "2.65.0"',
+        "      }",
+      ].join("\n"),
+    ),
+  ]);
+  expect(report.hasDependencyChange).toBe(true);
+  expect(report.packages).toEqual(["serde", "swift-nio"]);
+  expect(report.addedPackages).toEqual([]);
 });
 
 test("language import extractors exclude stdlib and system frameworks", () => {

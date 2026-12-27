@@ -3,8 +3,9 @@
  * only; repository-settings opt-in rule). The agent gets the on-disk source of a library instead of guessing how it behaves.
  *
  * Strictly local: this reads files and directory entries. It never runs a tool, never opens a network connection and
- * never writes. Packages come from the checkout's own `node_modules` (TypeScript and JavaScript) and from the Go module
- * cache (Go). Source files are read from the head snapshot, because that is the commit under review.
+ * never writes. Packages come from the checkout's `node_modules` (TypeScript and JavaScript), the Go module cache (Go),
+ * Python `.venv`/`venv`/`VIRTUAL_ENV` site-packages (Python), the Cargo registry (`CARGO_HOME`, Rust), and Swift
+ * `.build/checkouts` (Swift). Source files are read from the head snapshot, because that is the commit under review.
  */
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
@@ -73,6 +74,8 @@ export function externalImports(_path: string, text: string): string[] {
   for (const match of text.matchAll(IMPORT_SPECIFIER)) {
     const specifier = match[2]!;
     if (/^[./#]/.test(specifier) || specifier.includes(":")) continue;
+    // Path aliases like `@/components/ui` or `~/utils` are first-party, never npm packages.
+    if (specifier.startsWith("@/") || specifier.startsWith("~/") || specifier === "~") continue;
     const parts = specifier.split("/");
     const name = specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]!;
     if (name === "" || BUILTIN_MODULES.has(name)) continue;
@@ -139,42 +142,84 @@ const SAFE_GO_VERSION = /^v[0-9A-Za-z.+-]+$/;
 /** A semver / crate version string without path separators or traversal characters. */
 const SAFE_PKG_VERSION = /^[0-9A-Za-z.+-]+$/;
 
+/** Complete Python 3.12 `sys.stdlib_module_names` (public modules + `__future__`). */
 const PYTHON_STDLIB = new Set([
+  "__future__",
   "abc",
+  "aifc",
+  "antigravity",
   "argparse",
   "array",
   "ast",
   "asyncio",
+  "atexit",
+  "audioop",
   "base64",
+  "bdb",
+  "binascii",
   "bisect",
   "builtins",
+  "bz2",
+  "cProfile",
+  "calendar",
+  "cgi",
+  "cgitb",
+  "chunk",
+  "cmath",
+  "cmd",
+  "code",
+  "codecs",
+  "codeop",
   "collections",
+  "colorsys",
+  "compileall",
   "concurrent",
   "configparser",
   "contextlib",
+  "contextvars",
   "copy",
+  "copyreg",
+  "crypt",
   "csv",
   "ctypes",
+  "curses",
   "dataclasses",
   "datetime",
+  "dbm",
   "decimal",
   "difflib",
+  "dis",
+  "doctest",
   "email",
+  "encodings",
+  "ensurepip",
   "enum",
   "errno",
+  "faulthandler",
+  "fcntl",
+  "filecmp",
+  "fileinput",
   "fnmatch",
   "fractions",
+  "ftplib",
   "functools",
   "gc",
+  "genericpath",
   "getopt",
   "getpass",
+  "gettext",
   "glob",
+  "graphlib",
+  "grp",
   "gzip",
   "hashlib",
   "heapq",
   "hmac",
   "html",
   "http",
+  "idlelib",
+  "imaplib",
+  "imghdr",
   "importlib",
   "inspect",
   "io",
@@ -182,28 +227,64 @@ const PYTHON_STDLIB = new Set([
   "itertools",
   "json",
   "keyword",
+  "lib2to3",
   "linecache",
   "locale",
   "logging",
   "lzma",
+  "mailbox",
+  "mailcap",
+  "marshal",
   "math",
   "mimetypes",
+  "mmap",
+  "modulefinder",
+  "msilib",
+  "msvcrt",
   "multiprocessing",
+  "netrc",
+  "nis",
+  "nntplib",
+  "nt",
+  "ntpath",
+  "nturl2path",
   "numbers",
+  "opcode",
   "operator",
+  "optparse",
   "os",
+  "ossaudiodev",
   "pathlib",
+  "pdb",
   "pickle",
+  "pickletools",
+  "pipes",
   "pkgutil",
   "platform",
   "plistlib",
+  "poplib",
+  "posix",
+  "posixpath",
   "pprint",
   "profile",
+  "pstats",
+  "pty",
+  "pwd",
+  "py_compile",
+  "pyclbr",
+  "pydoc",
+  "pydoc_data",
+  "pyexpat",
   "queue",
+  "quopri",
   "random",
   "re",
   "readline",
   "reprlib",
+  "resource",
+  "rlcompleter",
+  "runpy",
+  "sched",
   "secrets",
   "select",
   "selectors",
@@ -213,20 +294,33 @@ const PYTHON_STDLIB = new Set([
   "signal",
   "site",
   "smtplib",
+  "sndhdr",
   "socket",
   "socketserver",
+  "spwd",
   "sqlite3",
+  "sre_compile",
+  "sre_constants",
+  "sre_parse",
   "ssl",
   "stat",
   "statistics",
   "string",
+  "stringprep",
   "struct",
   "subprocess",
+  "sunau",
+  "symtable",
   "sys",
   "sysconfig",
+  "syslog",
+  "tabnanny",
   "tarfile",
+  "telnetlib",
   "tempfile",
+  "termios",
   "textwrap",
+  "this",
   "threading",
   "time",
   "timeit",
@@ -238,24 +332,31 @@ const PYTHON_STDLIB = new Set([
   "traceback",
   "tracemalloc",
   "tty",
+  "turtle",
+  "turtledemo",
   "types",
   "typing",
   "unicodedata",
   "unittest",
   "urllib",
+  "uu",
   "uuid",
   "venv",
   "warnings",
   "wave",
   "weakref",
   "webbrowser",
+  "winreg",
+  "winsound",
+  "wsgiref",
+  "xdrlib",
   "xml",
   "xmlrpc",
+  "zipapp",
   "zipfile",
   "zipimport",
   "zlib",
   "zoneinfo",
-  "__future__",
 ]);
 
 const RUST_STD_CRATES = new Set(["std", "core", "alloc", "proc_macro", "test", "crate", "self", "super"]);
@@ -374,21 +475,22 @@ function resolvePython(siteDirs: readonly string[], mod: string): ResolvedDep | 
   return undefined;
 }
 
-function parseCargoLock(text: string): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const m of text.matchAll(/name\s*=\s*"([^"]+)"\s*\nversion\s*=\s*"([^"]+)"/g)) {
-    const name = m[1]!;
-    const version = m[2]!;
-    if (isSafeModulePath(name) && SAFE_PKG_VERSION.test(version)) map.set(name, version);
+type CargoLockMap = Map<string, string[]>;
+
+function parseCargoLock(text: string): CargoLockMap {
+  const map: CargoLockMap = new Map();
+  for (const block of text.split(/^\[\[package\]\]/m).slice(1)) {
+    const name = block.match(/^\s*name\s*=\s*"([^"]+)"/m)?.[1];
+    const version = block.match(/^\s*version\s*=\s*"([^"]+)"/m)?.[1];
+    if (!name || !version || !isSafeModulePath(name) || !SAFE_PKG_VERSION.test(version)) continue;
+    const list = map.get(name) ?? [];
+    if (!list.includes(version)) list.push(version);
+    map.set(name, list);
   }
   return map;
 }
 
-function nearestCargoLock(
-  headDir: string,
-  fileDir: string,
-  cache: Map<string, Map<string, string> | null>,
-): Map<string, string> | undefined {
+function nearestCargoLock(headDir: string, fileDir: string, cache: Map<string, CargoLockMap | null>): CargoLockMap | undefined {
   let dir = fileDir;
   for (;;) {
     if (!cache.has(dir)) {
@@ -400,6 +502,31 @@ function nearestCargoLock(
     if (dir === "") return undefined;
     dir = parentOf(dir);
   }
+}
+
+function nearestCargoTomlVersion(headDir: string, fileDir: string, crateName: string): string | undefined {
+  const escaped = crateName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const simpleRe = new RegExp(`^\\s*${escaped}\\s*=\\s*"[~^=]?([0-9]+(?:\\.[0-9]+){0,2})`, "m");
+  const tableRe = new RegExp(`^\\s*${escaped}\\s*=\\s*\\{[^}]*version\\s*=\\s*"[~^=]?([0-9]+(?:\\.[0-9]+){0,2})`, "m");
+  let dir = fileDir;
+  for (;;) {
+    const text = readSource(headDir, posix.join(dir, "Cargo.toml"));
+    if (text !== undefined) {
+      const m = text.match(simpleRe) ?? text.match(tableRe);
+      if (m?.[1]) return m[1];
+    }
+    if (dir === "") return undefined;
+    dir = parentOf(dir);
+  }
+}
+
+function pickCargoVersion(versions: readonly string[], headDir: string, fileDir: string, name: string): string | undefined {
+  if (versions.length === 1) return versions[0];
+  if (versions.length === 0) return undefined;
+  const spec = nearestCargoTomlVersion(headDir, fileDir, name);
+  if (!spec) return undefined;
+  const matches = versions.filter((v) => v === spec || v.startsWith(`${spec}.`));
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 function cargoRegistryIndexDirs(cargoHome: string): string[] {
@@ -423,15 +550,17 @@ function resolveRust(
   fileDir: string,
   crateIdent: string,
   registryDirs: readonly string[],
-  lockCache: Map<string, Map<string, string> | null>,
+  lockCache: Map<string, CargoLockMap | null>,
 ): ResolvedDep | undefined {
   if (registryDirs.length === 0) return undefined;
   const lock = nearestCargoLock(headDir, fileDir, lockCache);
   if (!lock) return undefined;
   const candidates = [crateIdent, crateIdent.replace(/_/g, "-")];
   for (const name of candidates) {
-    const version = lock.get(name);
-    if (!version || !isSafeModulePath(name) || !SAFE_PKG_VERSION.test(version)) continue;
+    const versions = lock.get(name);
+    if (!versions || !isSafeModulePath(name)) continue;
+    const version = pickCargoVersion(versions, headDir, fileDir, name);
+    if (!version || !SAFE_PKG_VERSION.test(version)) continue;
     for (const reg of registryDirs) {
       const real = realDirectory(join(reg, `${name}-${version}`));
       if (real) return { name, version, dir: real };
@@ -576,14 +705,15 @@ function noteOf(entries: ResolvedDep[]): string {
 }
 
 /**
- * The installed external packages the changed files import, read-only. Packages are ranked by how many changed files
- * import them (then by name and path), so the cap of `MAX_DEP_DIRS` keeps the ones that matter most. A package that is not
- * installed, or a file that cannot be read, is skipped without an error.
+ * The installed external packages the changed files import, read-only, across npm (`node_modules`), Go (`GOMODCACHE`),
+ * Python (`.venv`/`venv`/`VIRTUAL_ENV` site-packages), Rust (`CARGO_HOME` registry), and Swift (`.build/checkouts`).
+ * Packages are ranked by how many changed files import them (then by name and path), so the cap of `MAX_DEP_DIRS`
+ * keeps the ones that matter most. A package that is not installed, or a file that cannot be read, is skipped.
  */
 export function resolveLocalDeps(input: LocalDepsInput): LocalDeps {
   const found = new Map<string, { count: number; dep: ResolvedDep }>();
   const goMods = new Map<string, GoModFile | null>();
-  const cargoLocks = new Map<string, Map<string, string> | null>();
+  const cargoLocks = new Map<string, CargoLockMap | null>();
   let pySiteDirs: string[] | undefined;
   let cargoRegDirs: string[] | undefined;
   let swiftDirs: Map<string, string> | undefined;
