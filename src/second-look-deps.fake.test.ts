@@ -202,3 +202,81 @@ test("high-risk PR without dependency changes gets state exits in pass 2, but om
   expect(calls[1]!.prompt).not.toContain("Verify external dependency contracts");
   expect(calls[1]!.addDirs.some((d) => d.includes("zod"))).toBe(false);
 });
+
+test("4-line PR adding a new call to an already-imported external lib triggers pass 2 with read-only source, while a lockfile-only Cargo.lock bump also triggers without dumping the lockfile", async () => {
+  const headDir = makeRepo({
+    "app/sensor.py": "import pyatmo\n\ndef read_temp(c):\n    return pyatmo.get_temperature(c)\n",
+    "Cargo.lock": '[[package]]\nname = "opendal"\nversion = "0.51.0"\n',
+    "AGENTS.md": RULES,
+  });
+  const localRepoDir = makeRepo({
+    ".venv/lib/python3.12/site-packages/pyatmo/__init__.py": "def get_temperature(c):\n    return False\n",
+  });
+
+  const calls: { prompt: string; addDirs: string[] }[] = [];
+  const provider: ProviderAdapter = {
+    name: "fake",
+    preflight() {},
+    modelLabel: () => "Fake Model 1",
+    leaksSecret: () => false,
+    async run(r: ProviderRequest): Promise<ProviderResult> {
+      calls.push({ prompt: requestPromptText(r), addDirs: [...(r.addDirs ?? [])] });
+      const out =
+        calls.length === 1
+          ? { files_reviewed: ["app/sensor.py"], files_skipped: [], findings: [], thread_replies: [], summary: "ok" }
+          : { findings: [], summary: "ok" };
+      return {
+        costUsd: 0.1,
+        turns: 1,
+        durationMs: 1,
+        terminalReason: "success",
+        isError: false,
+        raw: {},
+        structuredOutput: out,
+      } as ProviderResult;
+    },
+  };
+
+  const base = structuredClone(fixture);
+  // Note: `import pyatmo` is NOT in the diff; only the new call line is added, plus a Cargo.lock entry excluded by DEFAULT_EXCLUDE.
+  base.files = [
+    {
+      filename: "app/sensor.py",
+      status: "modified",
+      additions: 1,
+      deletions: 0,
+      patch: "@@ -3,1 +3,2 @@\n def read_temp(c):\n+    return pyatmo.get_temperature(c)",
+    },
+    {
+      filename: "Cargo.lock",
+      status: "modified",
+      additions: 3,
+      deletions: 0,
+      patch: '@@ -1,0 +1,3 @@\n+[[package]]\n+name = "opendal"\n+version = "0.51.0"',
+    },
+  ];
+  base.instructions = { ...base.instructions, files: [{ path: "AGENTS.md", content: RULES, truncated: false }] };
+  const input: ReviewInput = { ...base, headDir };
+
+  const env = {
+    WACHIMAN_EXP_PROMPT: "v2",
+    WACHIMAN_EXP_ONE_READER: "code-first",
+    WACHIMAN_ADAPTIVE_SQUAD: "0",
+    WACHIMAN_VERIFY: "0",
+    WACHIMAN_EXP_SECOND_LOOK_DEPS: "1",
+  };
+  const opts = {
+    ...reviewOptionsOf(explicitConfig(env), 5),
+    readDeps: { localRepoDir, goModCache: "/nonexistent" },
+  };
+  const deps: CoreDeps = { provider, log: () => {}, warn: () => {}, sleep: () => {}, rateLimitBackoffMs: 0 };
+  await reviewChange(input, opts, deps);
+
+  expect(calls).toHaveLength(2);
+  expect(calls[1]!.prompt).toContain("Verify external dependency contracts");
+  expect(calls[1]!.prompt).toContain("pyatmo");
+  expect(calls[1]!.prompt).toContain("opendal");
+  // Cargo.lock stays excluded from the diff sent to the model.
+  expect(calls[1]!.prompt).not.toContain('name = "opendal"');
+  expect(calls[1]!.addDirs.some((d) => d.includes("pyatmo"))).toBe(true);
+});

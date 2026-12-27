@@ -5193,6 +5193,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
         options,
         context,
         kept,
+        input.files,
         graphFacts,
         merged,
         input.pathRules,
@@ -5630,6 +5631,7 @@ async function secondLookStep(
   options: ReviewOptions,
   ctx: ReviewContext,
   kept: ReviewFile[],
+  allFiles: readonly ReviewFile[],
   graph: ContextGraph | undefined,
   patrol: ReviewOutput,
   pathRules: PathRule[] | undefined,
@@ -5638,7 +5640,7 @@ async function secondLookStep(
   resolvedDeps?: LocalDeps,
 ): Promise<{ findings: Finding[]; costUsd: number; usage: TokenUsage } | undefined> {
   const baseDecision = assessSecondLook({ files: kept, pathRules, graph });
-  const depChanges = includeDepsMode ? detectDependencyChanges(kept, pathRules) : undefined;
+  const depChanges = includeDepsMode ? detectDependencyChanges(allFiles, pathRules, ctx.headDir, kept) : undefined;
   const triggeredByDeps = depChanges?.hasDependencyChange === true;
   const decision =
     !baseDecision.run && triggeredByDeps
