@@ -80,27 +80,183 @@ function diffSideLines(patch: string | undefined, prefix: "+" | "-"): string {
   return out.join("\n");
 }
 
-function extractManifestPackages(filename: string, text: string): string[] {
+const PKG_JSON_NON_DEP_KEYS = new Set([
+  "version",
+  "engines",
+  "node",
+  "bun",
+  "npm",
+  "pnpm",
+  "yarn",
+  "homepage",
+  "url",
+  "bugs",
+  "repository",
+  "funding",
+  "docs",
+  "documentation",
+  "author",
+  "license",
+  "main",
+  "module",
+  "types",
+  "typings",
+  "exports",
+  "packagemanager",
+  "schema",
+  "$schema",
+  "registry",
+]);
+
+const CARGO_NON_DEP_KEYS = new Set([
+  "version",
+  "edition",
+  "resolver",
+  "rust-version",
+  "license",
+  "license-file",
+  "description",
+  "homepage",
+  "repository",
+  "documentation",
+  "readme",
+  "authors",
+  "keywords",
+  "categories",
+  "publish",
+  "workspace",
+  "default-run",
+  "autobins",
+  "autoexamples",
+  "autotests",
+  "autobenches",
+  "package",
+  "name",
+  "path",
+  "branch",
+  "tag",
+  "rev",
+  "git",
+  "features",
+  "default-features",
+  "optional",
+  "registry",
+  "opt-level",
+  "debug",
+  "lto",
+  "codegen-units",
+  "panic",
+  "strip",
+]);
+
+const PKG_JSON_DEP_SECTIONS = [
+  "dependencies",
+  "devDependencies",
+  "peerDependencies",
+  "optionalDependencies",
+  "overrides",
+  "resolutions",
+] as const;
+
+function packageJsonDepKeys(headDir: string | undefined, filename: string): Set<string> | undefined {
+  if (!headDir) return undefined;
+  const text = readOptionalText(join(headDir, filename));
+  if (!text) return undefined;
+  try {
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    const keys = new Set<string>();
+    for (const section of PKG_JSON_DEP_SECTIONS) {
+      const obj = parsed[section];
+      if (!obj || typeof obj !== "object" || Array.isArray(obj)) continue;
+      for (const k of Object.keys(obj as Record<string, unknown>)) keys.add(k);
+    }
+    return keys;
+  } catch {
+    return undefined;
+  }
+}
+
+function isCargoDepSection(header: string): boolean {
+  return /(?:^|\.)(?:dev-|build-)?dependencies(?:\.|$)/i.test(header);
+}
+
+function extractCargoTomlChanges(patch: string | undefined): { all: string[]; added: string[]; warnings: string[] } {
+  if (!patch) return { all: [], added: [], warnings: [] };
+  const all = new Set<string>();
+  const addedNames = new Set<string>();
+  const removedNames = new Set<string>();
+  const warnings: string[] = [];
+  let section: string | undefined;
+
+  for (const row of patch.split("\n")) {
+    if (row.startsWith("@@")) {
+      section = undefined;
+      continue;
+    }
+    if (row.startsWith("+++") || row.startsWith("---")) continue;
+    const prefix = row[0];
+    const body = prefix === "+" || prefix === "-" || prefix === " " ? row.slice(1) : row;
+    const secMatch = body.match(/^\s*\[+([^\]]+)\]+/);
+    if (secMatch) {
+      section = secMatch[1]!.trim();
+      const depSub = section.match(/(?:^|\.)(?:dev-|build-)?dependencies\.([A-Za-z0-9_-]+)$/i);
+      if (depSub && prefix === "+") {
+        all.add(depSub[1]!);
+        addedNames.add(depSub[1]!);
+      } else if (depSub && prefix === "-") {
+        removedNames.add(depSub[1]!);
+      }
+      continue;
+    }
+    if (section !== undefined && !isCargoDepSection(section)) continue;
+
+    // Inside `[dependencies.<crate>]`: changes to `version`/`git` belong to `<crate>`, not a package named `version`.
+    const depSub = section?.match(/(?:^|\.)(?:dev-|build-)?dependencies\.([A-Za-z0-9_-]+)$/i);
+    if (depSub) {
+      if (prefix === "+" && /^\s*(?:version|git|path|rev|tag|branch)\s*=/.test(body)) {
+        all.add(depSub[1]!);
+        const gitM = body.match(/^\s*git\s*=\s*"([^"]+)"/);
+        if (gitM) warnings.push(`Cargo.toml: git dependency \`${depSub[1]}\` (${gitM[1]})`);
+      }
+      continue;
+    }
+
+    const m = body.match(/^\s*([a-z0-9_-]+)\s*=\s*(?:"[\^~>=<\d*]|\{[^}]*(?:version|git|path)\s*=)/i);
+    if (!m) continue;
+    const key = m[1]!;
+    if (CARGO_NON_DEP_KEYS.has(key.toLowerCase())) continue;
+    if (prefix === "+") {
+      all.add(key);
+      addedNames.add(key);
+      const gitM = body.match(/git\s*=\s*"([^"]+)"/);
+      if (gitM) warnings.push(`Cargo.toml: git dependency \`${key}\` (${gitM[1]})`);
+    } else if (prefix === "-") {
+      removedNames.add(key);
+    }
+  }
+
+  return { all: [...all], added: [...addedNames].filter((k) => !removedNames.has(k)), warnings: warnings.slice(0, 4) };
+}
+
+function extractManifestPackages(filename: string, text: string, allowedPkgJsonKeys?: ReadonlySet<string>): string[] {
   const base = basenameOf(filename);
   const found = new Set<string>();
   if (base === "package.json") {
     for (const m of text.matchAll(/"(@?[a-z0-9._-]+(?:\/[a-z0-9._-]+)?)"\s*:\s*"(?:[\^~>=<\d*]|latest|git\+|https?:|file:|github:)/gi)) {
       const name = m[1]!;
-      if (!/^(?:version|engines|node|bun|npm|pnpm|yarn)$/i.test(name)) found.add(name);
+      if (PKG_JSON_NON_DEP_KEYS.has(name.toLowerCase())) continue;
+      if (allowedPkgJsonKeys && !allowedPkgJsonKeys.has(name)) continue;
+      found.add(name);
     }
   } else if (base === "go.mod") {
     for (const m of text.matchAll(/^\s*(?:require\s+)?([a-z0-9.-]+\.[a-z0-9.-]+\/\S+)\s+v\S+/gim)) found.add(m[1]!);
-  } else if (base === "Cargo.toml") {
-    for (const m of text.matchAll(/^\s*([a-z0-9_-]+)\s*=\s*(?:"[\^~>=<\d*]|\{[^}]*(?:version|git|path)\s*=)/gim)) found.add(m[1]!);
-  } else if (base === "Cargo.lock") {
-    for (const m of text.matchAll(/^\s*name\s*=\s*"([^"]+)"/gm)) found.add(m[1]!);
   } else if (base === "pyproject.toml" || base === "manifest.json" || base.startsWith("requirements")) {
     for (const m of text.matchAll(
       /(?:^|["'])\s*([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?\s*(?:==|>=|<=|~=|!=|>|<|@\s*(?:git\+|https?:))/gm,
     )) {
       found.add(m[1]!);
     }
-  } else if (base === "Package.swift" || base === "Package.resolved") {
+  } else if (base === "Package.swift") {
     for (const m of text.matchAll(/"identity"\s*:\s*"([^"]+)"|url:\s*"[^"]*\/([^/"\s]+?)(?:\.git)?"/g)) {
       const name = m[1] ?? m[2];
       if (name) found.add(name);
@@ -109,22 +265,21 @@ function extractManifestPackages(filename: string, text: string): string[] {
   return [...found];
 }
 
-function detectUnpinnedManifestSpecs(filename: string, added: string): string[] {
+function detectUnpinnedManifestSpecs(filename: string, added: string, allowedPkgJsonKeys?: ReadonlySet<string>): string[] {
   const base = basenameOf(filename);
   const warnings: string[] = [];
   if (base === "package.json") {
     for (const m of added.matchAll(
       /"(@?[a-z0-9._-]+(?:\/[a-z0-9._-]+)?)"\s*:\s*"(\*|latest|git\+[^"]+|https?:\/\/[^"]+|github:[^"]+)"/gi,
     )) {
-      warnings.push(`${filename}: unpinned or remote spec for \`${m[1]}\` ("${m[2]}")`);
+      const name = m[1]!;
+      if (PKG_JSON_NON_DEP_KEYS.has(name.toLowerCase())) continue;
+      if (allowedPkgJsonKeys && !allowedPkgJsonKeys.has(name)) continue;
+      warnings.push(`${filename}: unpinned or remote spec for \`${name}\` ("${m[2]}")`);
     }
   } else if (base === "pyproject.toml" || base.startsWith("requirements")) {
     for (const m of added.matchAll(/([A-Za-z0-9._-]+)\s*@\s*((?:git\+|https?:\/\/)\S+)/gi)) {
       warnings.push(`${filename}: direct URL dependency \`${m[1]}\` (${m[2].replace(/["',]+$/, "")})`);
-    }
-  } else if (base === "Cargo.toml") {
-    for (const m of added.matchAll(/^\s*([a-z0-9_-]+)\s*=\s*\{[^}]*git\s*=\s*"([^"]+)"/gim)) {
-      warnings.push(`${filename}: git dependency \`${m[1]}\` (${m[2]})`);
     }
   }
   return warnings.slice(0, 4);
@@ -262,11 +417,27 @@ function isFirstPartyImport(filename: string, pkg: string, headDir: string | und
   return false;
 }
 
+function extractAddedGoImports(added: string, filename: string, headDir: string | undefined): string[] {
+  const found = new Set<string>(goImports(added));
+  // Imports added inside an existing `import ( ... )` block have no `import` keyword on the `+` line.
+  const blockLineMatches: string[] = [];
+  for (const m of added.matchAll(/^\s*(?:(?:[A-Za-z_][\w]*|_|\.)\s+)?"([a-z0-9.-]+\.[a-z0-9.-]+\/[^"\s]+)"\s*(?:\/\/.*)?$/gm)) {
+    blockLineMatches.push(m[1]!);
+  }
+  if (blockLineMatches.length > 0) {
+    const headImports = headDir ? new Set(goImports(readOptionalText(join(headDir, filename)) ?? "")) : null;
+    for (const path of blockLineMatches) {
+      if (!headImports || headImports.size === 0 || headImports.has(path)) found.add(path);
+    }
+  }
+  return [...found];
+}
+
 function extractAddedCodeImports(filename: string, added: string, headDir: string | undefined, fp: FirstPartyContext): string[] {
   if (!added) return [];
   let raw: string[] = [];
   if (/\.[cm]?[jt]sx?$/.test(filename)) raw = externalImports(filename, added);
-  else if (filename.endsWith(".go")) raw = goImports(added);
+  else if (filename.endsWith(".go")) raw = extractAddedGoImports(added, filename, headDir);
   else if (/\.pyi?$/.test(filename)) raw = pythonImports(added);
   else if (filename.endsWith(".rs")) raw = rustImports(added);
   else if (filename.endsWith(".swift")) raw = swiftImports(added);
@@ -454,9 +625,20 @@ export function detectDependencyChanges(
       }
       continue;
     }
+    if (base === "Cargo.toml") {
+      const cargo = extractCargoTomlChanges(file.patch);
+      for (const p of cargo.all) packages.add(p);
+      for (const p of cargo.added) addedPackages.add(p);
+      if (cargo.all.length > 0) {
+        addSignal(`dependency manifest/lockfile change in ${file.filename} (${cargo.all.slice(0, 4).join(", ")})`);
+      }
+      manifestWarnings.push(...cargo.warnings.map((w) => w.replace(/^Cargo\.toml:/, `${file.filename}:`)));
+      continue;
+    }
+    const allowedPkgJsonKeys = base === "package.json" ? packageJsonDepKeys(headDir, file.filename) : undefined;
     const removed = diffSideLines(file.patch, "-");
-    const addedPkgs = extractManifestPackages(file.filename, added);
-    const removedSet = new Set(extractManifestPackages(file.filename, removed));
+    const addedPkgs = extractManifestPackages(file.filename, added, allowedPkgJsonKeys);
+    const removedSet = new Set(extractManifestPackages(file.filename, removed, allowedPkgJsonKeys));
     for (const p of addedPkgs) {
       packages.add(p);
       if (!removedSet.has(p)) addedPackages.add(p);
@@ -464,7 +646,7 @@ export function detectDependencyChanges(
     if (addedPkgs.length > 0) {
       addSignal(`dependency manifest/lockfile change in ${file.filename} (${addedPkgs.slice(0, 4).join(", ")})`);
     }
-    manifestWarnings.push(...detectUnpinnedManifestSpecs(file.filename, added));
+    manifestWarnings.push(...detectUnpinnedManifestSpecs(file.filename, added, allowedPkgJsonKeys));
   }
 
   // 2. Newly added external imports & newly added calls to already-imported libraries in production code files.

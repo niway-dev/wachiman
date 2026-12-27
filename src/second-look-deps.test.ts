@@ -68,6 +68,7 @@ test("resolveLocalDeps resolves Python .venv, Rust Cargo registry, and Swift .bu
   });
   const local = makeTree({
     ".venv/lib/python3.12/site-packages/pyatmo/__init__.py": "def fetch(): return False\n",
+    ".venv/lib/python3.12/site-packages/pyatmo_core-0.1.0.dist-info/METADATA": "Name: pyatmo-core\nVersion: 0.1.0\n",
     ".venv/lib/python3.12/site-packages/pyatmo-9.2.1.dist-info/METADATA": "Name: pyatmo\nVersion: 9.2.1\n",
     ".build/checkouts/Kingfisher/Sources/Kingfisher.swift": "public struct KF {}\n",
   });
@@ -282,4 +283,61 @@ test("scanNewDependencySafety flags install scripts / shell / env only on newly 
   expect(cleanAlerts).toEqual([]);
   const promptClean = buildSecondLookDependencyCheck(cleanReport, undefined, cleanAlerts);
   expect(promptClean).not.toContain("Targeted new-dependency safety alerts");
+});
+
+test("detectDependencyChanges ignores Cargo.toml/package.json metadata and detects Go imports inside import blocks", () => {
+  const head = makeTree({
+    "package.json": JSON.stringify({
+      name: "demo",
+      version: "1.2.3",
+      homepage: "https://example.com",
+      repository: { type: "git", url: "https://github.com/acme/demo" },
+      dependencies: {},
+    }),
+    "internal/db.go": 'package db\n\nimport (\n\t"context"\n\t_ "github.com/lib/pq"\n)\n',
+  });
+
+  // Metadata-only Cargo.toml and package.json edits must NOT trigger a second look or manifest warnings.
+  const metaOnly = detectDependencyChanges(
+    [
+      file(
+        "Cargo.toml",
+        [
+          "@@ -1,5 +1,5 @@",
+          " [package]",
+          ' name = "demo"',
+          '-version = "0.1.0"',
+          '+version = "0.2.0"',
+          '+edition = "2021"',
+          '+resolver = "2"',
+        ].join("\n"),
+      ),
+      file(
+        "package.json",
+        [
+          "@@ -1,4 +1,5 @@",
+          '+  "homepage": "https://example.com",',
+          '+  "url": "https://github.com/acme/demo",',
+          '+  "funding": "https://opencollective.com/demo",',
+        ].join("\n"),
+      ),
+    ],
+    undefined,
+    head,
+  );
+  expect(metaOnly.hasDependencyChange).toBe(false);
+  expect(metaOnly.packages).toEqual([]);
+  expect(metaOnly.manifestWarnings).toEqual([]);
+
+  // `[dependencies.serde]` version bump reports `serde`, never `version`; Go block import detects `github.com/lib/pq`.
+  const realDeps = detectDependencyChanges(
+    [
+      file("Cargo.toml", '@@ -10,3 +10,3 @@\n [dependencies.serde]\n-version = "1.0.200"\n+version = "1.0.210"'),
+      file("internal/db.go", '@@ -3,2 +3,3 @@\n \t"context"\n+\t_ "github.com/lib/pq"'),
+    ],
+    undefined,
+    head,
+  );
+  expect(realDeps.hasDependencyChange).toBe(true);
+  expect(realDeps.packages).toEqual(["github.com/lib/pq", "serde"]);
 });

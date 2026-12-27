@@ -454,8 +454,12 @@ function pythonPackageVersion(sitePackages: string, pkg: string): string | undef
   try {
     for (const entry of readdirSync(sitePackages, { withFileTypes: true })) {
       if (!entry.isDirectory() || !entry.name.endsWith(".dist-info")) continue;
-      const lower = entry.name.toLowerCase().replace(/-/g, "_");
-      if (!lower.startsWith(`${norm}_`)) continue;
+      // PEP 427: `<distribution>-<version>.dist-info` — match the distribution name exactly before the first `-`.
+      const stem = entry.name.slice(0, -".dist-info".length);
+      const dash = stem.indexOf("-");
+      if (dash <= 0) continue;
+      const distName = stem.slice(0, dash).toLowerCase().replace(/-/g, "_");
+      if (distName !== norm) continue;
       const meta = readFileSync(join(sitePackages, entry.name, "METADATA"), "utf8");
       const m = meta.match(/^Version:\s*(\S+)/m);
       if (m?.[1]) return m[1];
