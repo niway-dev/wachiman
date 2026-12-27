@@ -61,6 +61,10 @@ applied while releases v1.4.0 through v1.x were published under `FSL-1.1-ALv2`.
   diagnostic or a type error, and may remove some (then run `bun run ratchet:update` and commit the
   baseline). The tools run on pinned Bun versions through `bunx`; see
   [development toolchain](docs/features/development-toolchain.md).
+- CI runs `bun scripts/security-gate.ts` before the tests, and the tests do not start if it fails. It rejects
+  hidden Unicode and lookalike letters in code, symlinks and submodules, and the workflow triggers
+  `pull_request_target` and `workflow_run`. When a string needs such a character, write it as an escape
+  (`"\u200b"`).
 - A change that makes Wachiman send any usage or diagnostic data must: (a) gate it on `usageDataAllowed()` in
   `src/tracking.ts` (never read `doNotTrack()` directly), so a set `DO_NOT_TRACK` always wins over a stored opt-in; (b) be listed in
   `docs/on-your-machine.md` before the release; (c) add an entry for its release version to

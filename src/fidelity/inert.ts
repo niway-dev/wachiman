@@ -18,8 +18,8 @@ export function inertText(text: string): string {
     .replaceAll("[", "\\[")
     .replaceAll("]", "\\]")
     .replaceAll("`", "\\`")
-    .replaceAll("@", "@​")
-    .replaceAll("://", ":​//")
+    .replaceAll("@", "@\u200b")
+    .replaceAll("://", ":\u200b//")
     .replace(/(#|GH-)(?=\d)/gi, "$1\u200b")
-    .replace(/www\./gi, (m) => `${m.slice(0, 3)}​.`);
+    .replace(/www\./gi, (m) => `${m.slice(0, 3)}\u200b.`);
 }

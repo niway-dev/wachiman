@@ -6,11 +6,28 @@ on:
 permissions:
   contents: read
 jobs:
+  # Rejects hidden or lookalike characters, symlinks, submodules and forbidden workflow triggers, in
+  # seconds and before any test runs (scripts/security-gate.ts).
+  security-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - name: Check the tree
+        run: bun scripts/security-gate.ts
   # The tests run in four parallel jobs, split by scripts/test-shard.ts (why: docs/features/development-toolchain.md, Gotchas).
   # scripts/test-shard.ts splits the files by recorded time (scripts/test-timings.json) and its
   # --check step fails when a file it finds would be in no shard or in two, or when a tracked test
   # file is outside what it finds; each shard also checks that Bun ran as many files as it listed.
   tests:
+    needs: [security-gate]
     name: tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -52,7 +69,8 @@ jobs:
           # Bun must have run as many files as this shard listed (a count; it is what its summary reports).
           grep -Eq "across ${#files[@]} files?\." "$RUNNER_TEMP/shard.log" || { echo "bun did not report ${#files[@]} files" >&2; exit 1; }
   # The check named `test` stays, as one result for all shards: anything that waits on `test`
-  # (a branch rule, a reviewer) keeps working. It fails when any shard failed or was skipped.
+  # (a branch rule, a reviewer) keeps working. It fails when any shard failed or was skipped, which
+  # is also what happens when the security gate fails.
   test:
     needs: tests
     if: always()
@@ -91,6 +109,7 @@ jobs:
       - name: Lint, and compare with the baseline
         run: bun run lint
   typecheck:
+    needs: [security-gate]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -106,6 +125,7 @@ jobs:
         run: bun run check
   # The built usage store and its type check: "The usage store is built ahead of time and committed" in docs/features/usage-store-build.md.
   usage:
+    needs: [security-gate]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -163,6 +183,7 @@ jobs:
   # `container:` image, so bump both by hand. The offline checks use an empty cache and a closed
   # registry port; only `--bundled-bun` and the Bun install read the registry.
   package:
+    needs: [security-gate]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     container: node:22-bookworm@sha256:7702d8aa4d5910871692af4480eb3ba86f23047a6417a44d857d06c95d060d3f

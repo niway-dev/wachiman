@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { inertText } from "./inert";
 
-const ZWSP = "​";
+const ZWSP = "\u200b";
 
 describe("inertText references", () => {
   test("an issue or pull request reference is broken so GitHub does not cross-reference or close it", () => {

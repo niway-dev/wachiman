@@ -93,9 +93,9 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
   included, runs with the consumer's key before the consumer has read it, and one account with
   repository admin rights (or one leaked release token) can move `v1` and change what every `@v1`
   consumer runs ([#8](https://github.com/niway-dev/wachiman/issues/8)). To hold one version, pin an
-  exact release tag (`v1.3.0`). A tag ruleset on `v*` is meant to stop exact tags being moved or
-  deleted. That ruleset is a GitHub setting that nothing in this repository's files proves, and
-  [docs/releasing.md](docs/releasing.md) records that a repository admin can bypass it (the release
+  exact release tag (`v1.3.0`). A tag ruleset on `v*` stops exact tags being moved or
+  deleted. It is a GitHub setting, not a file in this repository; it was read as active on 2026-12-27,
+  and a repository admin can bypass it ([docs/releasing.md](docs/releasing.md); the release
   process uses that bypass to move `v1`). So a maintainer with admin rights keeps the ability to move
   an exact tag, and a consumer who pins one trusts this project's maintainer not to. A full commit
   SHA cannot be moved this way; it is the stronger pin, at the cost of a less readable caller file.
@@ -113,6 +113,16 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
   with Claude Code, npm's metadata proves the download matches what was published, not that the
   publisher is trustworthy (see
   [docs/providers/opencode.md](docs/providers/opencode.md#ci-authentication-and-the-reusable-workflow)).
+
+- **Changes to this repository.** Before the test shards, `typecheck`, `usage` and `package` jobs,
+  CI runs `scripts/security-gate.ts`, which rejects hidden characters, letters in code that can pass
+  for ASCII ones, symlinks, submodules, and the triggers `pull_request_target` and `workflow_run`;
+  those jobs do not start if it fails. It runs from the pull request's own copy, so a change to the
+  gate needs a human reader: [`.github/CODEOWNERS`](.github/CODEOWNERS) requests the maintainer's
+  review on it and on the paths that handle credentials, CI and releases. Requiring code-owner
+  review and passing CI checks before a merge is a hosted ruleset on `main`; on 2026-12-27 it was
+  active (1 approving review, code-owner review, and the CI status checks, with a pull-request
+  bypass for repository admins).
 
 This is not a sandbox. Managed Claude Code settings on the runner still apply, and self-hosted
 runners with managed settings are unsupported until tested.
@@ -215,8 +225,9 @@ flags, but the reusable workflow is the preferred install.
 
 ## What is unverified
 
-- That the `v*` tag ruleset exists as described and who can bypass it. It is a hosted setting, not
-  something the repository's files or tests show.
+- That the `v*` tag ruleset stays as it is. On 2026-12-27 it was active (no update, deletion or
+  force-push of a `v*` tag), with a bypass for repository admins. It is a hosted setting, so no file or
+  test here would show a later change.
 - That Bun's `--no-env-file` and `--config=` keep out every runtime file. Only `bunfig.toml`
   `preload` and `.env` are tested (on the pinned Bun, `test/bun-isolation.test.ts`); other files Bun can
   read from a working directory are avoided by never using the head as one, not by a test.

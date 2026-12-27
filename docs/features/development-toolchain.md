@@ -8,6 +8,7 @@ paths:
   - scripts/ratchet.ts
   - scripts/ratchet-baseline.json
   - scripts/test-shard.ts
+  - scripts/security-gate.ts
   - scripts/ci-install.sh
   - .github/workflows/ci.yml
   - .git-blame-ignore-revs
@@ -42,9 +43,14 @@ although the code already had lint diagnostics and type errors. The runtime cons
   that crashes exits 2 and never passes as clean. `bun run lint` and `bun run check` are the
   ratcheted gates; `lint:raw` and `check:raw` show everything; `ratchet:update` rewrites the
   baseline.
-- **CI** (`.github/workflows/ci.yml`). Three jobs, `format`, `lint` and `typecheck`, run beside the
-  test shards without waiting for them. Actions are pinned by SHA. The aggregate `test` check means
-  the shards passed.
+- **CI** (`.github/workflows/ci.yml`). `format`, `lint` and `actionlint` run beside `security-gate`;
+  the test shards, `typecheck`, `usage` and `package` wait for `security-gate`. Actions are pinned
+  by SHA. The aggregate `test` check means the shards passed.
+- **Security gate.** The `security-gate` job runs `scripts/security-gate.ts` over every tracked file, and
+  the test shards, `typecheck`, `usage` and `package` jobs wait for it: when it fails they are skipped
+  and `test` fails. The rules are in the script; what it protects is in [SECURITY.md](../../SECURITY.md).
+  Accented Latin and CJK letters are allowed in tests and fixtures, and U+FE0F after an emoji, because
+  existing files use them.
 - **Test shards.** `scripts/test-shard.ts` packs test files greedily, slowest first, into four
   shards by the recorded seconds in `scripts/test-timings.json`; a file with no timing gets the
   median. `--check` fails unless every test file is in exactly one shard.

@@ -72,7 +72,7 @@ const snapshot = (
 
 describe("sanitizeHeadline", () => {
   test("strips ANSI and OSC sequences, control, invisible, tag, and bidi characters, and collapses whitespace", () => {
-    const dirty = `${ESC}[31mRed${ESC}[0m  and\n\ttabs ${ESC}]8;;https://evil.example${BEL}click${ESC}]8;;${BEL} \u061c\u2060\u00ad\u034f\u180e\u{e0041}‮evil\u0007\u009b`;
+    const dirty = `${ESC}[31mRed${ESC}[0m  and\n\ttabs ${ESC}]8;;https://evil.example${BEL}click${ESC}]8;;${BEL} \u061c\u2060\u00ad\u034f\u180e\u{e0041}\u202eevil\u0007\u009b`;
     expect(sanitizeHeadline(dirty)).toBe("Red and tabs click evil");
   });
 
@@ -117,7 +117,7 @@ describe("validateReleaseUrl", () => {
     "https://wachiman.dev:8443/x",
     "https://wachiman.dev/x y",
     `https://wachiman.dev/${ESC}[31m`,
-    "https://wachiman.dev/‮x",
+    "https://wachiman.dev/\u202ex",
     "not a url",
     "",
   ])("rejects %j", (value) => {
