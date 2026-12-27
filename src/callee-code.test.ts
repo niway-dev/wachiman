@@ -382,4 +382,10 @@ test("handles ++/-- diff lines without drift, matches .js->.ts ESM imports, and 
   expect(incomplete.resolved).toBe(0);
   // Both removed and added targets re-query because outputCut was not cached.
   expect(calls).toBe(2);
+
+  // Deleted file hunk (`+0,0`) still extracts removed calls without dropping them.
+  const deletedTargets = await extractCalleeTargets(dir, [
+    { filename: "src/deleted.ts", status: "removed", patch: "@@ -1,2 +0,0 @@\n-if (!checkAuth(req)) return;\n-helperFn(1);" },
+  ]);
+  expect(deletedTargets.map((t) => `${t.kind}:${t.name}`)).toEqual(expect.arrayContaining(["removed:checkAuth", "removed:helperFn"]));
 });

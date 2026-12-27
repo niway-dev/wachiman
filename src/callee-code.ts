@@ -548,14 +548,16 @@ export async function extractCalleeTargets(headDir: string, files: readonly Encl
     if (!file.patch || !CODE_FILE.test(file.filename) || SECRET_FILE.test(file.filename)) continue;
 
     let next = 0;
+    let inHunk = false;
     const changedTextLines: string[] = [];
     for (const row of file.patch.split("\n")) {
       const hunk = row.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
       if (hunk) {
         next = Number(hunk[1]);
+        inHunk = true;
         continue;
       }
-      if (next === 0) continue;
+      if (!inHunk) continue;
       if (row.startsWith("+")) {
         const content = row.slice(1);
         const lineNo = next++;
