@@ -46,11 +46,12 @@ describe("isGeneratedPath", () => {
     }
   });
 
-  test("build output the engine excludes by default is generated, at any depth", () => {
+  test("build output the engine excludes by default is generated", () => {
     for (const p of [
       "dist/app.js",
       "packages/web/dist/index.d.ts",
       "build/main.css",
+      "build/nested/out.js",
       "apps/api/out/server.js",
       "public/app.js.map",
       "worker-configuration.d.ts",
@@ -70,7 +71,7 @@ describe("isGeneratedPath", () => {
       "**/pnpm-lock.yaml": "pnpm-lock.yaml",
       "**/*.lock": "tools/custom.lock",
       "**/dist/**": "a/dist/x.js",
-      "**/build/**": "build/x.js",
+      "build/**": "build/x.js",
       "**/out/**": "out/x.js",
       "**/*.min.js": "a/x.min.js",
       "**/*.map": "a/x.js.map",
@@ -92,6 +93,9 @@ describe("isGeneratedPath", () => {
       "docs/generated-docs.md",
       "src/distance.ts",
       "src/builder/a.ts",
+      "internal/build/plan.go",
+      "src/build/index.ts",
+      "packages/cli/build/config.ts",
       "src/map.ts",
     ]) {
       expect(isGeneratedPath(p)).toBe(false);

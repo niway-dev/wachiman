@@ -66,8 +66,10 @@ const patchOf = (n: number) => `@@ -0,0 +1,${n} @@\n${Array.from({ length: n }, 
 /** A pull request that changes the given files; each exists at the head with ten lines. */
 function prInput(paths: string[], over: { title?: string; description?: string } = {}): ReviewInput {
   const headDir = mkdtempSync(join(tmpdir(), "conf-head-"));
-  mkdirSync(join(headDir, "src"));
-  for (const p of paths) writeFileSync(join(headDir, p), TEN_LINES);
+  for (const p of paths) {
+    mkdirSync(join(headDir, p, ".."), { recursive: true });
+    writeFileSync(join(headDir, p), TEN_LINES);
+  }
   const input: ReviewInput = structuredClone(prFixture);
   delete input.since;
   input.change = {
@@ -158,12 +160,21 @@ describe("what the review did not read or finish", () => {
     input.files = [
       ...input.files,
       { filename: "dist/app.js", additions: 5, deletions: 5, patch: patchOf(5) },
-      { filename: "packages/web/build/main.css", additions: 5, deletions: 5, patch: patchOf(5) },
+      { filename: "build/main.css", additions: 5, deletions: 5, patch: patchOf(5) },
       { filename: "app.js.map", additions: 5, deletions: 5, patch: patchOf(5) },
       { filename: "src/__snapshots__/upload.test.ts.snap", additions: 5, deletions: 5, patch: patchOf(5) },
     ];
     const provider = new FakeProvider([TWO_CLAIMS, batchOf(paths)]);
     expect((await reviewChange(input, graded(), deps(provider))).fidelity).toMatchObject({ grade: "A", unexplainedFiles: [] });
+  });
+
+  test("nested source folder named build/ is reviewed and not silently excused as generated", async () => {
+    const allPaths = [...paths, "internal/build/plan.go"];
+    const input = prInput(allPaths);
+    const provider = new FakeProvider([TWO_CLAIMS, batchOf(allPaths)]);
+    const f = (await reviewChange(input, graded(), deps(provider))).fidelity!;
+    expect(f.unexplainedFiles).toEqual(["internal/build/plan.go"]);
+    expect(f.grade).toBe("B");
   });
 
   test("a lockfile alone beside two confirmed claims keeps A", async () => {

@@ -693,10 +693,14 @@ Built-in patterns (`DEFAULT_EXCLUDE` in `src/engine.ts`):
 
 ```text
 **/bun.lock   **/package-lock.json   **/yarn.lock   **/pnpm-lock.yaml   **/*.lock
-**/dist/**    **/build/**            **/out/**
+**/dist/**    build/**               **/out/**
 **/*.min.js   **/*.map               **/*.snap       **/*.generated.*
 **/worker-configuration.d.ts
 ```
+
+`build/**` matches repository-root `build/` output only, so hand-written source packages such as
+`internal/build/` or `src/build/` are still reviewed. Add a nested pattern like `packages/web/build/**`
+to `WACHIMAN_EXCLUDE` if your repository commits compiled output under a subdirectory.
 
 `WACHIMAN_EXCLUDE` adds to this list; it cannot remove or override a built-in pattern. Patterns
 are matched with `Bun.Glob` against each changed file's repository-relative path. Write them the

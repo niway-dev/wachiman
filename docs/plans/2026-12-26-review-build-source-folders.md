@@ -1,26 +1,19 @@
 # Plan: Stop Skipping Source Folders Named `build` During Review
 
-Status: **queued** (draft PR 4 of 4 from the 2026-12-26 severe-recall track).
+Status: **implemented** (PR 4 of 4 from the 2026-12-26 severe-recall track).
 
 ## Problem
 
-`src/engine.ts` currently includes `"**/build/**"` in its default ignored-file patterns. That drops real hand-written source directories named `build` — such as `internal/build/`, `src/build/`, or `packages/cli/build/` — as if they were compiled output.
+`src/engine.ts` included `"**/build/**"` in `DEFAULT_EXCLUDE`, `src/fidelity/rules.ts` treated any `build/` segment as generated, and `src/evidence.ts` / `src/evidence-search.ts` excluded `build/` at any depth during call-site search. That dropped real hand-written source directories named `build` — such as `internal/build/`, `src/build/`, `cmd/build/`, or `packages/cli/build/` — as if they were compiled output.
 
-In Validation Bench `work`, this rule hid changed source code and caused the engine to skip a known bug ([LESSONS.md](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-12-23-validation-bench/LESSONS.md#review-source-folders-named-build)).
+Meanwhile, `src/context-graph/indexable.ts` already distinguishes root build output (`build/`) from nested source packages (see `src/context-graph/indexable.test.ts`, which keeps `internal/build/plan.go` and `web/build/index.ts` while ignoring `build/gen.go`).
 
-Meanwhile, `src/context-graph/indexable.ts` already distinguishes root/output build folders from nested source packages (see `src/context-graph/indexable.test.ts`, which keeps `internal/build/plan.go` and `web/build/index.ts` while ignoring `build/gen.go`).
+## Solution
 
-## Goal
+Align review filtering, PR-confidence generated-path rules, and call-site evidence search with `indexable.ts` so only repository-root `build/` is excluded by default:
 
-Replace the blanket `"**/build/**"` exclusion in review file filtering with a rule that keeps source directories named `build` while still skipping genuine build artifacts/output directories (and respecting `.gitignore` / `.wachiman.yml` `ignore`).
-
-## Expected Integration Points
-
-- `src/engine.ts` — update the default ignore pattern list around `"**/build/**"`.
-- `src/fidelity/rules.test.ts`, `src/pr-confidence.fake.test.ts`, `src/evidence-search.test.ts` — audit and update any tests asserting blanket `**/build/**` ignoring.
-- Add targeted tests covering source files under `src/build/`, `internal/build/`, `cmd/build/` vs generated output under root `build/` or `.min.js` / compiled artifacts.
-
-## Verification Plan
-
-- Run targeted unit tests (`bun test:changed`) and check no false positives on genuine compiled output in existing test fixtures.
-- Confirm the previously hidden source path is now included in review batches without adding generated build noise.
+- `src/engine.ts` — change `"**/build/**"` to `"build/**"` in `DEFAULT_EXCLUDE`.
+- `src/fidelity/rules.ts` — move `"build"` from `GENERATED_DIRS` to `GENERATED_ROOT_DIRS` so nested source folders named `build/` are not silently excused as generated files.
+- `src/evidence.ts` & `src/evidence-search.ts` — split `"build"` into `EXCLUDED_ROOT_DIRS`, excluding `:(exclude)build/*` in `git grep` and `--glob !/build/` in `rg` while keeping nested `build/` packages searchable with byte-identical parity between both backends.
+- `docs/configuration.md` — document root-only `build/**` and how to exclude nested committed build output via `WACHIMAN_EXCLUDE`.
+- Tests in `src/engine.test.ts`, `src/fidelity/rules.test.ts`, `src/pr-confidence.fake.test.ts`, `src/evidence.test.ts`, and `src/evidence-search.test.ts`.

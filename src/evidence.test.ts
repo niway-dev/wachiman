@@ -228,6 +228,8 @@ describe("collectEvidence", () => {
     expect(args.slice(0, 7)).toEqual(["grep", "-n", "-I", "-w", "-F", "--no-color", "-e"]);
     expect(args).toContain("*.tsx");
     expect(args).toContain(":(exclude)node_modules/*");
+    expect(args).toContain(":(exclude)build/*");
+    expect(args).not.toContain(":(exclude)*/build/*");
   });
 
   test("keeps at most six call sites, production before tests, and marks the entry truncated", () => {

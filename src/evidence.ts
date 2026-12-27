@@ -511,10 +511,16 @@ export function readHeadLines(repoDir: string, path: string): string[] | null {
 export const defaultEvidenceIo: EvidenceIo = { git: spawnGit, readLines: readHeadLines, now: Date.now };
 
 /** Directories (at any depth) and file patterns the search skips; both backends read these lists. */
-export const EXCLUDED_DIRS = ["node_modules", "dist", "build", ".next", "vendor"] as const;
+export const EXCLUDED_DIRS = ["node_modules", "dist", ".next", "vendor"] as const;
+/** Directories skipped only at the repository root: nested `internal/build/` or `src/build/` are often source packages. */
+export const EXCLUDED_ROOT_DIRS = ["build"] as const;
 export const EXCLUDED_FILES = ["*.min.js", "*.d.ts"] as const;
 
-const EXCLUDED_PATHS = [...EXCLUDED_DIRS.flatMap((d) => [`${d}/*`, `*/${d}/*`]), ...EXCLUDED_FILES];
+const EXCLUDED_PATHS = [
+  ...EXCLUDED_DIRS.flatMap((d) => [`${d}/*`, `*/${d}/*`]),
+  ...EXCLUDED_ROOT_DIRS.map((d) => `${d}/*`),
+  ...EXCLUDED_FILES,
+];
 
 const grepArgs = (symbol: string) => [
   "grep",

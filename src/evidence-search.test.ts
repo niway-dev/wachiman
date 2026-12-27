@@ -367,7 +367,7 @@ describe("ripgrepArgs", () => {
         "*.go",
         "!node_modules/",
         "!dist/",
-        "!build/",
+        "!/build/",
         "!.next/",
         "!vendor/",
         "!.git/",
@@ -1172,6 +1172,30 @@ describe("differential: ripgrep and git grep give the same evidence", () => {
     expect(rgText).toBe(gitText);
     const files = viaGit.doc.symbols[0].call_sites.map((c) => c.file).sort();
     expect(files).toEqual(["c.js", "f.ts"]);
+    expect(rg.doc.symbols[0].call_sites.map((c) => c.file).sort()).toEqual(files);
+  });
+
+  withRipgrep("root build/ is skipped while nested source folders named build/ are searched identically", async () => {
+    const repo = temp("evidence-build-dir-");
+    const git = (...args: string[]) => {
+      const run = Bun.spawnSync(["git", ...args], { cwd: repo, stderr: "pipe" });
+      if (run.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${run.stderr.toString()}`);
+    };
+    const write = (path: string, text: string) => {
+      mkdirSync(join(repo, path, ".."), { recursive: true });
+      writeFileSync(join(repo, path), text);
+    };
+    write("build/out.ts", "formatDuration(1)\n");
+    write("build/sub/out.ts", "formatDuration(2)\n");
+    write("internal/build/plan.go", "package build\nfunc run() { formatDuration(3) }\n");
+    write("src/build/index.ts", "formatDuration(4)\n");
+    git("init", "-q");
+    git("add", "-A", "-f");
+    const plan = { symbols: [sym("formatDuration")], omitted: [] };
+    const { git: viaGit, rg, gitText, rgText } = await bothBackends(repo, plan, [], ["formatDuration"]);
+    expect(rgText).toBe(gitText);
+    const files = viaGit.doc.symbols[0].call_sites.map((c) => c.file).sort();
+    expect(files).toEqual(["internal/build/plan.go", "src/build/index.ts"]);
     expect(rg.doc.symbols[0].call_sites.map((c) => c.file).sort()).toEqual(files);
   });
 

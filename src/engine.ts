@@ -578,7 +578,8 @@ export const DEFAULT_EXCLUDE = [
   "**/pnpm-lock.yaml",
   "**/*.lock",
   "**/dist/**",
-  "**/build/**",
+  // Repository-root build output only: nested `internal/build/`, `src/build/`, etc. are often hand-written source.
+  "build/**",
   "**/out/**",
   "**/*.min.js",
   "**/*.map",

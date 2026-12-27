@@ -32,10 +32,12 @@ const LOCKFILES = new Set([
   "packages.lock.json",
 ]);
 
-// Generated is decided by path alone. `dist`, `build`, `out`, `*.map` and `worker-configuration.d.ts`
-// are skipped by the engine by default; `generated/`, `__generated__/`, `*.pb.go`, `*_pb2.py` and
-// `*.min.css` are reviewed but still trusted by their path, because a generator owns those names.
-const GENERATED_DIRS = new Set(["generated", "__generated__", "dist", "build", "out"]);
+// Generated is decided by path alone. `dist`, root `build/`, `out`, `*.map` and
+// `worker-configuration.d.ts` are skipped by the engine by default; `generated/`, `__generated__/`,
+// `*.pb.go`, `*_pb2.py` and `*.min.css` are reviewed but still trusted by their path, because a
+// generator owns those names. Nested `internal/build/` or `src/build/` folders are ordinary source.
+const GENERATED_DIRS = new Set(["generated", "__generated__", "dist", "out"]);
+const GENERATED_ROOT_DIRS = new Set(["build"]);
 const GENERATED_NAME = [
   /\.generated\.[^./]+$/,
   /\.pb\.go$/,
@@ -73,8 +75,14 @@ const withoutExtension = (name: string) => (name.includes(".") ? name.slice(0, n
 
 export const isLockfile = (path: string): boolean => LOCKFILES.has(baseName(path)) || baseName(path).endsWith(".lock");
 
-export const isGeneratedPath = (path: string): boolean =>
-  dirSegments(path).some((s) => GENERATED_DIRS.has(s)) || GENERATED_NAME.some((re) => re.test(baseName(path)));
+export const isGeneratedPath = (path: string): boolean => {
+  const dirs = dirSegments(path);
+  return (
+    dirs.some((s) => GENERATED_DIRS.has(s)) ||
+    (dirs.length > 0 && GENERATED_ROOT_DIRS.has(dirs[0]!)) ||
+    GENERATED_NAME.some((re) => re.test(baseName(path)))
+  );
+};
 
 export function isTestPath(path: string): boolean {
   const name = baseName(path);

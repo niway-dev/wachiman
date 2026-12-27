@@ -34,6 +34,7 @@ import {
   buildReview,
   commentableLines,
   coverageGaps,
+  DEFAULT_EXCLUDE,
   filterFiles,
   headContent,
   isBinaryAtHead,
@@ -313,6 +314,38 @@ describe("filterFiles", () => {
   test("keeps only the requested paths when the review is scoped", () => {
     const { kept } = filterFiles(files, ["bun.lock"], ["apps/api/src/main"]);
     expect(kept.map((f) => f.filename)).toEqual(["apps/api/src/main/index.ts"]);
+  });
+
+  test("DEFAULT_EXCLUDE skips root build/ output while keeping nested source folders named build/", () => {
+    const mixed = [
+      file("build/app.js", 20),
+      file("build/nested/bundle.js", 20),
+      file("internal/build/plan.go", 20),
+      file("src/build/index.ts", 20),
+      file("cmd/build/main.go", 20),
+      file("packages/cli/build/config.ts", 20),
+      file("builder/app.js", 20),
+      file("apps/web/dist/index.js", 20),
+      file("src/app.min.js", 20),
+      file("src/types.generated.ts", 20),
+      file("bun.lock", 20),
+    ];
+    const { kept, dropped } = filterFiles(mixed, DEFAULT_EXCLUDE, []);
+    expect(kept.map((f) => f.filename)).toEqual([
+      "internal/build/plan.go",
+      "src/build/index.ts",
+      "cmd/build/main.go",
+      "packages/cli/build/config.ts",
+      "builder/app.js",
+    ]);
+    expect(dropped.map((f) => f.filename)).toEqual([
+      "build/app.js",
+      "build/nested/bundle.js",
+      "apps/web/dist/index.js",
+      "src/app.min.js",
+      "src/types.generated.ts",
+      "bun.lock",
+    ]);
   });
 });
 

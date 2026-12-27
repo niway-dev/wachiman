@@ -54,6 +54,7 @@ import { join } from "node:path";
 import {
   EXCLUDED_DIRS,
   EXCLUDED_FILES,
+  EXCLUDED_ROOT_DIRS,
   SOURCE_EXTENSIONS,
   addedLinesOf,
   planEvidence,
@@ -106,6 +107,7 @@ export const ripgrepArgs = (patternFile: string): string[] => [
   // Later globs win: the extensions first, then the exclusions, the way the pathspecs read.
   ...SOURCE_EXTENSIONS.flatMap((e) => ["--glob", `*.${e}`]),
   ...[...EXCLUDED_DIRS, ".git"].flatMap((d) => ["--glob", `!${d}/`]),
+  ...EXCLUDED_ROOT_DIRS.flatMap((d) => ["--glob", `!/${d}/`]),
   ...EXCLUDED_FILES.flatMap((f) => ["--glob", `!${f}`]),
   ".",
 ];
