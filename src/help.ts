@@ -964,7 +964,7 @@ const prTemplatePageRoot: Page = {
     ),
     check: prTemplatePage(
       checkUsage,
-      "Check a PR description against the template: headings and their order, the status rows, Needs you, the Risk floor, the footer commit, and the breaking-change marker. Findings go to stderr.",
+      "Check a PR description against the template: headings and their order, the status rows, Needs you, the Risk floor, the footer commit, the breaking-change marker, and release-please override directives. Findings go to stderr.",
       [
         ["<file>", "A description on disk; needs --title. The template is read from the working tree"],
         ["--pr <n>", "Read title, body, head, commits and files through gh; the template is read at the PR's head commit"],

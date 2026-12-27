@@ -204,6 +204,37 @@ describe("parseCommand", () => {
     expect(parseCommand("@aXb review", "@a.b")).toBeNull();
   });
 
+  test("a command inside a quote is not a command", () => {
+    for (const body of [
+      "> /wachiman review",
+      ">/wachiman review --force",
+      "> @claude review",
+      "> @claude why is this async?",
+      "> > /wachiman review",
+      ">> /wachi review",
+      "  \t> /wachiman review",
+      "> first line\r\n> /wachiman review\r\n",
+      "I agree with this:\n\n> /wachiman review\n\nbut not today",
+      "> /wachiman remember 4c1e9a2",
+    ]) {
+      expect(parseCommand(body), body).toBeNull();
+    }
+    expect(parseCommand("> @reviewer review", "@reviewer")).toBeNull();
+  });
+
+  test("a real command before or after a quote still counts, with its own arguments", () => {
+    expect(parseCommand("> /wachiman review old/\n\n/wachiman review src/")).toEqual({ kind: "review", paths: ["src/"], force: false });
+    expect(parseCommand("> @claude review\r\n\r\n@claude why is this async?")).toEqual({ kind: "answer" });
+    expect(parseCommand("> > nested\n/wachiman review")).toEqual({ kind: "review", paths: [], force: false });
+    expect(parseCommand("/wachiman review docs/\n\n> /wachiman review src/")).toEqual({ kind: "review", paths: ["docs/"], force: false });
+    // A `>` that does not start the line is not a quote.
+    expect(parseCommand("a > b, so /wachiman review")).toEqual({ kind: "review", paths: [], force: false });
+  });
+
+  test("a command in a fenced block is read as before", () => {
+    expect(parseCommand("```\n/wachiman review src/\n```")).toEqual({ kind: "review", paths: ["src/"], force: false });
+  });
+
   test("reads only the first line, so a trailing sentence is not a path", () => {
     expect(parseCommand("/wachiman review again\n\nthanks")).toEqual({
       kind: "review",

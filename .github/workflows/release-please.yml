@@ -159,6 +159,9 @@ jobs:
     if: ${{ needs.release-please.outputs.release_created == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      # The hash of the tarball as packed, before anything installed or ran it. `publish` checks it.
+      tarball_sha256: ${{ steps.pack.outputs.sha256 }}
     permissions:
       contents: read
     steps:
@@ -184,16 +187,28 @@ jobs:
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           test "$(node -p "require('./package.json').version")" = "$EXPECTED_VERSION"
           test "$(node -p "require('./package.json').name")" = "wachiman"
-      - name: Pack the tarball
+      - name: Pack the tarball and record its hash
+        id: pack
         run: |
           mkdir dist
           npm pack --pack-destination dist --ignore-scripts
+          sha256="$(sha256sum dist/wachiman-*.tgz | cut -d ' ' -f 1)"
+          # Exactly one hash: no tarball, or two of them, stops here.
+          [[ "$sha256" =~ ^[0-9a-f]{64}$ ]] || { echo "expected one tarball, got: $sha256" >&2; exit 1; }
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
       - name: Install the exact tarball, with Bun and without
         run: |
           tarball="$(ls dist/wachiman-*.tgz)"
           scripts/verify-package.sh --tarball "$tarball" --without-bun
           scripts/verify-package.sh --tarball "$tarball"
-          sha256sum "$tarball" | tee -a "$GITHUB_STEP_SUMMARY"
+      # The step above ran the package and its dependencies next to the tarball.
+      - name: The tarball is still the one that was packed
+        env:
+          EXPECTED_SHA256: ${{ steps.pack.outputs.sha256 }}
+        run: |
+          tarball="$(ls dist/wachiman-*.tgz)"
+          echo "$EXPECTED_SHA256  $tarball" | sha256sum --check --strict
+          echo "$EXPECTED_SHA256  $tarball" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wachiman-tarball
@@ -220,6 +235,12 @@ jobs:
         with:
           name: wachiman-tarball
           path: dist
+      - name: The downloaded tarball is the one `verify` packed
+        env:
+          EXPECTED_SHA256: ${{ needs.verify.outputs.tarball_sha256 }}
+        run: |
+          tarball="$(ls dist/wachiman-*.tgz)"
+          echo "$EXPECTED_SHA256  $tarball" | sha256sum --check --strict
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24

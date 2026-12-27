@@ -99,8 +99,8 @@ The `verify-tests` and `verify` jobs re-run the tests and `scripts/verify-packag
 | Job | What it does | Authority |
 | --- | --- | --- |
 | `verify-tests` | Four jobs, one per shard (`scripts/test-shard.ts`, as in `ci.yml`): checks out the tagged SHA, checks `package.json` name and version, checks every test file is in exactly one shard, runs that shard's tests | `contents: read` |
-| `verify` | `needs: [release-please, verify-tests]`; checks out the tagged SHA, checks `package.json` name and version, runs `npm pack`, runs `scripts/verify-package.sh` on that tarball with and without Bun, uploads the tarball | `contents: read` |
-| `publish` | `needs: [release-please, verify]`; downloads that tarball, checks its version, requires npm 11.5.1 or later, runs `npm publish <tarball> --provenance --access public` (`--tag next` for a pre-release version) | `id-token: write`, environment `npm` |
+| `verify` | `needs: [release-please, verify-tests]`; checks out the tagged SHA, checks `package.json` name and version, runs `npm pack` and records the tarball's SHA-256, runs `scripts/verify-package.sh` on that tarball with and without Bun, checks the hash did not change, uploads the tarball | `contents: read` |
+| `publish` | `needs: [release-please, verify]`; downloads that tarball, checks its SHA-256 against the one `verify` recorded, checks its version, requires npm 11.5.1 or later, runs `npm publish <tarball> --provenance --access public` (`--tag next` for a pre-release version) | `id-token: write`, environment `npm` |
 
 There is no `NPM_TOKEN` secret. npm accepts the workflow's OpenID Connect identity
 (trusted publishing), and the provenance statement names the workflow run and the tagged commit.

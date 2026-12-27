@@ -5,12 +5,12 @@
  * locked entries (the Risk row, `## Needs you`, the Wachiman block and the footer) come from the
  * catalog, so a repository's `.github/pr-template.json` can never remove them.
  *
- * `breaking-change` and `adr-bare-number` are not template rules: they run on every description.
+ * `breaking-change`, `release-directive` and `adr-bare-number` are not template rules: they run on every description.
  * This checks structure, not truth.
  *
  * The inside of the Wachiman block is Wachiman's own text (a grade, a table, `<details>` with
- * plain summaries), so the structural rules do not read it; `breaking-change` does, because a
- * squash merge copies the whole body.
+ * plain summaries), so the structural rules do not read it; `breaking-change` and `release-directive` do,
+ * because a squash merge copies the whole body and release-please reads it.
  */
 import {
   loadCatalog,
@@ -34,6 +34,7 @@ export const FINDING_CODES = [
   "needs-you-empty",
   "adr-bare-number",
   "breaking-change",
+  "release-directive",
   "risk-unstated",
   "risk-unverified",
   "risk-below-floor",
@@ -91,6 +92,11 @@ const ADR_REF = /\bADRs?[ -]?#?\d+\b/i;
 const LINK = /\[([^\]]*)\]\(([^)\s]*)(?:\s+"[^"]*")?\)/g;
 const FENCE_BLOCK = /^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[^\n]*$/gm;
 const BREAKING = /BREAKING[ -]CHANGE/;
+/**
+ * What release-please obeys when it reads a merged pull request: the override markers (it splits the body on
+ * these exact strings, wherever they are) and the version footer (any letter case, `:` or ` #` before the value).
+ */
+const RELEASE_DIRECTIVE = /(?:BEGIN|END)_(?:COMMIT|VERSION)_OVERRIDE|\b[Rr][Ee][Ll][Ee][Aa][Ss][Ee]-[Aa][Ss](?:[ \t]*:|[ \t]+#)/g;
 const BANG_TITLE = /^[a-z]+(\([^)]*\))?!:/i;
 
 /** The letters left once ADR numbers and everything that is not a letter are gone. */
@@ -294,6 +300,14 @@ export function checkDescription(input: CheckInput): CheckResult {
         );
       }
     });
+  }
+
+  // release-please directives, comments included; `allowBreaking` does not lift this
+  for (const directive of new Set([...raw.matchAll(RELEASE_DIRECTIVE)].map((m) => m[0]))) {
+    add(
+      "release-directive",
+      `the body contains ${JSON.stringify(directive)}; release-please commit and version override directives are not allowed in a PR description (comments and code blocks count: release-please reads the raw body and would rewrite the changelog or the next version); remove it or describe it in other words`,
+    );
   }
 
   // the risk row against the computed floor

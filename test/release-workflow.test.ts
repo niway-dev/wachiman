@@ -51,6 +51,37 @@ describe("release-please.yml", () => {
     expect(steps.indexOf("verify-package.sh")).toBeLessThan(steps.indexOf("upload-artifact"));
   });
 
+  test("the tarball's hash is taken when it is packed and checked before the upload and before the publish", () => {
+    const at = (job: { steps: { uses?: string; run?: string }[] }, what: string) => {
+      const i = job.steps.findIndex((s) => `${s.uses ?? ""}\n${s.run ?? ""}`.includes(what));
+      expect(i, what).toBeGreaterThan(-1);
+      return i;
+    };
+    const CHECK = 'echo "$EXPECTED_SHA256  $tarball" | sha256sum --check --strict';
+
+    // In the step that packs, so nothing that runs the package can come between the two.
+    const pack = verify.steps[at(verify, "npm pack")];
+    expect(pack.id).toBe("pack");
+    expect(pack.run.indexOf("npm pack")).toBeLessThan(pack.run.indexOf("sha256sum dist/wachiman-*.tgz"));
+    expect(pack.run).toContain('echo "sha256=$sha256" >> "$GITHUB_OUTPUT"');
+    expect(pack.run).not.toContain("verify-package.sh");
+
+    expect(at(verify, "npm pack")).toBeLessThan(at(verify, "verify-package.sh"));
+    expect(at(verify, "verify-package.sh")).toBeLessThan(at(verify, CHECK));
+    expect(at(verify, CHECK)).toBe(at(verify, "actions/upload-artifact") - 1);
+    expect(verify.steps[at(verify, CHECK)].env.EXPECTED_SHA256).toBe("${{ steps.pack.outputs.sha256 }}");
+
+    expect(verify.outputs.tarball_sha256).toBe("${{ steps.pack.outputs.sha256 }}");
+    expect(at(publish, "actions/download-artifact")).toBeLessThan(at(publish, CHECK));
+    expect(at(publish, CHECK)).toBeLessThan(at(publish, "npm publish"));
+    expect(publish.steps[at(publish, CHECK)].env.EXPECTED_SHA256).toBe("${{ needs.verify.outputs.tarball_sha256 }}");
+    for (const job of [verify, publish]) {
+      const check = job.steps[at(job, CHECK)];
+      expect(check.if).toBeUndefined();
+      expect(check["continue-on-error"]).toBeUndefined();
+    }
+  });
+
   test("publish uploads the verified tarball with provenance and requires npm 11.5.1 or later", () => {
     const steps = stepText(publish);
     expect(steps).toContain("download-artifact");

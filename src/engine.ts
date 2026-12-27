@@ -758,9 +758,13 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
 /** The keyword or an alias, as a word of its own: "docs/wachi" or "me@claude" is not a mention. */
 const mentionSource = (keyword: string) => `(?<![\\w./@-])(?:${[keyword, ...MENTION_ALIASES].map(escapeRegExp).join("|")})(?![\\w-])`;
 
+/** A Markdown quote line, nested or not. The line break stays, so the text around the quote does not join. */
+const QUOTE_LINE = /^[^\S\r\n]*>.*$/gm;
+
 export function parseCommand(body: string, keyword = DEFAULT_MENTION): Command | null {
+  // A quoted line is someone else's text: quoting a comment that holds a command must not start a paid review.
   // Only the rest of the first line: "/wachiman review\n\nthanks" asks for a review, not a path.
-  const match = body.match(new RegExp(`${mentionSource(keyword)}(.*)`));
+  const match = body.replace(QUOTE_LINE, "").match(new RegExp(`${mentionSource(keyword)}(.*)`));
   if (!match) return null;
   const words = match[1].trim().split(/\s+/).filter(Boolean);
   const word = words[0]?.toLowerCase();

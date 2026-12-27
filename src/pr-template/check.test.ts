@@ -231,6 +231,44 @@ describe("BreakingTest", () => {
   });
 });
 
+describe("release-please directives", () => {
+  const DIRECTIVES = ["BEGIN", "END"].flatMap((edge) => ["COMMIT", "VERSION"].map((what) => `${edge}_${what}_OVERRIDE`));
+
+  test.each(DIRECTIVES)("%s fails the check, alone or in a comment", (directive) => {
+    expect(codes(`${validBody()}\n${directive}\n`)).toEqual(["release-directive"]);
+    expect(codes(`${validBody()}\n<!-- ${directive} -->\n`)).toEqual(["release-directive"]);
+  });
+
+  test.each(["Release-As: 9.9.9", "release-as: 9.9.9", "RELEASE-AS:9.9.9", "Release-As #9.9.9"])(
+    "the version footer fails in any letter case and with either separator: %s",
+    (footer) => {
+      expect(codes(`${validBody()}\n${footer}\n`)).toEqual(["release-directive"]);
+    },
+  );
+
+  test("a whole override block is one finding per directive, and the message says what to do", () => {
+    const body = `${validBody()}\nBEGIN_COMMIT_OVERRIDE\nfeat: x\n\nRelease-As: 9.9.9\nEND_COMMIT_OVERRIDE\n`;
+    const { ok, findings } = checkDescription({ body, title: TITLE, head: HEAD, template: defaultTemplate, catalog, risk: LOW });
+    expect(ok).toBe(false);
+    expect(findings.map((f) => f.code)).toEqual(["release-directive", "release-directive", "release-directive"]);
+    for (const f of findings) expect(f.message).toContain("override directives are not allowed in a PR description");
+  });
+
+  test("found in a fenced block and inside the Wachiman block, which release-please reads too", () => {
+    expect(codes(`${validBody()}\n\`\`\`\nRelease-As: 9.9.9\n\`\`\`\n`)).toEqual(["release-directive"]);
+    const inBlock = validBody().replace("<!-- wachiman:confidence:end -->", "BEGIN_COMMIT_OVERRIDE\n<!-- wachiman:confidence:end -->");
+    expect(codes(inBlock)).toEqual(["release-directive"]);
+  });
+
+  test("allowBreaking does not lift it", () => {
+    expect(codes(`${validBody()}\nRelease-As: 9.9.9\n`, { allowBreaking: true })).toEqual(["release-directive"]);
+  });
+
+  test("ordinary words about releases pass", () => {
+    expect(codes(`${validBody()}\n<!-- we ship this release as planned: today; the \`release-as\` setting stays -->\n`)).toEqual([]);
+  });
+});
+
 describe("RiskRowTest", () => {
   test("stated below computed", () => {
     expect(codes(validBody(), { risk: HIGH })).toEqual(["risk-below-floor"]);

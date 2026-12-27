@@ -67,7 +67,8 @@ Rebase, doubt and restored-line contracts: [incremental review](incremental-revi
   ([record](../research/2026-12-11-review-on-push-record.md#why-a-started-review-is-not-cancelled)).
 - **Command words:** `/wachiman` is the default (`DEFAULT_MENTION` in `src/engine.ts`); `/wachi` and
   `@claude` are always accepted, whatever `mention` says (`MENTION_ALIASES`); keywords match whole
-  words. `@agent-review` is not accepted. *Rejected:* `/wachi` as default (a second name needs a
+  words. `@agent-review` is not accepted. A command on a quoted line (`>`) is ignored, so quoting a
+  comment never starts a paid run. *Rejected:* `/wachi` as default (a second name needs a
   glossary); `@wachi` (it notifies an account); dropping old words. *Reopen when:* an old word collides
   with another tool, or a second user asks for a short command (add it as an alias, never the default).
   [Record](../research/2026-12-11-naming-record.md#the-command-words).
