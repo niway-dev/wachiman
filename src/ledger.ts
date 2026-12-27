@@ -233,6 +233,8 @@ export interface LedgerCall {
   costKnown: boolean;
   terminal_reason: string;
   auth: string;
+  /** Milliseconds from the run's reservation to the call's start. */
+  start_offset_ms?: number;
 }
 
 const b64url = (text: string) => Buffer.from(text, "utf8").toString("base64url");

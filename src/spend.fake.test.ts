@@ -269,6 +269,7 @@ const CALL_KEYS = [
   "model",
   "operation",
   "output_tokens",
+  "start_offset_ms",
   "terminal_reason",
   "turns",
 ];
@@ -440,7 +441,8 @@ describe("review() with the spend ledger", () => {
     expect(printed).toHaveLength(calls.length);
     printed.forEach((line, i) => {
       for (const key of ["repo", "pr", "trigger", "countedUsd"]) delete line[key];
-      expect(calls[i]).toEqual(line);
+      const { start_offset_ms: _, ...sent } = calls[i] as Record<string, unknown>;
+      expect(sent).toEqual(line);
     });
     // Nothing of the pull request travels: not its title, body, a path, nor a credential.
     const sent = JSON.stringify([t.reserves, t.settles]);
@@ -1295,7 +1297,14 @@ describe("the ranker's cost (AC6)", () => {
     await review(t.deps, "o/r", 7, []);
     const [row, ...more] = rows(t);
     expect(more).toEqual([]);
-    expect(row).toMatchObject({ operation: "rank", model: "jev-1.14.0", auth: "api-key", input_tokens: 2000 });
+    expect(row).toMatchObject({ operation: "rank", model: "jev-1.14.0", auth: "api-key", input_tokens: 2000, terminal_reason: "success" });
+    const line = t.logs.find((l) => l.startsWith("wachiman-cost ") && l.includes('"rank"'))!;
+    expect(JSON.parse(line.slice("wachiman-cost ".length))).toMatchObject({
+      repo: "o/r",
+      pr: 7,
+      trigger: "opened",
+      terminal_reason: "success",
+    });
     expect(row!.cost_usd).toBeGreaterThan(0);
     expect(t.settles[0]!.spentUsd).toBeCloseTo(0.1 + row!.cost_usd, 5);
     expect(Object.keys((t.settles[0]!.calls as object[]).at(-1)!).sort()).toEqual(CALL_KEYS);
@@ -1331,6 +1340,36 @@ describe("the ranker's cost (AC6)", () => {
     const on = ranked(jev(1000));
     await review(on.deps, "o/r", 7, []);
     expect(on.costs.filter((c) => c.operation !== "rank")).toHaveLength(t.costs.length);
+  });
+});
+
+describe("what a settled call says about itself", () => {
+  test("each call carries its start as an offset from the reservation", async () => {
+    const t = setup({ env: WITH_LEDGER });
+    await review(t.deps, "o/r", 7, []);
+    const calls = t.settles[0]!.calls as { start_offset_ms: number }[];
+    expect(calls.length).toBeGreaterThan(0);
+    for (const c of calls) {
+      expect(Number.isInteger(c.start_offset_ms)).toBe(true);
+      expect(c.start_offset_ms).toBeGreaterThanOrEqual(0);
+      expect(c.start_offset_ms).toBeLessThan(60_000);
+    }
+  });
+
+  test("a call that threw sends no error text", async () => {
+    const t = setup({
+      env: WITH_LEDGER,
+      script: [
+        () => {
+          throw new Error("ENOENT /home/runner/work/secret.ts");
+        },
+      ],
+    });
+    await review(t.deps, "o/r", 7, []).catch(() => {});
+    const reasons = (t.settles[0]!.calls as { terminal_reason: string }[]).map((c) => c.terminal_reason);
+    expect(reasons.length).toBeGreaterThan(0);
+    expect(new Set(reasons)).toEqual(new Set(["no result"]));
+    expect(JSON.stringify(t.settles)).not.toContain("/home/runner");
   });
 });
 

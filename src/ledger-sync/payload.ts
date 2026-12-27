@@ -4,6 +4,7 @@
  * values or short safe text, so paths, branches, SHAs, finding text and credentials never ride along.
  */
 import { UsageError } from "../config";
+import { closedTerminalReason } from "../cost";
 import { PROVIDER_AUTHS } from "../providers/types";
 
 export const INGEST_SCHEMA = 1;
@@ -221,8 +222,8 @@ function githubSlug(owner: string, repo: string): string | undefined {
 function ingestCall(run: RunSource, raw: CallSource): IngestCall {
   const cost = finite(raw.cost_usd);
   const costKnown = raw.cost_known === 1 && cost !== undefined;
-  const auth = PROVIDER_AUTHS.find((a) => a === run.credential) ?? "api-key";
-  const reason = cleanText(raw.terminal_reason, 200);
+  // The ranker (Jev) is always billed to its API key, whatever paid for the rest of the run.
+  const auth = raw.operation === "rank" ? "api-key" : (PROVIDER_AUTHS.find((a) => a === run.credential) ?? "unknown");
   return {
     operation: cleanText(raw.operation, 200),
     label: cleanText(raw.label, 200),
@@ -235,7 +236,7 @@ function ingestCall(run: RunSource, raw: CallSource): IngestCall {
     cache_write_tokens: count(raw.cache_write_tokens),
     cost_usd: costKnown ? amount(cost) : null,
     costKnown,
-    terminal_reason: reason === "" ? null : reason,
+    terminal_reason: closedTerminalReason(raw.terminal_reason),
     auth,
   };
 }

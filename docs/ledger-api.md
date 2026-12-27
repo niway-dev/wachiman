@@ -65,9 +65,11 @@ also keep the `jobKey` and the `review` counts.
 
 **Per model call** (one row per element of `calls`): `operation`, `label`, `model`, `turns`,
 `duration_ms`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`,
-`cost_usd`, `costKnown`, `terminal_reason` and `auth`. `label` and `operation` are short names the
-engine chooses for the step (for example `review` with `claims`, or `verify` with `verifier`), not
-content from the repository.
+`cost_usd`, `costKnown`, `terminal_reason`, `auth` and, on settle and record, `start_offset_ms`.
+`label` and `operation` are short names the engine chooses for the step (for example `review` with
+`claims`, or `verify` with `verifier`), not content from the repository. `terminal_reason` is a word
+from a [closed list](#calls): no error text, output of a provider or file path leaves the runner in
+it.
 
 **Retention.** Rows are kept for 400 days (about 13 months), so a year-over-year comparison stays possible. The hosted ledger deletes older rows
 at most once per UTC day for each account that is active. The GitHub OIDC token is verified and
@@ -313,6 +315,9 @@ not call this route.
 Token: a **read token**, not an OIDC token. A read token can call only this route. The account is
 the one the token was issued for. A missing, unknown or OIDC token gets 401 `unauthorized`.
 
+An optional `source=actions|local` query parameter keeps only the entries of that `source`
+(below); without it a ledger returns both.
+
 Query: `?from=YYYY-MM-DD&to=YYYY-MM-DD`, both inclusive and both required, by the day on which the
 run reserved. `to` before `from`, a missing or malformed date, or more than 92 days answers 400
 `{"reason":"bad_request","detail":"…"}`.
@@ -530,8 +535,9 @@ Actions runs. `GET /v1/entries` may still return local entries beside Actions on
 | `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens` | integer | Token counts. |
 | `cost_usd` | number or `null` | The call's cost in USD; `null` exactly when `costKnown` is `false`. |
 | `costKnown` | boolean | `false` when the provider reported no cost for the call. |
-| `terminal_reason` | string or `null` | How the call ended. The client sends a string; a ledger should accept `null` or absent too. |
-| `auth` | string | How the call was paid for: `api-key`, `oauth-token` or `subscription`. On the last two `cost_usd` is an API-price estimate, not a charge. |
+| `terminal_reason` | string or `null` | How the call ended: `success`, `budget`, `turns`, `timeout`, `error`, `no result`, `partial` or `other`. The client never sends raw error text or a path. A ledger should accept `null` or absent too. |
+| `auth` | string | How the call was paid for: `api-key`, `oauth-token`, `subscription` or `unknown` (a synced local run whose credential was not recorded). On `oauth-token` and `subscription` `cost_usd` is an API-price estimate, not a charge. |
+| `start_offset_ms` | integer, optional | When the call started, in milliseconds after the run's reservation, or after the point where the engine would have reserved for an unreserved run. Non-negative. Absent from [local run sync](#local-run-sync-post-v1ingest) and from older engines. |
 
 The field names are those of the `wachiman-cost` log line (`ledgerCall` in `src/cost.ts`).
 
@@ -604,7 +610,7 @@ side that is right. They are listed rather than hidden; none changes what an imp
 | Difference | Right side | What it means |
 | --- | --- | --- |
 | A request with an amount above the 1000 USD ceiling (a `wantedUsd` from a `budget_usd` above 1000) or more than 200 calls gets a 400 from the Worker. On reserve the client reads any 400 as "`ledger_url` does not look like the spend ledger". | The Worker. A 400 for an invalid request is correct. | The client's message is misleading for this case: the ledger is the right one and the address is fine. The client should read a 400 with `reason: "bad_request"` as a bad request and show `detail`. Until then, the contract's advice above stands. |
-| `terminal_reason` is typed `string` in the client and always sent as a string. The Worker also accepts `null` or an absent field. | Neither is wrong. | The contract says what the client sends and asks a ledger to accept both. |
+| `terminal_reason` is typed `string` in the client and always sent as a string on settle and record (local run sync sends `null` for a call with none). The Worker also accepts `null` or an absent field. | Neither is wrong. | The contract says what the client sends and asks a ledger to accept both. |
 | A receipt key that cannot be loaded. The Worker stores the settlement first, then answers 500 `{"reason":"misconfigured","detail":"…"}` naming the secret; after the secret is fixed, a retry of the same settle returns the receipt. | The Worker. The amount is never lost and the error is structured. | The client reads the 500 as an outage: the review stands, the comment has no receipt, and the job summary says the settlement was not delivered although the ledger stored it. The engine does not retry the settle, so that run's receipt is lost: only a retry of the same `reservationId` returns it. A GitHub re-run is a new attempt that reserves and spends again under its own receipt. The job summary's wording ("the reservation stays counted instead of the amount spent") is wrong for this case, because the stored settlement is what counts. |
 | An unknown `kid` within 60 seconds after a *successful* key refetch is answered 401, so a valid token signed with a key GitHub published inside that window is read by the client as `unauthorized` and stops the run with exit code 3, whatever `ledger_unavailable` says. | The contract's requirement (503 while the ledger cannot say). | A gap in the hosted ledger's cooldown. It is narrow, because a successful refetch has already fetched GitHub's current set and GitHub is expected to publish a key before signing with it; it was not observed. |
 

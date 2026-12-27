@@ -77,8 +77,8 @@ describe("runStartOf", () => {
     expect(start).toMatchObject({ command: "loop", round: 2 });
     expect(start.commits).toBeUndefined();
   });
-  test("an unknown credential is recorded as unknown", () => {
-    expect(runStartOf({ ...base, provider: { name: "claude-code" }, input: input() }).credential).toBe("unknown");
+  test("a provider with no auth runs on an API key, as the cost lines say", () => {
+    expect(runStartOf({ ...base, provider: { name: "codex" }, input: input() }).credential).toBe("api-key");
   });
 });
 
@@ -345,7 +345,7 @@ describe("the terminal reason the recorder stores", () => {
     execFileSync("git", ["init", "-q", repo]);
     const usage = await openUsageRun({ WACHIMAN_HOME: home }, () => {});
     const recorder = usage.begin(runStartOf({ command: "local", repoDir: repo, config, provider, engineVersion: "1", input: input() }))!;
-    for (const reason of ["budget", "const PRIVATE_SOURCE = 4471;"]) {
+    for (const reason of ["budget", "const PRIVATE_SOURCE = 4471;", "ran", "failed", "partial"]) {
       recorder.endCall(recorder.beginCall({ operation: "review", label: "l", model: "m" }), cost(reason));
     }
     usage.end({ state: "complete", stop: "complete" });
@@ -354,6 +354,9 @@ describe("the terminal reason the recorder stores", () => {
     expect(db.query("SELECT terminal_reason FROM calls ORDER BY seq").all()).toEqual([
       { terminal_reason: "budget" },
       { terminal_reason: "error" },
+      { terminal_reason: "success" },
+      { terminal_reason: "error" },
+      { terminal_reason: "partial" },
     ]);
     db.close();
   });

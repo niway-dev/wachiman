@@ -3348,6 +3348,8 @@ export interface SpendGrant {
   forced?: boolean;
   /** Where this run's calls start in `deps.costs`: the settle sends the calls from here on. */
   costsFrom: number;
+  /** When the grant was asked for: each call's `start_offset_ms` counts from here. */
+  openedAtMs: number;
   trigger: string;
   pr: number;
   /** This engine process's job key (`engineJobKey`), sent on reserve and on the record of an unreserved run. */
@@ -3577,6 +3579,7 @@ export function spendReserve(deps: Deps, repo: string, pr: number, headSha: stri
     reservationId: null,
     roomUsd: Number.POSITIVE_INFINITY,
     costsFrom: deps.costs?.length ?? 0,
+    openedAtMs: Date.now(),
     trigger: config.trigger ?? "cli",
     pr,
     jobKey: engineJobKey(),
@@ -3675,7 +3678,9 @@ export function spendSettle(deps: Deps, grant: SpendGrant, spentUsd: number, rev
   if (grant.kind === "bypassed") return `${LEDGER_BYPASSED_NOTE}\n\n${LEDGER_BYPASSED_FOOTER}`;
   if (grant.kind === "none" || !ledgerUrl) return null;
   const curl = deps.curl ?? defaultCurl;
-  const calls = (deps.costs ?? []).slice(grant.costsFrom).map(ledgerCall);
+  const calls = (deps.costs ?? [])
+    .slice(grant.costsFrom)
+    .map((call) => ledgerCall(call, call.startedAtMs === undefined ? undefined : call.startedAtMs - grant.openedAtMs));
   if (grant.kind === "unreached") {
     try {
       ledgerRecord(
@@ -5289,13 +5294,15 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
         durationMs: Math.max(0, Date.now() - rankerStarted),
         usage: { ...NO_USAGE, input: rankerRun.inputTokens },
         costUsd: rankerRun.usd,
-        terminalReason: rankerRun.status,
+        terminalReason: rankerRun.status === "ran" ? "success" : rankerRun.status === "failed" ? "error" : rankerRun.status,
+        startedAtMs: rankerStarted,
         auth: "api-key",
+        ...context.costTags,
       };
       costs.push(row);
       jevRows++;
       spent += rankerRun.usd;
-      core.log(costLogLine(row));
+      core.log(costLogLine(row, { trigger: options.trigger }));
       recordEnd(core, recordBegin(core, { operation: row.operation, label: row.label, model: row.model }), row);
     }
   }
@@ -5877,7 +5884,7 @@ async function listClaims(
         deps,
         options,
         ctx.headDir,
-        { operation: "review", label: "claims", ...ctx.costTags },
+        { operation: ctx.since ? "re-review" : "review", label: "claims", ...ctx.costTags },
         prompt,
         ctx.headDir,
         budgetUsd,
@@ -6174,7 +6181,7 @@ async function matchExceptions<F extends Finding>(
           deps,
           options,
           ctx.headDir,
-          { operation: "review", label: "memory match", ...ctx.costTags },
+          { operation: ctx.since ? "re-review" : "review", label: "memory match", ...ctx.costTags },
           buildMatchPrompt({ describe: ctx.describe, request }),
           dir,
           cap,
@@ -8937,6 +8944,7 @@ export async function runProvider(
       costUsd: budgetUsd,
       costKnown: false,
       terminalReason: `no result: ${String(error).slice(0, 120)}`,
+      startedAtMs: started,
     };
     deps.costs?.push(dead);
     recordEnd(deps, callId, { ...dead, terminalReason: "no result" }, "failed");
@@ -8999,6 +9007,7 @@ export async function runProvider(
     costUsd: result.costUsd,
     ...(result.costKnown === false ? { costKnown: false } : {}),
     terminalReason: result.terminalReason,
+    startedAtMs: started,
   };
   deps.costs?.push(cost);
   recordEnd(deps, callId, cost);

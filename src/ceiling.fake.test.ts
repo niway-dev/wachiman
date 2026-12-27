@@ -313,6 +313,7 @@ describe("review() under the ceiling", () => {
         costUsd: 0.1,
         terminalReason: "success",
         repo: "o/r",
+        startedAtMs: expect.any(Number),
         pr: 7,
       },
     ]);

@@ -6,6 +6,7 @@ import {
   costLogLine,
   formatTokens,
   ledgerCall,
+  closedTerminalReason,
   renderCostSummary,
   writeStepSummary,
   type CallCost,
@@ -111,7 +112,8 @@ describe("the footer cost line", () => {
   });
 
   test("formats token counts", () => {
-    expect([0, 842, 1500, 12345, 999999, 4_100_000].map(formatTokens)).toEqual(["0", "842", "1.5k", "12k", "1000k", "4.1M"]);
+    expect([999_499, 999_500].map(formatTokens)).toEqual(["999k", "1.0M"]);
+    expect([0, 842, 1500, 12345, 999999, 4_100_000].map(formatTokens)).toEqual(["0", "842", "1.5k", "12k", "1.0M", "4.1M"]);
   });
 });
 
@@ -269,6 +271,36 @@ describe("ledgerCall", () => {
       for (const key of ["repo", "pr", "trigger", "countedUsd"]) delete printed[key];
       expect(ledgerCall(c)).toEqual(printed);
     }
+  });
+
+  test("drops the text after a terminal reason, so no path or stderr reaches the ledger", () => {
+    const c = call({ terminalReason: "no result: Error: ENOENT /home/runner/work/private/file.ts" });
+    expect(ledgerCall(c).terminal_reason).toBe("no result");
+    expect(JSON.stringify(ledgerCall(c))).not.toContain("/home/runner");
+    // The local log line keeps the detail.
+    expect(costLogLine(c)).toContain("/home/runner");
+  });
+
+  test("sends only closed terminal reasons", () => {
+    const sent = (terminalReason: string) => ledgerCall(call({ terminalReason })).terminal_reason;
+    expect(["ran", "failed", "partial", "timeout", "segfault at 0x0", ""].map(sent)).toEqual([
+      "success",
+      "error",
+      "partial",
+      "timeout",
+      "other",
+      "other",
+    ]);
+    expect(closedTerminalReason("")).toBeNull();
+    expect(closedTerminalReason(undefined)).toBeNull();
+    expect(closedTerminalReason("toString")).toBe("other");
+  });
+
+  test("adds start_offset_ms as a non-negative integer only when it is given, never the start epoch", () => {
+    expect(ledgerCall(call({ startedAtMs: 5 }))).not.toHaveProperty("start_offset_ms");
+    expect(ledgerCall(call({ startedAtMs: 5 }))).not.toHaveProperty("startedAtMs");
+    expect(ledgerCall(call(), 1234.6).start_offset_ms).toBe(1235);
+    expect(ledgerCall(call(), -3).start_offset_ms).toBe(0);
   });
 
   test("an unknown cost is null, never its cap; a call with no auth is api-key", () => {

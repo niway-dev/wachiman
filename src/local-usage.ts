@@ -74,8 +74,12 @@ export function prefetchedGit(repoDir: string): Promise<GitRunner> {
   });
 }
 
-const TERMINAL_REASONS = ["success", "budget", "turns", "timeout", "error", "no result"];
-const knownReason = (reason: string) => (TERMINAL_REASONS.includes(reason) ? reason : "error");
+const TERMINAL_REASONS = ["success", "budget", "turns", "timeout", "error", "no result", "partial"];
+const REASON_ALIASES: Record<string, string> = { ran: "success", failed: "error" };
+const knownReason = (reason: string) => {
+  const known = Object.hasOwn(REASON_ALIASES, reason) ? REASON_ALIASES[reason]! : reason;
+  return TERMINAL_REASONS.includes(known) ? known : "error";
+};
 
 export interface UsageRun {
   begin(start: RunStart): CallRecorder | undefined;
@@ -193,7 +197,7 @@ export function runStartOf(p: {
     provider: p.provider.name,
     model: p.config.model,
     ...(p.config.effort ? { effort: p.config.effort } : {}),
-    credential: p.provider.auth ?? "unknown",
+    credential: p.provider.auth ?? "api-key",
   };
 }
 
@@ -216,7 +220,7 @@ export function seedRunStart(p: {
     provider: p.provider.name,
     model: p.config.model,
     ...(p.config.effort ? { effort: p.config.effort } : {}),
-    credential: p.provider.auth ?? "unknown",
+    credential: p.provider.auth ?? "api-key",
   };
 }
 

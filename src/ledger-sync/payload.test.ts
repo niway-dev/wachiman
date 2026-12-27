@@ -45,7 +45,7 @@ const call = (seq: number, over: Partial<CallSource> = {}): CallSource => ({
   cache_write_tokens: 0,
   cost_usd: 0.42,
   cost_known: 1,
-  terminal_reason: "completed",
+  terminal_reason: "success",
   ...over,
 });
 const input = (over: Partial<RunForIngest> = {}): RunForIngest => ({
@@ -118,7 +118,7 @@ describe("allowlisted payload mapper", () => {
           cache_write_tokens: 0,
           cost_usd: 0.42,
           costKnown: true,
-          terminal_reason: "completed",
+          terminal_reason: "success",
           auth: "subscription",
         },
       ],
@@ -254,6 +254,20 @@ describe("allowlisted payload mapper", () => {
     );
   });
 
+  test("sends closed terminal reasons, never the stored text", () => {
+    const reasons = ["no result: /home/dev/shop/a.ts", "ran", "failed", "segfault", "", null];
+    const mapped = toIngestRun(input({ calls: reasons.map((terminal_reason, i) => call(i + 1, { terminal_reason })) }))!;
+    expect(mapped.calls.map((c) => c.terminal_reason)).toEqual(["no result", "success", "error", "other", null, null]);
+  });
+
+  test("a rank call is api-key, and an unrecorded credential stays unknown", () => {
+    const calls = [call(1), call(2, { operation: "rank" })];
+    const auths = (credential: string | null) => toIngestRun(input({ run: { ...run, credential }, calls }))!.calls.map((c) => c.auth);
+    expect(auths("subscription")).toEqual(["subscription", "api-key"]);
+    expect(auths("unknown")).toEqual(["unknown", "api-key"]);
+    expect(auths(null)).toEqual(["unknown", "api-key"]);
+  });
+
   test("chunks runs into batches of at most 50", () => {
     const runs = Array.from({ length: MAX_RUNS_PER_BATCH + 1 }, (_, i) => input({ run: { ...run, id: `run-${i + 1}` } }));
     const built = buildIngestBatches({ machine: { id: "m-1" }, runs });
@@ -264,7 +278,7 @@ describe("allowlisted payload mapper", () => {
 
   test("chunks heavy runs by the 512 KiB body limit", () => {
     const long = "x".repeat(200);
-    const calls = Array.from({ length: 200 }, (_, i) => call(i + 1, { label: long, model: long, terminal_reason: long }));
+    const calls = Array.from({ length: 200 }, (_, i) => call(i + 1, { operation: long, label: long, model: long }));
     const heavy = Array.from({ length: 4 }, (_, i) => input({ run: { ...run, id: `big-${i + 1}` }, calls, findings: [] }));
     const built = buildIngestBatches({ machine: { id: "m-1" }, runs: heavy });
     expect(built.requests.length).toBeGreaterThan(1);

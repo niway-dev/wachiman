@@ -72,6 +72,8 @@ export interface CallCost {
   /** False when the call died without a result: its real cost is unknown and `costUsd` is its cap. Default true. */
   costKnown?: boolean;
   terminalReason: string;
+  /** Epoch milliseconds the call started. Never printed; the ledger gets it as an offset from its reservation. */
+  startedAtMs?: number;
   /** What paid for the call; absent means `api-key`. */
   auth?: ProviderAuth;
   repo?: string;
@@ -81,7 +83,8 @@ export interface CallCost {
 /** A count of tokens in a footer or table: 842, 12.3k, 4.1M. */
 export function formatTokens(n: number) {
   if (n < 1000) return String(n);
-  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
+  // From 999,500 the thousands would round up to "1000k".
+  if (n < 999_500) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
   return `${(n / 1_000_000).toFixed(1)}M`;
 }
 
@@ -148,13 +151,30 @@ export function costLogLine(call: CallCost, extra: { trigger?: string } = {}) {
   })}`;
 }
 
+const TERMINAL_REASONS = ["success", "budget", "turns", "timeout", "error", "no result", "partial"];
+const REASON_ALIASES: Record<string, string> = { ran: "success", failed: "error" };
+
+/**
+ * A terminal reason as a word from a closed list, safe to send off the machine: anything after the
+ * first `:` is dropped (it can hold a path or a provider's stderr), and an unknown word is `other`.
+ * Null for an absent or empty reason.
+ */
+export function closedTerminalReason(reason: string | null | undefined): string | null {
+  const word = (reason ?? "").split(":")[0]!.trim();
+  if (word === "") return null;
+  const known = Object.hasOwn(REASON_ALIASES, word) ? REASON_ALIASES[word]! : word;
+  return TERMINAL_REASONS.includes(known) ? known : "other";
+}
+
 /**
  * One call as the spend ledger receives it: the fields of the `wachiman-cost` line that describe
  * the call, nothing about where it ran. `repo` and `trigger` are the ledger's own (it knows the
  * repository from the verified token and gets the trigger when it reserves); `countedUsd` is the
- * spent amount the settle already carries. Same names and values as `costLogLine`.
+ * spent amount the settle already carries. Same names and values as `costLogLine`, except that
+ * `terminal_reason` is closed (`closedTerminalReason`): the log line stays on the runner and may
+ * carry an error's text. `startOffsetMs` is when the call started, after the run's reservation.
  */
-export function ledgerCall(call: CallCost) {
+export function ledgerCall(call: CallCost, startOffsetMs?: number) {
   return {
     operation: call.operation,
     label: call.label,
@@ -167,8 +187,9 @@ export function ledgerCall(call: CallCost) {
     cache_write_tokens: call.usage.cacheWrite,
     cost_usd: call.costKnown === false ? null : Number(call.costUsd.toFixed(6)),
     costKnown: call.costKnown !== false,
-    terminal_reason: call.terminalReason,
+    terminal_reason: closedTerminalReason(call.terminalReason) ?? "other",
     auth: call.auth ?? "api-key",
+    ...(startOffsetMs === undefined ? {} : { start_offset_ms: Math.max(0, Math.round(startOffsetMs)) }),
   };
 }
 
