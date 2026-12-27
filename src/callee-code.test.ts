@@ -307,3 +307,43 @@ test("destructor scan ignores bare close()/cancel() calls inside method bodies i
   expect(built.section).not.toContain("SocketConnection.close");
   expect(built.section).not.toContain("SocketConnection.cancel");
 });
+
+test("multi-line Kotlin signature with `fn:` parameter keeps its body and popular Go helper resolves across >60 callers", async () => {
+  const files: Record<string, string> = {
+    "src/Caller.kt": "fun go() { invokeCallback({ 1 }, 2) }\n",
+    "src/Cb.kt": ["fun invokeCallback(", "    fn: () -> Int,", "    n: Int,", ") {", "    return fn() + n", "}", ""].join("\n"),
+    "internal/service/handler.go": "package service\nfunc handle(x string) { parseConfig(x) }\n",
+    "internal/util/config.go": 'package util\nfunc parseConfig(raw string) bool {\n\treturn raw != ""\n}\n',
+  };
+  const callerMatches = Array.from({ length: 70 }, (_, i) => {
+    const name = `internal/service/caller_${String(i).padStart(2, "0")}.go`;
+    files[name] = `package service\nfunc c${i}() { parseConfig("x") }\n`;
+    return { file: name, line: 2, text: `func c${i}() { parseConfig("x") }` };
+  });
+  const dir = repo(files);
+
+  const built = await buildCalleeCode(
+    dir,
+    [
+      { filename: "src/Caller.kt", status: "modified", patch: "@@ -1,1 +1,1 @@\n+fun go() { invokeCallback({ 1 }, 2) }" },
+      {
+        filename: "internal/service/handler.go",
+        status: "modified",
+        patch: "@@ -2,1 +2,1 @@\n+func handle(x string) { parseConfig(x) }",
+      },
+    ],
+    {
+      search: (token) => {
+        if (token === "invokeCallback") return { matches: [{ file: "src/Cb.kt", line: 1, text: "fun invokeCallback(" }] };
+        if (token === "parseConfig") {
+          return {
+            matches: [...callerMatches, { file: "internal/util/config.go", line: 2, text: "func parseConfig(raw string) bool {" }],
+          };
+        }
+        return { matches: [] };
+      },
+    },
+  );
+  expect(built.section).toContain("return fn() + n");
+  expect(built.section).toContain("internal/util/config.go:2-4");
+});

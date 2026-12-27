@@ -736,7 +736,7 @@ function isDefinitionHeaderLine(line: string, name: string, path: string): boole
 }
 
 const NEW_DECL_START_RE =
-  /^(?:(?:export|default|pub(?:\([^)]*\))?|public|private|protected|internal|open|static|final|abstract|override|virtual|inline|async|suspend|const|unsafe)\s+)*(?:function|func|fun|fn|def|class|struct|interface|enum|trait|actor|impl)\b/;
+  /^(?:(?:export|default|pub(?:\([^)]*\))?|public|private|protected|internal|open|static|final|abstract|override|virtual|inline|async|suspend|const|unsafe)\s+)*(?:(?:function\s*\*?|func(?:\s*\([^)]*\))?|fun|fn|def|class|struct|interface|enum|trait|actor)\s+[A-Za-z_]|impl(?:<[^>]*>)?\s+[A-Za-z_])/;
 
 /** True when `headerLine` is a single-line expression-bodied function (`fun f(x) = ...` or `const f = (x) => ...`) with no `{`. */
 function isExpressionBodiedHeader(headerLine: string): boolean {
@@ -1014,7 +1014,6 @@ export async function buildCalleeCode(
   opts: CalleeBuildOptions = {},
 ): Promise<CalleeCode> {
   const maxBytes = opts.maxBytes ?? CALLEE_CAPS.bytes;
-  const deadline = Date.now() + (opts.deadlineMs ?? CALLEE_CAPS.searchTimeoutMs);
   const allTargets = (await extractCalleeTargets(headDir, files)).sort(compareTargets);
   const targets = allTargets.slice(0, CALLEE_CAPS.maxTargets);
   if (targets.length === 0) return { section: "", targets: 0, resolved: 0, files: 0, lines: 0, cut: [] };
@@ -1049,6 +1048,9 @@ export async function buildCalleeCode(
     const probe = defaultEvidenceIo.git(["rev-parse", "--is-inside-work-tree"], { cwd: headDir, timeoutMs: 2_000 });
     search = probe.status === 0 ? gitSymbolSearch(defaultEvidenceIo, headDir) : createWalkSymbolSearch(headDir);
   }
+
+  // Start the local resolution deadline AFTER `searcher.ensure` so a queued ripgrep run does not starve in-memory lookups.
+  const deadline = Date.now() + (opts.deadlineMs ?? CALLEE_CAPS.searchTimeoutMs);
 
   const fileCache = new Map<string, ParsedFileCache>();
   const getFile = async (rel: string): Promise<ParsedFileCache> => {
@@ -1147,11 +1149,13 @@ export async function buildCalleeCode(
     const matches = runSearch(target.name);
     const candidateFiles = new Set<string>([target.originFile]);
     const matchLinesByFile = new Map<string, number[]>();
+    const defHintFiles = new Set<string>();
     for (const m of matches) {
       if (!CODE_FILE.test(m.file) || SECRET_FILE.test(m.file) || TEST_PATH_RE.test(m.file)) continue;
       candidateFiles.add(m.file);
       if (!matchLinesByFile.has(m.file)) matchLinesByFile.set(m.file, []);
       matchLinesByFile.get(m.file)!.push(m.line);
+      if (isDefinitionHeaderLine(m.text, target.name, m.file)) defHintFiles.add(m.file);
     }
 
     // Search qualifier ONLY when it will actually filter a short/generic name (same condition as token prefetch).
@@ -1168,16 +1172,13 @@ export async function buildCalleeCode(
       return true;
     });
 
-    // Prioritize likely definition files (imported / origin / nearest directory) and bound file reads/parses BEFORE parsing.
+    // Prioritize files whose match text already looks like a definition (then imported / origin / nearest directory) and bound parses.
     const rankedFiles = eligibleFiles.sort((a, b) => {
-      const aRank = (matchesImportBase(a, impBases) ? 2 : 0) + (a === target.originFile ? 1 : 0);
-      const bRank = (matchesImportBase(b, impBases) ? 2 : 0) + (b === target.originFile ? 1 : 0);
+      const aRank = (defHintFiles.has(a) ? 4 : 0) + (matchesImportBase(a, impBases) ? 2 : 0) + (a === target.originFile ? 1 : 0);
+      const bRank = (defHintFiles.has(b) ? 4 : 0) + (matchesImportBase(b, impBases) ? 2 : 0) + (b === target.originFile ? 1 : 0);
       return bRank - aRank || sharedDirDepth(target.originFile, b) - sharedDirDepth(target.originFile, a) || a.localeCompare(b);
     });
-    const boundedFiles =
-      !target.qualifier && !impBases && rankedFiles.length > CALLEE_CAPS.maxAmbiguousFiles * 3
-        ? rankedFiles.slice(0, 1) // origin file only for wildly ubiquitous unqualified names
-        : rankedFiles.slice(0, CALLEE_CAPS.maxCandidateFilesPerTarget);
+    const boundedFiles = rankedFiles.slice(0, CALLEE_CAPS.maxCandidateFilesPerTarget);
 
     const hits: ResolvedCallee[] = [];
     const defFiles = new Set<string>();
