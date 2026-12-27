@@ -47,9 +47,13 @@ export const CALLEE_CAPS = {
   maxAmbiguousFiles: 20,
   /** Maximum total definitions included in one batch. */
   maxDefsTotal: 40,
+  /** Maximum sorted call targets evaluated per batch (removed fragile calls stay first). */
+  maxTargets: 80,
+  /** Maximum candidate files parsed per target before skipping an ambiguous symbol. */
+  maxCandidateFilesPerTarget: 40,
   /** Maximum destructor/cleanup type candidates extracted per changed file. */
   maxDestructorTypesPerFile: 8,
-  /** Wall-clock budget for fallback searches. */
+  /** Total wall-clock budget for `buildCalleeCode` (shared across fallback searches and parsing). */
   searchTimeoutMs: 10_000,
   /** Max files scanned by the non-git fallback walk (unit/fake tests and non-git checkouts). */
   walkMaxFiles: 2_000,
@@ -731,6 +735,32 @@ function isDefinitionHeaderLine(line: string, name: string, path: string): boole
   ).test(trimmed);
 }
 
+const NEW_DECL_START_RE =
+  /^(?:(?:export|default|pub(?:\([^)]*\))?|public|private|protected|internal|open|static|final|abstract|override|virtual|inline|async|suspend|const|unsafe)\s+)*(?:function|func|fun|fn|def|class|struct|interface|enum|trait|actor|impl)\b/;
+
+/** True when `headerLine` is a single-line expression-bodied function (`fun f(x) = ...` or `const f = (x) => ...`) with no `{`. */
+function isExpressionBodiedHeader(headerLine: string): boolean {
+  const trimmed = headerLine.trim();
+  if (trimmed.includes("{")) return false;
+  if (trimmed.includes("=>")) return true;
+  // Kotlin / Scala / Dart expression body: `fun helper(x: Int): Int = x + 1`
+  return /\)\s*(?::[^={]+)?=\s*[^=]/.test(trimmed);
+}
+
+/** Verify the first `{` belongs to the declaration at `startIdx` rather than a later function, before calling `braceEnd`. */
+function hasOwnOpeningBrace(lines: readonly string[], startIdx: number): boolean {
+  const limit = Math.min(lines.length, startIdx + 8);
+  for (let i = startIdx; i < limit; i++) {
+    const trimmed = lines[i]!.trim();
+    if (i > startIdx && NEW_DECL_START_RE.test(trimmed)) return false;
+    const braceIdx = trimmed.indexOf("{");
+    const semiIdx = trimmed.indexOf(";");
+    if (semiIdx !== -1 && (braceIdx === -1 || semiIdx < braceIdx)) return false;
+    if (braceIdx !== -1) return true;
+  }
+  return false;
+}
+
 /** Determine the end line (1-based) of a definition starting at 0-based `startIdx`. */
 function bodyEndLine(path: string, lines: readonly string[], startIdx: number): number | null {
   if (/\.pyi?$/.test(path)) {
@@ -741,28 +771,51 @@ function bodyEndLine(path: string, lines: readonly string[], startIdx: number): 
     const end = rubyEnd(lines, startIdx);
     return end !== null ? end + 1 : null;
   }
-  const end = braceEnd(lines, startIdx);
-  if (end !== null) return end + 1;
-  // Single-line arrow function without braces (TS/JS): `export const f = (x) => ...;`
-  if (/\.[cm]?[jt]sx?$/.test(path) && lines[startIdx]?.includes("=>")) {
+  const header = lines[startIdx] ?? "";
+  if (isExpressionBodiedHeader(header)) {
     for (let i = startIdx; i < Math.min(lines.length, startIdx + 12); i++) {
-      if (lines[i]!.trimEnd().endsWith(";")) return i + 1;
+      const t = lines[i]!.trim();
+      if (i > startIdx && (t === "" || NEW_DECL_START_RE.test(t))) return i;
+      if (t.endsWith(";")) return i + 1;
     }
     return startIdx + 1;
   }
+  if (!hasOwnOpeningBrace(lines, startIdx)) return null;
+  const end = braceEnd(lines, startIdx);
+  return end !== null ? end + 1 : null;
+}
+
+function destructorMethodName(trimmedLine: string, path: string): string | null {
+  if (/\.pyi?$/.test(path)) {
+    const pm = trimmedLine.match(/^(?:async\s+)?def\s+(__exit__|__del__|close|cancel|dispose|cleanup)\s*\(/);
+    return pm ? pm[1]! : null;
+  }
+  if (/\.swift$/.test(path)) {
+    if (/^deinit\b/.test(trimmedLine)) return "deinit";
+    const sm = trimmedLine.match(
+      /^(?:(?:public|private|fileprivate|internal|open|override|final)\s+)*func\s+(dispose|close|destroy|cancel|cleanup)\s*\(/,
+    );
+    return sm ? sm[1]! : null;
+  }
+  if (/\.(?:kt|kts)$/.test(path)) {
+    const km = trimmedLine.match(
+      /^(?:(?:public|private|protected|internal|override|open|final|suspend)\s+)*fun\s+(dispose|close|destroy|cancel|cleanup)\s*\(/,
+    );
+    return km ? km[1]! : null;
+  }
+  if (/^deinit\b/.test(trimmedLine)) return "deinit";
+  // Brace languages: require either a declaration modifier/return type OR an opening `{` on the line so bare calls like `close(x)` inside method bodies do not match.
+  if (trimmedLine.endsWith(";")) return null;
+  const withKeyword = trimmedLine.match(
+    /^(?:(?:public|private|protected|internal|override|async|virtual|final|static|func|fun|function)\s+)+(?:[\w<>[\]?]+\s+)?(dispose|close|destroy|cancel|cleanup)\s*\(/,
+  );
+  if (withKeyword && DESTRUCTOR_METHOD_NAMES.has(withKeyword[1]!)) return withKeyword[1]!;
+  const withBrace = trimmedLine.match(/^(?:[\w<>[\]?]+\s+)?(dispose|close|destroy|cancel|cleanup)\s*\([^)]*\)\s*(?::[^{;]+)?\{/);
+  if (withBrace && DESTRUCTOR_METHOD_NAMES.has(withBrace[1]!)) return withBrace[1]!;
   return null;
 }
 
-function destructorMethodName(trimmedLine: string): string | null {
-  if (/^deinit\b/.test(trimmedLine)) return "deinit";
-  const pm = trimmedLine.match(/^(?:async\s+)?def\s+(__exit__|__del__|close|cancel|dispose|cleanup)\s*\(/);
-  if (pm) return pm[1]!;
-  const mm = trimmedLine.match(
-    /^(?:(?:public|private|protected|internal|override|async|virtual|final|func|fun)\s+)*(?:[\w<>[\]?]+\s+)?(dispose|close|destroy|cancel|cleanup)\s*\(/,
-  );
-  if (mm && DESTRUCTOR_METHOD_NAMES.has(mm[1]!) && !trimmedLine.endsWith(";")) return mm[1]!;
-  return null;
-}
+const lineIndent = (line: string): number => line.length - line.trimStart().length;
 
 /** Find destructor / Drop / cleanup definitions for `typeName` inside `lines` of `file`. */
 function findDestructorInFile(file: string, lines: readonly string[], typeName: string): { symbol: string; range: Range }[] {
@@ -800,12 +853,30 @@ function findDestructorInFile(file: string, lines: readonly string[], typeName: 
     if (!classRe.test(lines[i]!)) continue;
     const classEnd = bodyEndLine(file, lines, i);
     if (classEnd === null) continue;
+    // Detect member-level indent (first non-empty, non-brace, non-comment line inside the class) to skip nested statements inside method bodies.
+    let memberIndent: number | null = null;
     for (let j = i + 1; j < classEnd; j++) {
-      const methodName = destructorMethodName(lines[j]!.trim());
+      const raw = lines[j]!;
+      const trimmed = raw.trim();
+      if (
+        !trimmed ||
+        trimmed === "{" ||
+        trimmed === "}" ||
+        trimmed.startsWith("//") ||
+        trimmed.startsWith("#") ||
+        trimmed.startsWith("*")
+      ) {
+        continue;
+      }
+      const indent = lineIndent(raw);
+      if (memberIndent === null) memberIndent = indent;
+      if (indent > memberIndent) continue;
+      const methodName = destructorMethodName(trimmed, file);
       if (!methodName) continue;
       const mEnd = bodyEndLine(file, lines, j);
       if (mEnd !== null && mEnd <= classEnd) {
         found.push({ symbol: `${typeName}.${methodName}`, range: [j + 1, mEnd] });
+        j = mEnd - 1;
       }
     }
   }
@@ -918,6 +989,7 @@ function scoreCandidate(target: CalleeTarget, file: string, container: string | 
 
 interface ParsedFileCache {
   lines: string[] | null;
+  redacted?: string[];
   defs?: Def[];
   imports?: Import[];
 }
@@ -926,7 +998,11 @@ export interface CalleeBuildOptions {
   maxBytes?: number;
   searcher?: EvidenceSearcher;
   search?: SymbolSearch;
+  deadlineMs?: number;
 }
+
+const needsQualifierLookup = (target: CalleeTarget): boolean =>
+  target.qualifier !== null && isPascalCase(target.qualifier) && (target.name.length <= 4 || GENERIC_NAMES.has(target.name));
 
 /**
  * Resolve callee and destructor definitions for `files` and build the `<callee-code>` prompt section.
@@ -938,7 +1014,9 @@ export async function buildCalleeCode(
   opts: CalleeBuildOptions = {},
 ): Promise<CalleeCode> {
   const maxBytes = opts.maxBytes ?? CALLEE_CAPS.bytes;
-  const targets = (await extractCalleeTargets(headDir, files)).sort(compareTargets);
+  const deadline = Date.now() + (opts.deadlineMs ?? CALLEE_CAPS.searchTimeoutMs);
+  const allTargets = (await extractCalleeTargets(headDir, files)).sort(compareTargets);
+  const targets = allTargets.slice(0, CALLEE_CAPS.maxTargets);
   if (targets.length === 0) return { section: "", targets: 0, resolved: 0, files: 0, lines: 0, cut: [] };
 
   // Shown diff lines per file so we do not repeat a callee whose full body is already in the diff.
@@ -947,7 +1025,7 @@ export async function buildCalleeCode(
     if (f.patch) shownByFile.set(f.filename, patchLines(f.patch).shown);
   }
 
-  // Collect search tokens needed across all targets.
+  // Collect search tokens needed across all bounded targets.
   const tokens = new Set<string>();
   for (const t of targets) {
     if (t.kind === "destructor") {
@@ -955,9 +1033,7 @@ export async function buildCalleeCode(
       tokens.add(t.name);
     } else {
       tokens.add(t.name);
-      if (t.qualifier && isPascalCase(t.qualifier) && (t.name.length <= 4 || GENERIC_NAMES.has(t.name))) {
-        tokens.add(t.qualifier);
-      }
+      if (needsQualifierLookup(t)) tokens.add(t.qualifier!);
     }
   }
 
@@ -994,6 +1070,10 @@ export async function buildCalleeCode(
           } finally {
             parsed.tree.delete();
           }
+        } else {
+          // Memoize parse failure so `getFile` does not re-parse the same file on later targets.
+          entry.defs = [];
+          entry.imports = [];
         }
       } catch {
         entry.defs = [];
@@ -1016,7 +1096,9 @@ export async function buildCalleeCode(
   const searchCache = new Map<string, Match[]>();
   const runSearch = (token: string): Match[] => {
     if (searchCache.has(token)) return searchCache.get(token)!;
-    const res = search(token, CALLEE_CAPS.searchTimeoutMs);
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return [];
+    const res = search(token, remaining);
     const matches = "matches" in res ? res.matches : [];
     searchCache.set(token, matches);
     return matches;
@@ -1026,16 +1108,21 @@ export async function buildCalleeCode(
   const dedupDef = new Set<string>();
 
   for (const target of targets) {
-    if (resolved.length >= CALLEE_CAPS.maxDefsTotal) break;
+    if (resolved.length >= CALLEE_CAPS.maxDefsTotal || Date.now() >= deadline) break;
 
     if (target.kind === "destructor") {
       const candidateFiles = new Set<string>();
       for (const m of runSearch(`~${target.name}`)) candidateFiles.add(m.file);
       for (const m of runSearch(target.name)) candidateFiles.add(m.file);
 
+      const prioritized = [...candidateFiles]
+        .filter((file) => CODE_FILE.test(file) && !SECRET_FILE.test(file) && !TEST_PATH_RE.test(file))
+        .sort((a, b) => sharedDirDepth(target.originFile, b) - sharedDirDepth(target.originFile, a) || a.localeCompare(b))
+        .slice(0, CALLEE_CAPS.maxCandidateFilesPerTarget);
+
       const hits: ResolvedCallee[] = [];
-      for (const file of candidateFiles) {
-        if (!CODE_FILE.test(file) || SECRET_FILE.test(file) || TEST_PATH_RE.test(file)) continue;
+      for (const file of prioritized) {
+        if (Date.now() >= deadline) break;
         const cached = await getFile(file);
         if (!cached.lines) continue;
         for (const d of findDestructorInFile(file, cached.lines, target.name)) {
@@ -1067,28 +1154,36 @@ export async function buildCalleeCode(
       matchLinesByFile.get(m.file)!.push(m.line);
     }
 
-    // If a short/common name has a PascalCase qualifier (e.g. `AgentSession.uri`), also consider files mentioning the qualifier.
-    const qualFiles = target.qualifier && isPascalCase(target.qualifier) ? new Set(runSearch(target.qualifier).map((m) => m.file)) : null;
+    // Search qualifier ONLY when it will actually filter a short/generic name (same condition as token prefetch).
+    const qualFiles = needsQualifierLookup(target) ? new Set(runSearch(target.qualifier!).map((m) => m.file)) : null;
 
     const impMap = originImports.get(target.originFile);
     const impBases = impMap?.get(target.name) ?? (target.qualifier ? impMap?.get(target.qualifier) : undefined);
 
+    const eligibleFiles = [...candidateFiles].filter((file) => {
+      if (!CODE_FILE.test(file) || SECRET_FILE.test(file) || TEST_PATH_RE.test(file)) return false;
+      if (qualFiles && file !== target.originFile && !qualFiles.has(file) && !matchesImportBase(file, impBases)) {
+        return false;
+      }
+      return true;
+    });
+
+    // Prioritize likely definition files (imported / origin / nearest directory) and bound file reads/parses BEFORE parsing.
+    const rankedFiles = eligibleFiles.sort((a, b) => {
+      const aRank = (matchesImportBase(a, impBases) ? 2 : 0) + (a === target.originFile ? 1 : 0);
+      const bRank = (matchesImportBase(b, impBases) ? 2 : 0) + (b === target.originFile ? 1 : 0);
+      return bRank - aRank || sharedDirDepth(target.originFile, b) - sharedDirDepth(target.originFile, a) || a.localeCompare(b);
+    });
+    const boundedFiles =
+      !target.qualifier && !impBases && rankedFiles.length > CALLEE_CAPS.maxAmbiguousFiles * 3
+        ? rankedFiles.slice(0, 1) // origin file only for wildly ubiquitous unqualified names
+        : rankedFiles.slice(0, CALLEE_CAPS.maxCandidateFilesPerTarget);
+
     const hits: ResolvedCallee[] = [];
     const defFiles = new Set<string>();
 
-    for (const file of candidateFiles) {
-      if (!CODE_FILE.test(file) || SECRET_FILE.test(file) || TEST_PATH_RE.test(file)) continue;
-      // When searching a very short/generic name with a PascalCase qualifier, restrict to files that mention the qualifier or are imported.
-      if (
-        (target.name.length <= 4 || GENERIC_NAMES.has(target.name)) &&
-        qualFiles &&
-        file !== target.originFile &&
-        !qualFiles.has(file) &&
-        !matchesImportBase(file, impBases)
-      ) {
-        continue;
-      }
-
+    for (const file of boundedFiles) {
+      if (Date.now() >= deadline) break;
       const cached = await getFile(file);
       const fileHits = findDefinitionsInFile(file, cached, target.name, file === target.originFile, matchLinesByFile.get(file));
       if (fileHits.length === 0) continue;
@@ -1100,6 +1195,7 @@ export async function buildCalleeCode(
         const score = scoreCandidate(target, file, fh.container, impBases);
         hits.push({ target, file, symbol: fh.symbol, range: fh.range, score });
       }
+      if (!target.qualifier && !impBases && defFiles.size > CALLEE_CAPS.maxAmbiguousFiles) break;
     }
 
     if (hits.length === 0) continue;
@@ -1142,7 +1238,8 @@ export async function buildCalleeCode(
   for (const item of resolved) {
     const cached = await getFile(item.file);
     if (!cached.lines) continue;
-    const redacted = redactLines(cached.lines);
+    cached.redacted ??= redactLines(cached.lines);
+    const redacted = cached.redacted;
     const [start, end] = item.range;
     const total = end - start + 1;
     const rows: string[] = [];

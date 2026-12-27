@@ -237,3 +237,73 @@ test("targetTier orders removed fragile < removed < destructor < added fragile <
   expect(tierOf("checkAuth")).toBe(4);
   expect(tierOf("normalAdd")).toBe(5);
 });
+
+test("skips qualifier search for non-short/non-generic names and respects deadlineMs", async () => {
+  const dir = repo({
+    "src/a.ts": "export function run() { return Validator.validateInput(x); }\n",
+    "src/validator.ts": "export class Validator { validateInput(x: string) { return x.trim(); } }\n",
+  });
+  const searched: string[] = [];
+  const patch = ["@@ -1,1 +1,1 @@", "+export function run() { return Validator.validateInput(x); }"].join("\n");
+
+  const built = await buildCalleeCode(dir, [{ filename: "src/a.ts", status: "modified", patch }], {
+    search: (token) => {
+      searched.push(token);
+      if (token === "validateInput") return { matches: [{ file: "src/validator.ts", line: 1, text: "validateInput" }] };
+      return { matches: [] };
+    },
+  });
+  expect(built.resolved).toBe(1);
+  expect(searched).toContain("validateInput");
+  expect(searched).not.toContain("Validator");
+
+  // Expired deadline stops immediately without invoking search.
+  const searchedAfterDeadline: string[] = [];
+  const timedOut = await buildCalleeCode(dir, [{ filename: "src/a.ts", status: "modified", patch }], {
+    deadlineMs: -1,
+    search: (token) => {
+      searchedAfterDeadline.push(token);
+      return { matches: [] };
+    },
+  });
+  expect(timedOut.resolved).toBe(0);
+  expect(searchedAfterDeadline).toEqual([]);
+});
+
+test("expression-bodied Kotlin function and C++ prototype do not swallow the next function's body", async () => {
+  const dir = repo({
+    "src/App.kt": "fun run(x: Int) = helper(x)\n",
+    "src/Util.kt": ["fun helper(x: Int) = x + 1", "", "fun other() {", "  val secret = 999", "  println(secret)", "}", ""].join("\n"),
+    "src/use.cpp": "int run() { return protoOnly(1); }\n",
+    "src/decl.hpp": ["int protoOnly(", "  int x", ");", "", "int unrelated() {", "  return 42;", "}", ""].join("\n"),
+  });
+  const built = await buildCalleeCode(dir, [
+    { filename: "src/App.kt", status: "modified", patch: "@@ -1,1 +1,1 @@\n+fun run(x: Int) = helper(x)" },
+    { filename: "src/use.cpp", status: "modified", patch: "@@ -1,1 +1,1 @@\n+int run() { return protoOnly(1); }" },
+  ]);
+  expect(built.section).toContain("fun helper(x: Int) = x + 1");
+  expect(built.section).not.toContain("val secret = 999");
+  expect(built.section).not.toContain("return 42;");
+});
+
+test("destructor scan ignores bare close()/cancel() calls inside method bodies in semicolon-less languages", async () => {
+  const dir = repo({
+    "src/use.py": "def run():\n    conn = SocketConnection()\n    return conn\n",
+    "src/conn.py": [
+      "class SocketConnection:",
+      "    def send(self, sock):",
+      "        close(sock)",
+      "        cancel(self)",
+      "        return True",
+      "",
+      "    def __exit__(self, exc_type, exc, tb):",
+      "        self.flush()",
+      "",
+    ].join("\n"),
+  });
+  const patch = ["@@ -1,1 +1,3 @@", "+def run():", "+    conn = SocketConnection()", "+    return conn"].join("\n");
+  const built = await buildCalleeCode(dir, [{ filename: "src/use.py", status: "modified", patch }]);
+  expect(built.section).toContain("SocketConnection.__exit__");
+  expect(built.section).not.toContain("SocketConnection.close");
+  expect(built.section).not.toContain("SocketConnection.cancel");
+});
