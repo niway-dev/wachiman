@@ -151,8 +151,8 @@ export function costLogLine(call: CallCost, extra: { trigger?: string } = {}) {
   })}`;
 }
 
-const TERMINAL_REASONS = ["success", "budget", "turns", "timeout", "error", "no result", "partial"];
-const REASON_ALIASES: Record<string, string> = { ran: "success", failed: "error" };
+export const TERMINAL_REASONS = ["success", "budget", "turns", "timeout", "error", "no result", "partial"] as const;
+export const REASON_ALIASES: Record<string, string> = { ran: "success", failed: "error" };
 
 /**
  * A terminal reason as a word from a closed list, safe to send off the machine: anything after the
@@ -163,7 +163,7 @@ export function closedTerminalReason(reason: string | null | undefined): string 
   const word = (reason ?? "").split(":")[0]!.trim();
   if (word === "") return null;
   const known = Object.hasOwn(REASON_ALIASES, word) ? REASON_ALIASES[word]! : word;
-  return TERMINAL_REASONS.includes(known) ? known : "other";
+  return (TERMINAL_REASONS as readonly string[]).includes(known) ? known : "other";
 }
 
 /**
@@ -189,7 +189,9 @@ export function ledgerCall(call: CallCost, startOffsetMs?: number) {
     costKnown: call.costKnown !== false,
     terminal_reason: closedTerminalReason(call.terminalReason) ?? "other",
     auth: call.auth ?? "api-key",
-    ...(startOffsetMs === undefined ? {} : { start_offset_ms: Math.max(0, Math.round(startOffsetMs)) }),
+    ...(typeof startOffsetMs === "number" && Number.isFinite(startOffsetMs)
+      ? { start_offset_ms: Math.max(0, Math.round(startOffsetMs)) }
+      : {}),
   };
 }
 
