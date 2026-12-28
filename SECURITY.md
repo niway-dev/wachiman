@@ -117,9 +117,13 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
 - **Changes to this repository.** Before the test shards, `typecheck`, `usage` and `package` jobs,
   CI runs `scripts/security-gate.ts`, which rejects hidden characters, letters in code that can pass
   for ASCII ones, symlinks, submodules, and the triggers `pull_request_target` and `workflow_run`;
-  those jobs do not start if it fails. It runs from the pull request's own copy, so a change to the
-  gate needs a human reader: [`.github/CODEOWNERS`](.github/CODEOWNERS) requests the maintainer's
-  review on it and on the paths that handle credentials, CI and releases. Requiring code-owner
+  those jobs do not start if it fails. On a pull request, CI first runs the base commit's copy of the
+  gate against the pull request's tree, read only as data, so a weakened gate cannot pass its own
+  change; that run also rejects any rise in `scripts/ratchet-baseline.json`. The pull request's copy
+  runs after it. The workflow itself is still the pull request's, as are `scripts/ratchet.ts` and the
+  lint settings, so a change to any of them needs a human reader:
+  [`.github/CODEOWNERS`](.github/CODEOWNERS) requests the maintainer's
+  review on them and on the paths that handle credentials, CI and releases. Requiring code-owner
   review and passing CI checks before a merge is a hosted ruleset on `main`; on 2026-12-27 it was
   active (1 approving review, code-owner review, and the CI status checks, with a pull-request
   bypass for repository admins).

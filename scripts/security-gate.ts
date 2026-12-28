@@ -7,6 +7,15 @@
  *   bun scripts/security-gate.ts --base <commit>    only the tracked files that differ from <commit>
  *   bun scripts/security-gate.ts --files <path>...  only these tracked files
  *
+ * Also, with any of those:
+ *
+ *   --root <dir>             check this checkout instead of the script's own, reading it only as data
+ *   --base-baseline <file>   reject any count in the checkout's scripts/ratchet-baseline.json that is
+ *                            higher than in <file>, the base commit's copy
+ *
+ * On a pull request CI runs the base commit's copy of this script this way, so it imports only
+ * built-ins and runs nothing from the checkout.
+ *
  * The index check (no symlink, no submodule) and the workflow check always cover the whole tree.
  * Exit 0: clean. Exit 1: problems, one per line. Exit 2: it could not run.
  *
@@ -167,9 +176,54 @@ export function checkWorkflow(path: string, text: string): Problem[] {
   return problems;
 }
 
-/** `path:line:column: message`, in printable ASCII only: a hostile file name must not write to the CI log. */
+const RATCHET_BASELINE = "scripts/ratchet-baseline.json";
+/** Counts by tool, rule and file (scripts/ratchet.ts). */
+type Baseline = Record<string, Record<string, Record<string, number>>>;
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isObjectOf = (value: unknown, check: (entry: unknown) => boolean) => isObject(value) && Object.values(value).every(check);
+const isCount = (value: unknown) => Number.isInteger(value) && (value as number) >= 0;
+
+/** Undefined when the text is anything but counts: the ratchet compares with `>`, which a string or null slips past. */
+function parseBaseline(text: string): Baseline | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const valid = isObjectOf(parsed, (rules) => isObjectOf(rules, (files) => isObjectOf(files, isCount)));
+  return valid ? (parsed as Baseline) : undefined;
+}
+
+/** A rule or file may be called `constructor`, which every object inherits. */
+const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined =>
+  record && Object.hasOwn(record, key) ? record[key] : undefined;
+
+/** The baseline only goes down: every count the head records must be at most the base commit's, from zero. */
+export function checkRatchetBaseline(baseJson: string, headJson: string): Problem[] {
+  const problem = (message: string) => ({ path: RATCHET_BASELINE, message });
+  const base = parseBaseline(baseJson);
+  if (!base) return [problem("the base commit's baseline is not valid JSON counts by tool, rule and file")];
+  const head = parseBaseline(headJson);
+  if (!head) return [problem("the pull request's baseline is not valid JSON counts by tool, rule and file")];
+  return Object.entries(head).flatMap(([tool, rules]) =>
+    Object.entries(rules).flatMap(([rule, files]) =>
+      Object.entries(files).flatMap(([file, now]) => {
+        const was = own(own(own(base, tool), rule), file) ?? 0;
+        if (now <= was) return [];
+        return [problem(`${printable(tool)}: ${printable(rule)} in ${printable(file)} rose from ${was} to ${now} over the base commit`)];
+      }),
+    ),
+  );
+}
+
+/** Printable ASCII only: a hostile file, rule or tool name must not write to the CI log. */
+const printable = (text: string) => text.replace(/[^ -~]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
+
+/** `path:line:column: message`. */
 export function format({ path, line, column, message }: Problem): string {
-  const place = [path.replace(/[^ -~]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`), line, column].filter((p) => p !== undefined);
+  const place = [printable(path), line, column].filter((p) => p !== undefined);
   return `${place.join(":")}: ${message}`;
 }
 
@@ -179,6 +233,8 @@ function git(root: string, args: string[]): string {
   return out.stdout;
 }
 
+const USAGE = "usage: security-gate.ts [--root <dir>] [--base-baseline <file>] [--base <commit> | --files <path>...]";
+
 /** The paths to scan, or undefined for all of them. */
 function selectedPaths(root: string, args: string[]): string[] | undefined {
   if (args.length === 0) return undefined;
@@ -187,10 +243,18 @@ function selectedPaths(root: string, args: string[]): string[] | undefined {
     const base = git(root, ["rev-parse", "--verify", "--end-of-options", `${args[1]}^{commit}`]).trim();
     return git(root, ["diff", "--name-only", "--no-renames", "-z", "--diff-filter=d", base, "--"]).split("\0").filter(Boolean);
   }
-  throw new Error("usage: security-gate.ts [--base <commit> | --files <path>...]");
+  throw new Error(USAGE);
 }
 
-export function runGate(root: string, args: string[] = []): { problems: Problem[]; scanned: number } {
+/** Problems with the checkout's baseline against the base commit's copy at `baseBaseline`. */
+function checkBaselineFile(root: string, readable: Set<string>, baseBaseline: string): Problem[] {
+  const base = readFileSync(baseBaseline, "utf8");
+  if (!readable.has(RATCHET_BASELINE))
+    return [{ path: RATCHET_BASELINE, message: "is not a tracked file, so it cannot be compared with the base commit's" }];
+  return checkRatchetBaseline(base, readFileSync(join(root, RATCHET_BASELINE), "utf8"));
+}
+
+export function runGate(root: string, args: string[] = [], baseBaseline?: string): { problems: Problem[]; scanned: number } {
   const entries = parseIndex(git(root, ["ls-files", "-s", "-z"]));
   if (entries.length === 0) throw new Error("git lists no tracked file");
   // A symlink is reported by checkIndex and never followed. A file deleted but not staged has nothing to read.
@@ -202,6 +266,7 @@ export function runGate(root: string, args: string[] = []): { problems: Problem[
   const paths = selected.filter((path) => readable.has(path));
   const problems = [
     ...checkIndex(entries),
+    ...(baseBaseline === undefined ? [] : checkBaselineFile(root, readable, baseBaseline)),
     ...[...readable].filter((p) => WORKFLOW_FILE.test(p)).flatMap((p) => checkWorkflow(p, readFileSync(join(root, p), "utf8"))),
     ...paths.flatMap((p) => scanFile(p, readFileSync(join(root, p)))),
   ];
@@ -210,9 +275,24 @@ export function runGate(root: string, args: string[] = []): { problems: Problem[
 
 const MAX_PRINTED = 100;
 
+/** Takes `--root` and `--base-baseline` out of the arguments; the rest say what to scan. */
+function parseOptions(args: string[]): { root: string; baseBaseline?: string; rest: string[] } {
+  const rest = [...args];
+  const take = (flag: string) => {
+    const at = rest.indexOf(flag);
+    if (at === -1) return undefined;
+    const value = rest.splice(at, 2)[1];
+    if (!value) throw new Error(USAGE);
+    return value;
+  };
+  const root = take("--root") ?? join(import.meta.dir, "..");
+  return { root, baseBaseline: take("--base-baseline"), rest };
+}
+
 function main(args: string[]): number {
   try {
-    const { problems, scanned } = runGate(join(import.meta.dir, ".."), args);
+    const { root, baseBaseline, rest } = parseOptions(args);
+    const { problems, scanned } = runGate(root, rest, baseBaseline);
     for (const problem of problems.slice(0, MAX_PRINTED)) console.error(format(problem));
     if (problems.length > MAX_PRINTED) console.error(`... and ${problems.length - MAX_PRINTED} more`);
     console.error(problems.length === 0 ? `security gate: ok (${scanned} files)` : `security gate: ${problems.length} problem(s)`);

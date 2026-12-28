@@ -7,19 +7,46 @@ permissions:
   contents: read
 jobs:
   # Rejects hidden or lookalike characters, symlinks, submodules and forbidden workflow triggers, in
-  # seconds and before any test runs (scripts/security-gate.ts).
+  # seconds and before any test runs (scripts/security-gate.ts). On a pull request the base commit's
+  # copy of the gate checks the tree first, and rejects a rise in scripts/ratchet-baseline.json.
   security-gate:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     steps:
+      # The base commit comes first, while the workspace holds nothing from the pull request, and then
+      # leaves it: actions/checkout writes only inside the workspace, and the next checkout cleans it.
+      - name: Check out the base commit's gate
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted-base
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/security-gate.ts
+            scripts/ratchet-baseline.json
+          sparse-checkout-cone-mode: false
+      - name: Move it out of the workspace
+        if: github.event_name == 'pull_request'
+        run: mv "$GITHUB_WORKSPACE/trusted-base" "$RUNNER_TEMP/trusted-base"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.5.0
+      - name: Check the tree with the base commit's gate
+        if: github.event_name == 'pull_request'
+        run: |
+          gate="$RUNNER_TEMP/trusted-base/scripts/security-gate.ts"
+          # A base commit from before these flags cannot take them: the pull request's gate runs instead.
+          grep -qs -e --base-baseline "$gate" || gate="$GITHUB_WORKSPACE/scripts/security-gate.ts"
+          # Not from the checkout: Bun reads bunfig.toml, whose preload runs code, from the current directory.
+          cd "$RUNNER_TEMP"
+          bun --no-env-file "$gate" --root "$GITHUB_WORKSPACE" --base-baseline "$RUNNER_TEMP/trusted-base/scripts/ratchet-baseline.json"
+      # The checkout's own gate too, so a pull request that makes it stricter is held to the new rules.
       - name: Check the tree
         run: bun scripts/security-gate.ts
   # The tests run in four parallel jobs, split by scripts/test-shard.ts (why: docs/features/development-toolchain.md, Gotchas).

@@ -3,7 +3,17 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { checkIndex, checkWorkflow, format, HEAD_MEMORY_VARIABLE, parseIndex, runGate, scanFile, scanText } from "./security-gate";
+import {
+  checkIndex,
+  checkRatchetBaseline,
+  checkWorkflow,
+  format,
+  HEAD_MEMORY_VARIABLE,
+  parseIndex,
+  runGate,
+  scanFile,
+  scanText,
+} from "./security-gate";
 
 // Every planted character is written as an escape, so this file passes the gate it tests.
 const root = join(import.meta.dir, "..");
@@ -174,6 +184,61 @@ describe("workflow triggers", () => {
   });
 });
 
+describe("ratchet baseline", () => {
+  const json = (value: unknown) => JSON.stringify(value);
+  const base = { lint: { "no-empty": { "src/a.ts": 2, "src/b.ts": 1 } }, check: { TS2322: { "src/a.ts": 1 } } };
+  const messagesFor = (headJson: string, baseJson = json(base)) => checkRatchetBaseline(baseJson, headJson).map((p) => p.message);
+
+  test("counts that stay equal or fall pass, and so does a removed or empty entry", () => {
+    expect(messagesFor(json(base))).toEqual([]);
+    expect(messagesFor(json({ lint: { "no-empty": { "src/a.ts": 1 }, "max-depth": { "src/c.ts": 0 } }, check: {} }))).toEqual([]);
+  });
+
+  test("a rise, a new file, a new rule and a new tool are rejected", () => {
+    const head = {
+      lint: { "no-empty": { "src/a.ts": 3, "src/c.ts": 1 }, "max-depth": { "src/a.ts": 1 } },
+      check: base.check,
+      fmt: { rule: { "src/a.ts": 1 } },
+    };
+    expect(messagesFor(json(head))).toEqual([
+      "lint: no-empty in src/a.ts rose from 2 to 3 over the base commit",
+      "lint: no-empty in src/c.ts rose from 0 to 1 over the base commit",
+      "lint: max-depth in src/a.ts rose from 0 to 1 over the base commit",
+      "fmt: rule in src/a.ts rose from 0 to 1 over the base commit",
+    ]);
+  });
+
+  test("a name that an object inherits counts from zero", () => {
+    expect(messagesFor('{"lint":{"constructor":{"toString":1},"__proto__":{"a.ts":1}}}')).toHaveLength(2);
+  });
+
+  test("a baseline that is not JSON, or not counts by tool, rule and file, is rejected", () => {
+    // scripts/ratchet.ts compares with `>`, so a string or a null in place of a count would let any rise through.
+    for (const bad of [
+      "{",
+      "",
+      "[]",
+      "null",
+      json({ lint: [] }),
+      json({ lint: { "no-empty": 4 } }),
+      json({ lint: { "no-empty": { "src/a.ts": "999" } } }),
+      json({ lint: { "no-empty": { "src/a.ts": null } } }),
+      json({ lint: { "no-empty": { "src/a.ts": 1.5 } } }),
+      json({ lint: { "no-empty": { "src/a.ts": -1 } } }),
+    ]) {
+      expect(messagesFor(bad)).toEqual([expect.stringContaining("the pull request's baseline is not valid")]);
+      expect(messagesFor(json(base), bad)).toEqual([expect.stringContaining("the base commit's baseline is not valid")]);
+    }
+  });
+
+  test("a rule or file name cannot write to the CI log", () => {
+    const [problem] = checkRatchetBaseline("{}", json({ lint: { "a\n::error::": { "\u202e": 1 } } }));
+    expect(format(problem!)).toBe(
+      "scripts/ratchet-baseline.json: lint: a\\u{a}::error:: in \\u{202e} rose from 0 to 1 over the base commit",
+    );
+  });
+});
+
 describe("the gate on a repository", () => {
   const made: string[] = [];
   afterEach(() => {
@@ -248,17 +313,131 @@ describe("the gate on a repository", () => {
     expect(paths(["--files", "src/old.ts"])).toEqual([".github/workflows/old.yaml", "src/old.ts"]);
     expect(paths([])).toEqual([".github/workflows/old.yaml", "src/new.ts", "src/old.ts"]);
   });
+
+  const BASELINE = "scripts/ratchet-baseline.json";
+  const counts = (n: number) => JSON.stringify({ lint: { "no-empty": { "src/a.ts": n } }, check: {} });
+  /** A directory outside every repository, like `$RUNNER_TEMP`: the trusted gate and the base commit's baseline. */
+  function trustedDir(baseline: string): string {
+    const dir = mkdtempSync(join(tmpdir(), "security-gate-trusted-"));
+    made.push(dir);
+    mkdirSync(join(dir, "trusted-base/scripts"), { recursive: true });
+    copyFileSync(join(import.meta.dir, "security-gate.ts"), join(dir, "trusted-base/scripts/security-gate.ts"));
+    write(dir, `trusted-base/${BASELINE}`, baseline);
+    return dir;
+  }
+
+  test("--root scans another tree as data, and --base-baseline compares its ratchet baseline", () => {
+    const dir = repo();
+    const temp = trustedDir(counts(1));
+    write(dir, BASELINE, counts(1));
+    git(dir, "add", "-A");
+    const trusted = () =>
+      spawnSync(
+        process.execPath,
+        [join(temp, "trusted-base/scripts/security-gate.ts"), "--root", dir, "--base-baseline", join(temp, "trusted-base", BASELINE)],
+        { cwd: temp, encoding: "utf8" },
+      );
+    expect(trusted().status).toBe(0);
+    write(dir, BASELINE, counts(2));
+    const risen = trusted();
+    expect(risen.status).toBe(1);
+    expect(risen.stderr).toContain("no-empty in src/a.ts rose from 1 to 2");
+    rmSync(join(dir, BASELINE));
+    const gone = trusted();
+    expect(gone.status).toBe(1);
+    expect(gone.stderr).toContain(`${BASELINE}: is not a tracked file`);
+  });
+
+  test("--root and --base-baseline need a value, and a base baseline that cannot be read exits 2", () => {
+    const dir = repo();
+    for (const args of [["--root"], ["--base-baseline"], ["--root", join(dir, "missing")], ["--base-baseline", join(dir, "missing.json")]])
+      expect(run(dir, ...args).status).toBe(2);
+    expect(run(dir, "--root", dir, "--files", "scripts/security-gate.ts").status).toBe(0);
+  });
+
+  describe("the CI step for pull requests", () => {
+    const ci = Bun.YAML.parse(readFileSync(join(root, ".github/workflows/ci.yml"), "utf8")) as {
+      jobs: Record<string, { steps: { name?: string; run?: string }[] }>;
+    };
+    const script = ci.jobs["security-gate"]!.steps.find((s) => s.name === "Check the tree with the base commit's gate")!.run!;
+    const step = (dir: string, temp: string) =>
+      spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${dirname(process.execPath)}:${process.env["PATH"]}`, GITHUB_WORKSPACE: dir, RUNNER_TEMP: temp },
+      });
+    /** A pull request that weakens its own gate, preloads an early exit and raises the baseline. */
+    function hostile(): string {
+      const dir = repo();
+      write(dir, "scripts/security-gate.ts", "process.exit(0);\n");
+      write(dir, "bunfig.toml", 'preload = ["./preload.ts"]\n');
+      write(dir, "preload.ts", "process.exit(0);\n");
+      write(dir, BASELINE, counts(9));
+      write(dir, "src/a.ts", "// \u202e\n");
+      git(dir, "add", "-A");
+      return dir;
+    }
+
+    test("the base commit's gate decides, whatever the pull request's gate, bunfig.toml and baseline say", () => {
+      const out = step(hostile(), trustedDir(counts(1)));
+      expect(out.status).toBe(1);
+      expect(out.stderr).toContain("src/a.ts:1:4: U+202E");
+      expect(out.stderr).toContain("rose from 1 to 9");
+    });
+
+    test("a base commit whose gate predates the flags falls back to the pull request's gate", () => {
+      const dir = repo();
+      write(dir, BASELINE, counts(2));
+      git(dir, "add", "-A");
+      const temp = trustedDir(counts(1));
+      write(temp, "trusted-base/scripts/security-gate.ts", "process.exit(0);\n");
+      const out = step(dir, temp);
+      expect(out.status).toBe(1);
+      expect(out.stderr).toContain("rose from 1 to 2");
+    });
+  });
 });
 
 describe("CI wiring", () => {
-  type Job = { needs?: string | string[]; if?: string; permissions?: unknown; steps: { run?: string; with?: Record<string, unknown> }[] };
+  type Step = { name?: string; uses?: string; if?: string; run?: string; with?: Record<string, unknown> };
+  type Job = { needs?: string | string[]; if?: string; permissions?: unknown; steps: Step[] };
   const { jobs } = Bun.YAML.parse(readFileSync(join(root, ".github/workflows/ci.yml"), "utf8")) as { jobs: Record<string, Job> };
 
   test("the gate only reads, keeps no credential and runs the whole-tree scan", () => {
     const gate = jobs["security-gate"]!;
     expect(gate.permissions).toEqual({ contents: "read" });
-    expect(gate.steps[0]!.with).toMatchObject({ "persist-credentials": false });
-    expect(gate.steps.map((s) => s.run).filter(Boolean)).toEqual(["bun scripts/security-gate.ts"]);
+    const checkouts = gate.steps.filter((s) => s.uses?.startsWith("actions/checkout@"));
+    expect(checkouts).toHaveLength(2);
+    expect(new Set(checkouts.map((s) => s.uses)).size).toBe(1);
+    for (const checkout of checkouts) expect(checkout.with).toMatchObject({ "persist-credentials": false });
+    const last = gate.steps.at(-1)!;
+    expect(last.run).toBe("bun scripts/security-gate.ts");
+    expect(last.if).toBeUndefined();
+    for (const step of gate.steps) expect(step.run ?? "").not.toContain("${{");
+  });
+
+  test("on a pull request the base commit's gate is moved out of the workspace before the head is checked out", () => {
+    const { steps } = jobs["security-gate"]!;
+    const onPullRequest = "github.event_name == 'pull_request'";
+    const [base, move, head] = steps;
+    expect(base!.if).toBe(onPullRequest);
+    expect(base!.with).toMatchObject({
+      ref: "${{ github.event.pull_request.base.sha }}",
+      path: "trusted-base",
+      "persist-credentials": false,
+      "sparse-checkout": "scripts/security-gate.ts\nscripts/ratchet-baseline.json\n",
+      "sparse-checkout-cone-mode": false,
+    });
+    expect(move!.if).toBe(onPullRequest);
+    expect(move!.run).toBe('mv "$GITHUB_WORKSPACE/trusted-base" "$RUNNER_TEMP/trusted-base"');
+    expect(head!.uses).toBe(base!.uses!);
+    expect(head!.if).toBeUndefined();
+    expect(head!.with).not.toHaveProperty("ref");
+    expect(head!.with).not.toHaveProperty("path");
+    const trusted = steps.findIndex((s) => s.run?.includes("--base-baseline"));
+    expect(steps[trusted]!.if).toBe(onPullRequest);
+    expect(steps[trusted]!.run).toContain('cd "$RUNNER_TEMP"');
+    expect(trusted).toBeLessThan(steps.length - 1);
   });
 
   test("the shards and package/build jobs wait for the gate, and the `test` check still reports when they are skipped", () => {
