@@ -3,7 +3,7 @@ import { parseFlags } from "../flags";
 import type { RawInitFlags } from "./options";
 
 export const initUsage =
-  "wachiman init [--mode github|local|both] [--project-kind monorepo|single] [--prompt <file> [--prompt-runs instead|beside]] [--operator <login>] [--version <tag>] [--path <file>] [--force] [--dry-run] [--pr-template | --no-pr-template] [--no-agent-pointer] [--yes] [--json] [--repo-dir <dir>]";
+  "wachiman init [--mode github|local|both] [--project-kind monorepo|single] [--prompt <file> [--prompt-runs instead|beside]] [--operator <login>] [--version <tag>] [--path <file>] [--ledger <url>] [--force] [--dry-run] [--pr-template | --no-pr-template] [--no-agent-pointer] [--yes] [--json] [--repo-dir <dir>]";
 
 /** The arguments after `init` (`--repo-dir` is already taken out and arrives as `repoDir`). Pure; an unknown flag is a usage error. */
 export function parseInitFlags(argv: string[], repoDir: string): RawInitFlags {
@@ -11,7 +11,7 @@ export function parseInitFlags(argv: string[], repoDir: string): RawInitFlags {
   const { positionals, values, booleans } = parseFlags(
     argv,
     {
-      values: ["--mode", "--project-kind", "--prompt", "--prompt-runs", "--operator", "--version", "--path"],
+      values: ["--mode", "--project-kind", "--prompt", "--prompt-runs", "--operator", "--version", "--path", "--ledger"],
       booleans: ["--force", "--dry-run", "--yes", "--json", "--pr-template", "--no-pr-template", "--no-agent-pointer"],
     },
     "init",
@@ -27,6 +27,7 @@ export function parseInitFlags(argv: string[], repoDir: string): RawInitFlags {
     ...(values["--operator"] !== undefined ? { operator: values["--operator"] } : {}),
     ...(values["--version"] !== undefined ? { version: values["--version"] } : {}),
     ...(values["--path"] !== undefined ? { path: values["--path"] } : {}),
+    ...(values["--ledger"] !== undefined ? { ledger: values["--ledger"] } : {}),
     ...(booleans["--force"] ? { force: true } : {}),
     ...(booleans["--dry-run"] ? { dryRun: true } : {}),
     ...(booleans["--yes"] ? { yes: true } : {}),

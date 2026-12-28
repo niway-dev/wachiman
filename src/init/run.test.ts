@@ -1420,3 +1420,47 @@ describe("withPrompt", () => {
     expect(withPrompt("prompt:\nmodel: m\n", p)).toBe("prompt:\n  file: p.md\n  runs: instead\nmodel: m\n");
   });
 });
+
+describe("init --ledger", () => {
+  const ledger = "https://ledger.example.com";
+  const withLedger = (tag = "v1.27.0") =>
+    renderCallerWorkflow(template, { operator: "me", tag, ledgerUrl: ledger, header: callerHeader({ version: "1.9.0", now: NOW }) });
+  const argv = ["--mode", "github", "--operator", "me", "--version", "v1.27.0", "--ledger", `${ledger}/`];
+
+  test("writes the ledger caller", async () => {
+    const w = world();
+    expect(await init(w, argv)).toBe(0);
+    expect(readFileSync(w.target, "utf8")).toBe(withLedger());
+  });
+
+  test("--dry-run prints it and writes nothing", async () => {
+    const w = world();
+    const before = snapshotTree(w.repo);
+    expect(await init(w, [...argv, "--dry-run"])).toBe(0);
+    expect(w.out.join("")).toBe(withLedger());
+    expect(snapshotTree(w.repo)).toEqual(before);
+  });
+
+  test("--json carries it in the workflow content of a dry run", async () => {
+    const w = world();
+    expect(await init(w, [...argv, "--dry-run", "--json"])).toBe(0);
+    expect(JSON.parse(w.out.join("")).files[0].content).toBe(withLedger());
+  });
+
+  test("--mode local is refused before anything is written", async () => {
+    const w = world();
+    const before = snapshotTree(w.repo);
+    expect(await exit2(init(w, ["--mode", "local", "--ledger", ledger]))).toContain("wachiman ledger connect <url>");
+    expect(snapshotTree(w.repo)).toEqual(before);
+  });
+
+  test.each([
+    [["--mode", "local", "--ledger", ledger], "wachiman ledger connect <url>"],
+    [["--ledger", "http://ledger.example.com"], "--ledger"],
+    [["--ledger", ledger, "--version", "v1.16.0"], "wachiman-platform.yml"],
+  ] as [string[], string][])("on a terminal a bad combination stops before any question %#", async (bad, message) => {
+    const w = world();
+    const io = scripted([]);
+    expect(await exit2(init(w, bad, { interactive: true, promptIO: io }))).toContain(message);
+  });
+});

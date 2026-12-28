@@ -101,3 +101,43 @@ describe("renderCallerWorkflow throws when a template lacks an anchor", () => {
     }
   });
 });
+
+describe("renderCallerWorkflow with a spend ledger", () => {
+  const ledgerUrl = "https://ledger.example.com";
+  const render = (text: string) => renderCallerWorkflow(text, { operator: "octocat", tag: "v1", ledgerUrl });
+
+  test("calls wachiman-platform.yml, grants id-token and passes ledger_url, and changes nothing else", () => {
+    const expected = template
+      .replace("/review.yml@v1", "/wachiman-platform.yml@v1")
+      .replace("actions: read }", "actions: read, id-token: write }")
+      .replace("      operator: EDIT-THIS-github-login", `      operator: "octocat"\n      ledger_url: "${ledgerUrl}"`);
+    expect(render(template)).toBe(expected);
+    expect(expected).toContain("    uses: niway-dev/wachiman/.github/workflows/wachiman-platform.yml@v1\n");
+    expect(expected).toContain("\npermissions: { contents: read, pull-requests: write, issues: read, actions: read, id-token: write }\n");
+  });
+
+  test("the pin follows the tag", () => {
+    const out = renderCallerWorkflow(template, { operator: "me", tag: "v1.27.0", ledgerUrl });
+    expect(out).toContain("wachiman-platform.yml@v1.27.0\n");
+  });
+
+  test("a CRLF template keeps CRLF on the added line", () => {
+    const out = render(template.replaceAll("\n", "\r\n"));
+    expect(out).toContain(`      operator: "octocat"\r\n      ledger_url: "${ledgerUrl}"\r\n`);
+    expect(out).toContain("actions: read, id-token: write }\r\n");
+  });
+
+  const permissions = "permissions: { contents: read, pull-requests: write, issues: read, actions: read }";
+  test.each([
+    ["a missing permissions line", template.replace(permissions, "permissions: { contents: read }"), /permissions/],
+    ["a repeated permissions line", `${template}\n${permissions}\n`, /permissions/],
+    [
+      "an operator line with something after it",
+      template.replace("operator: EDIT-THIS-github-login", "operator: EDIT-THIS-github-login # you"),
+      /operator/,
+    ],
+    ["a missing pin", template.replace("/review.yml@v1", "/other.yml@v1"), /review\.yml/],
+  ] as [string, string, RegExp][])("throws on %s", (_name, text, message) => {
+    expect(() => render(text)).toThrow(message);
+  });
+});

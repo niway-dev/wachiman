@@ -3,6 +3,7 @@ import type { Prompter } from "../wizard/prompt";
 import {
   DEFAULT_WORKFLOW_PATH,
   initModes,
+  ledgerFlags,
   normaliseWorkflowPath,
   normalisePromptFile,
   operatorProblem,
@@ -26,7 +27,8 @@ export function checkSupplied(flags: RawInitFlags) {
     (flags.prompt !== undefined ? promptFileProblem(flags.prompt) : undefined) ??
     (flags.projectKind !== undefined ? projectKindProblem(flags.projectKind) : undefined) ??
     (flags.operator !== undefined ? operatorProblem(flags.operator) : undefined) ??
-    (flags.version !== undefined ? tagProblem(flags.version) : undefined) ??
+    ledgerFlags(flags).error ??
+    (flags.version !== undefined ? tagProblem(flags.version, flags.ledger !== undefined) : undefined) ??
     (flags.path !== undefined
       ? (() => {
           const p = normaliseWorkflowPath(flags.path!);
