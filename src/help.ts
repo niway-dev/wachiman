@@ -610,9 +610,13 @@ const initPage: Page = {
     ["--operator <login>", "The GitHub login allowed to command the reviewer. Required for github and both without a terminal"],
     [
       "--version <tag>",
-      "The ref written after review.yml@: vX.Y.Z or a 40-character commit SHA, to hold one version. Default: the major tag of this build (v1), which follows every stable 1.x release",
+      "The ref written after review.yml@ (wachiman-platform.yml@ with --ledger): vX.Y.Z or a 40-character commit SHA, to hold one version. Default: the major tag of this build (v1), which follows every stable 1.x release",
     ],
     ["--path <file>", "Default: .github/workflows/wachiman-review.yml; a .yml or .yaml file directly in .github/workflows/"],
+    [
+      "--ledger <url>",
+      "Enroll the workflow in the spend ledger at this https:// URL: it calls wachiman-platform.yml, grants id-token: write and sets ledger_url. github and both only; --version must be v1.17.0 or later",
+    ],
     [
       "--project-kind monorepo|single",
       "The kind of repository, recorded in .wachiman.yml (metadata only). Asked on a terminal; without one, the file is left alone",
@@ -964,7 +968,7 @@ const prTemplatePageRoot: Page = {
     ),
     check: prTemplatePage(
       checkUsage,
-      "Check a PR description against the template: headings and their order, the status rows, Needs you, the Risk floor, the footer commit, and the breaking-change marker. Findings go to stderr.",
+      "Check a PR description against the template: headings and their order, the status rows, Needs you, the Risk floor, the footer commit, the breaking-change marker, and release-please override directives. Findings go to stderr.",
       [
         ["<file>", "A description on disk; needs --title. The template is read from the working tree"],
         ["--pr <n>", "Read title, body, head, commits and files through gh; the template is read at the PR's head commit"],

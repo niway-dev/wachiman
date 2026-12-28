@@ -10,9 +10,12 @@ name: Wachiman PR template (reusable)
 #
 # Security and least privilege:
 #   - Calls no model and takes no secrets.
-#   - Never checks out the pull request's code. Only the Wachiman engine is checked out into
-#     `engine/` at this workflow's own version (`job.workflow_repository` / `job.workflow_sha`)
-#     with `persist-credentials: false`, and Bun runs with `--no-env-file` and `engine/bunfig.toml`.
+#   - Checks out only the Wachiman engine, into `engine/`, at this workflow's own version
+#     (`job.workflow_repository` / `job.workflow_sha`) with `persist-credentials: false`, and Bun
+#     runs with `--no-env-file` and `engine/bunfig.toml`. An external caller therefore runs the
+#     engine at the tag it pinned, never its own pull request's code. This repository's own caller
+#     (`wachiman-pr-template.yml`) calls this file by local path, so there the version is the pull
+#     request's: it tests the branch's own checker, with a read-only token and no secrets.
 #     The PR's title, body, diff, `.github/pr-template.json` (at the PR head commit) and
 #     `.github/pr-risk.toml` (at the base branch) are read purely as data via the GitHub API.
 #   - Default `mode: check` (`auto_format: false`) runs in the `check` job, which narrows its token

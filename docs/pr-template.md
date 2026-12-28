@@ -217,6 +217,7 @@ The findings:
 | `needs-you-empty` | `## Needs you` has nothing in it |
 | `adr-bare-number` | An ADR is cited by its number alone; say what it decides and link it |
 | `breaking-change` | The breaking-change footer text or a `!` in the title, anywhere in the body, comments included. A squash merge copies the description into the commit and the release tool would cut a major. `--allow-breaking` turns it off for a change that is meant to be breaking |
+| `release-directive` | A release-please override marker (`BEGIN_COMMIT_OVERRIDE`, `END_COMMIT_OVERRIDE` and the `VERSION` pair) or a `Release-As:` footer, anywhere in the body, comments and code blocks included. release-please reads the merged description and would rewrite the changelog or the next version. No flag turns it off |
 | `risk-unstated`, `risk-unverified`, `risk-below-floor` | The Risk row has no level, the floor could not be computed, or the stated level is below the floor |
 | `footer-missing`, `footer-head-mismatch` | No footer commit, or a commit that is not the head |
 | `details-unknown`, `details-order`, `changes-too-many-rows` | A collapsed block the template does not have, in the wrong order, or a Changes block with more than seven rows |

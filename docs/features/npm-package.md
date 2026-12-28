@@ -44,7 +44,8 @@ releases) is in [distribution](distribution.md); setup is in [local-review.md](.
 
 - **The published package is the tested tarball:** the publish job runs on the release tag, needs the CI
   job on the tagged SHA, and uploads the tarball CI installed, with npm trusted publishing
-  (`id-token: write`, provenance). No `NPM_TOKEN` exists.
+  (`id-token: write`, provenance). Its SHA-256, recorded when it is packed, is checked before the upload
+  and again before `npm publish`. No `NPM_TOKEN` exists.
 - **The launcher's Bun is never from the repository under review:** candidates come from the package's
   own dependency, resolved from the launcher's location, or from absolute `PATH` entries. The working
   directory is never searched.

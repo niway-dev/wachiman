@@ -1,0 +1,27 @@
+# Paths where a change can reach a consumer's key, the CI jobs or a release.
+# GitHub requests a review from the owner when a pull request touches one of them.
+/.github/                       @csdev19
+/scripts/                       @csdev19
+/package.json                   @csdev19
+/bunfig.toml                    @csdev19
+/bin/                           @csdev19
+/src/secrets.ts                 @csdev19
+/src/engine.ts                  @csdev19
+/src/providers/                 @csdev19
+/src/review-format/escape.ts    @csdev19
+/src/telemetry/                 @csdev19
+/src/ledger*                    @csdev19
+# A trailing `*` does not reach files inside a matching directory, so these are listed.
+/src/ledger-read/               @csdev19
+/src/ledger-sync/               @csdev19
+/src/evidence.ts                @csdev19
+/src/history/store.ts           @csdev19
+/src/exec/                      @csdev19
+/src/pr-template/               @csdev19
+/src/install-*                  @csdev19
+/src/ripgrep.ts                 @csdev19
+/SECURITY.md                    @csdev19
+/LICENSE                        @csdev19
+/CONTRIBUTING.md                @csdev19
+/release-please*                @csdev19
+/.release-please-manifest.json  @csdev19

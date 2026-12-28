@@ -277,7 +277,7 @@ describe("validateInvariantDrafts against the tree at <at>", () => {
   test("the model cannot pick the kind, and an unsafe character is rejected", () => {
     const out = validateInvariantDrafts({ drafts: [draft({ kind: "exception" })] }, ctx());
     expect(out.entries[0].kind).toBe("invariant");
-    expect(reasons(draft({ why: "stalls‮ jobs" }))[0]).toContain("control or invisible character");
+    expect(reasons(draft({ why: "stalls\u202e jobs" }))[0]).toContain("control or invisible character");
   });
 
   test("at most 15 are kept and the rest are counted", () => {

@@ -491,6 +491,7 @@ export async function runInit(options: InitOptions, io: CommandIo, deps: InitDep
     const rendered = renderCallerWorkflow((deps.readTemplate ?? readDefaultTemplate)(), {
       operator: github.operator,
       tag: github.tag,
+      ledgerUrl: github.ledgerUrl,
       header: callerHeader({ version: deps.version ?? "unknown", now }),
     });
     const inspected = inspectTarget(root, github.path);

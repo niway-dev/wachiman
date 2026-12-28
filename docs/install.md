@@ -63,7 +63,8 @@ when you give `--project-kind`, and asks whether to install the PR description t
 yes). Add `--no-agent-pointer --no-pr-template` to write only the workflow file.
 
 To hold one version instead of following `@v1`, add `--version <tag>` (an exact release tag or a
-full commit SHA).
+full commit SHA). To enroll in a [spend ledger](#optional-enroll-in-a-spend-ledger), add
+`--ledger https://ledger.example.com`.
 
 On a terminal, `wachiman init` asks for whatever the flags leave out: the review mode and your
 operator login. The workflow ref and the workflow file path are not asked: the ref is `@v1` unless you
@@ -345,8 +346,16 @@ jobs:
 `vX.Y.Z` is a placeholder: use `v1` to follow every stable 1.x release, or an exact release you
 want to hold. `wachiman-platform.yml` exists only from v1.17.0, so an earlier tag, such as `v1.5.0`,
 has no such file. The release tooling (release-please) keeps the exact pins marked as such in this
-page current, but it does not rewrite the tag in this example or in your caller file, and
-`wachiman init` writes the `review.yml` form only.
+page current, but it does not rewrite the tag in this example or in your caller file.
+
+`wachiman init` writes this form for you:
+
+```sh
+wachiman init --mode github --operator <your-github-login> --ledger https://ledger.example.com
+```
+
+If the caller file already exists, add `--force`; the earlier file is kept as a `.bak` copy, so
+copy your own edits (such as `daily_budget_usd`) back from it.
 
 `ledger_url` must start with `https://`: the job's identity token is sent to it. The token's
 audience is `ledger_url` exactly as you wrote it, minus any trailing slashes, and it must equal the

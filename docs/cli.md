@@ -18,7 +18,7 @@ bun src/cli.ts local [paths…] [--base <ref> | --from <commit> | --commit <comm
   [--format terminal|markdown|json] [--output <file>] [--profile default|isolated[:<name>]] [--agent-prompt]
 bun src/cli.ts setup [--profile <name>] [--repo-dir <dir>] [--yes] [--json]
 bun src/cli.ts init [--mode github|local|both] [--project-kind monorepo|single] [--operator <login>] [--version <tag>] [--path <file>] \
-  [--force] [--dry-run] [--yes] [--json] [--repo-dir <dir>]
+  [--ledger <url>] [--force] [--dry-run] [--yes] [--json] [--repo-dir <dir>]
 bun src/cli.ts doctor [--json] [--profile <name> | --all-profiles] [--repo-dir <dir>] [--redact-paths]
 bun src/cli.ts profile list|create|add|login|remove|default ...
 bun src/cli.ts project show|unbind ...
@@ -540,7 +540,7 @@ listed, never described as undone.
 
 ```sh
 wachiman init [--mode github|local|both] [--project-kind monorepo|single] [--prompt <file> [--prompt-runs instead|beside]] [--operator <login>] [--version <tag>] [--path <file>] \
-  [--force] [--dry-run] [--pr-template | --no-pr-template] [--no-agent-pointer] [--yes] [--json] [--repo-dir <dir>]
+  [--ledger <url>] [--force] [--dry-run] [--pr-template | --no-pr-template] [--no-agent-pointer] [--yes] [--json] [--repo-dir <dir>]
 ```
 
 First-time setup of a repository. `--mode github` writes the maintained caller workflow
@@ -553,6 +553,12 @@ account setup. Without prompts, local/both prints the command to run `setup` sep
 not log in or bind an account. Choosing local/both already requests setup, so no second general
 invitation is shown. Standalone `setup` keeps its opening invitation. Init never commits, pushes,
 opens a PR or creates a secret.
+
+`--ledger <url>` enrolls the workflow in a [spend ledger](install.md#optional-enroll-in-a-spend-ledger),
+for `github` and `both`: `wachiman init --mode github --operator <login> --ledger https://ledger.example.com`.
+The written caller uses `wachiman-platform.yml` instead of `review.yml`, adds `id-token: write` to
+`permissions:` and sets `ledger_url` under `operator`. It is never asked for. It does not connect the
+CLI on this machine; that is `wachiman ledger connect <url>`.
 
 `init` also records what kind of repository this is, in `.wachiman.yml` (not under
 `.github/workflows/`, where GitHub would parse it as a workflow). On a terminal it asks "What kind
@@ -624,8 +630,9 @@ command that binds the repository later.
 | `--prompt <file>` | The repository's own review prompt, recorded in `.wachiman.yml` as `prompt: file:`. A path relative to the repository, inside it, naming a file (no `..`, no absolute path, no directory). Needs `--project-kind` without a terminal. A missing file is a warning, not an error: commit it before a review runs, because Actions reads it from the base commit |
 | `--prompt-runs <role>` | `instead` (your prompt replaces Wachiman's built-in task) or `beside` (Wachiman's review runs too); `beside` when omitted. Needs `--prompt` |
 | `--operator <login>` | Mandatory for `github` and `both` without a terminal; a GitHub login |
-| `--version <tag>` | The ref written after `review.yml@`, to hold one version: `vX.Y.Z`, a major tag `vX`, or a 40-character commit SHA. Default: the major tag of this build (`DEFAULT_WORKFLOW_REF`, `v1` for 1.x), which follows every stable 1.x release; the CLI's own version is never used as a tag |
+| `--version <tag>` | The ref written after `review.yml@` (`wachiman-platform.yml@` with `--ledger`), to hold one version: `vX.Y.Z`, a major tag `vX`, or a 40-character commit SHA. Default: the major tag of this build (`DEFAULT_WORKFLOW_REF`, `v1` for 1.x), which follows every stable 1.x release; the CLI's own version is never used as a tag |
 | `--path <file>` | Default `.github/workflows/wachiman-review.yml`, relative to the repository top level (also when run from a subdirectory); a `.yml` or `.yaml` file directly in `.github/workflows/` |
+| `--ledger <url>` | An `https://` URL with no user name, password, query or fragment; trailing slashes are trimmed and the rest is written as typed. With it, `--version` must be `v1.17.0` or later (`v1`, a later major, a beta of one or a full commit SHA also pass), because `wachiman-platform.yml` does not exist before. Exit 2 with `--mode local` |
 | `--force` | Replaces an existing workflow after copying it to `<file>.bak-<YYYYMMDD-HHMMSS>` (an existing backup is never overwritten); without it, an existing file that differs is exit 2 (one that is identical is reported unchanged). With `--project-kind` it also lets a run without a terminal change a different `kind:` or replace an existing `prompt:` block of other values in `.wachiman.yml` (no backup; only those lines change), and it is accepted in `--mode local` for that |
 | `--dry-run` | Writes nothing. With `--mode github` or `both` it prints the rendered workflow to stdout. With `--mode local` there is no workflow: it reports on stderr that it would write `.wachiman.yml` (when `--project-kind` is given) and that `--pr-template` would install the template, and exits 0. The agent pointer is previewed on stderr in every mode. When there is nothing to write (neither flag, and the pointer is skipped, already in place or turned off with `--no-agent-pointer`) it prints `dry run: nothing would be written` and the `setup` command to run next, on stderr. It writes nothing in the repository or in the Wachiman home |
 | `--pr-template` / `--no-pr-template` | Also install the [PR description template](pr-template.md) (`wachiman pr-template install`, files only, no commit), in any mode; or do not. On a terminal, without either flag, `init` asks (default yes); a script that gives neither gets no template. A refusal (a hand-edited template, an invalid `.github/pr-template.json`) is reported and does not fail the rest of `init`. `--dry-run` installs nothing |

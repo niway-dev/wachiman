@@ -146,7 +146,7 @@ appear only in the files that a row, here or in the table above, names for that 
 | `code.claude.com` | A link in the `wachiman doctor` output | `src/doctor/render.ts` |
 | `claude.dev` | A link in a comment of the `.wachiman.yml` that `wachiman init` writes | `src/init/settings.ts` |
 | `registry.npmjs.org` | Where each vendored tree-sitter file was downloaded from, recorded in its manifest next to a SHA-256. A test recomputes the hashes; nothing requests the address | `src/vendor/tree-sitter/MANIFEST.json` |
-| `ledger.example.com` | A help example | `src/help.ts` |
+| `ledger.example.com` | A help example, and the example in `wachiman init`'s `--ledger` refusal messages. Nothing requests it | `src/help.ts`, `src/init/options.ts` |
 | `json-schema.org` | The `$schema` text of a JSON Schema document that Reylo's query library builds for each query, inside the built usage store module. It is never requested | `src/usage/generated/store.generated.js` |
 | `console.anthropic.com` | A link in a comment of the caller workflow that `wachiman init` writes into your repository (host links in `templates/` comments count; those in `src/` comments do not) | `templates/wachiman-review-caller.yml` |
 | `localhost`, `127.0.0.1` | Accepted for `ledger_url` over plain http, for tests (`src/config.ts`). `scripts/verify-package.sh` points npm at `http://127.0.0.1:9`, a registry address nothing listens on, so a package install in that test fails instead of reaching the network | `src/config.ts`, `scripts/verify-package.sh` |

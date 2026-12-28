@@ -365,3 +365,81 @@ describe("parseInitFlags: --prompt and --prompt-runs", () => {
     expect(() => parseInitFlags(["--prompt-runs"], "/r")).toThrow(UsageError);
   });
 });
+
+describe("--ledger", () => {
+  const ledger = "https://ledger.example.com";
+  const flags = (extra: RawInitFlags = {}): RawInitFlags => ({ mode: "github", operator: "me", ledger, ...extra });
+
+  test("the parser reads it in both spellings", () => {
+    expect(parseInitFlags(["--ledger", ledger], "/repo").ledger).toBe(ledger);
+    expect(parseInitFlags([`--ledger=${ledger}`], "/repo").ledger).toBe(ledger);
+  });
+
+  test.each([
+    [ledger, ledger],
+    [`${ledger}/`, ledger],
+    [`${ledger}///`, ledger],
+    [`${ledger}:8443/api/`, `${ledger}:8443/api`],
+  ])("%s is written as %s", (given, written) => {
+    expect(ok(flags({ ledger: given })).github?.ledgerUrl).toBe(written);
+  });
+
+  test("without it there is no ledger url", () => {
+    expect(ok({ mode: "github", operator: "me" }).github).not.toHaveProperty("ledgerUrl");
+  });
+
+  test.each([
+    "",
+    "not-a-url",
+    "http://evil.example.com",
+    "http://localhost:8787",
+    "https://",
+    "https:///ledger.example.com",
+    "https://user:pass@ledger.example.com",
+    "https://user@ledger.example.com",
+    "https://ledger.example.com?x=1",
+    "https://ledger.example.com/?",
+    "https://ledger.example.com#top",
+    " https://ledger.example.com",
+    "https://ledger.example.com\n      operator: mallory",
+    'https://ledger.example.com"',
+    "https://ledger.example.com'",
+    "https://ledger.example.com\\n",
+    "https://ledger.example.com/${{github.token}}",
+    "https://ledger.example.com\u0000",
+  ])("%j is refused", (bad) => {
+    expect(error(flags({ ledger: bad }))).toMatch(/--ledger/);
+  });
+
+  test("a refusal never repeats a password from the URL", () => {
+    expect(error(flags({ ledger: "https://user:hunter2@ledger.example.com" }))).not.toContain("hunter2");
+    expect(error(flags({ ledger: "http://user:hunter2@ledger.example.com" }))).not.toContain("hunter2");
+  });
+
+  test.each(["v1", "v2", "v1.17.0", "v1.27.0", "v2.0.1", "v2.0.0-beta.5", "0123456789abcdef0123456789abcdef01234567"])(
+    "--version %s is accepted with --ledger",
+    (version) => {
+      expect(ok(flags({ version })).github?.tag).toBe(version);
+    },
+  );
+
+  test.each(["v0", "v1.0.0", "v1.10.0", "v1.16.0", "v1.16.9", "v1.16.0-beta.1", "v1.17.0-beta.1"])(
+    "--version %s has no wachiman-platform.yml",
+    (version) => {
+      const e = error(flags({ version }));
+      expect(e).toContain("wachiman-platform.yml");
+      expect(e).toContain("v1.17.0");
+    },
+  );
+
+  test("without --ledger the version rules do not change", () => {
+    expect(ok({ mode: "github", operator: "me", version: "v1.16.0" }).github?.tag).toBe("v1.16.0");
+    expect(error({ mode: "github", operator: "me", version: "v2.0.0-beta.5" })).toMatch(/release tag/);
+  });
+
+  test("--mode local refuses it and names the command that connects this machine", () => {
+    const e = error({ mode: "local", ledger });
+    expect(e).toContain("--ledger");
+    expect(e).toContain("wachiman ledger connect <url>");
+  });
+});

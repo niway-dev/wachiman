@@ -3,6 +3,8 @@ import type { Prompter } from "../wizard/prompt";
 import {
   DEFAULT_WORKFLOW_PATH,
   initModes,
+  ledgerFlags,
+  ledgerPinProblem,
   normaliseWorkflowPath,
   normalisePromptFile,
   operatorProblem,
@@ -26,7 +28,8 @@ export function checkSupplied(flags: RawInitFlags) {
     (flags.prompt !== undefined ? promptFileProblem(flags.prompt) : undefined) ??
     (flags.projectKind !== undefined ? projectKindProblem(flags.projectKind) : undefined) ??
     (flags.operator !== undefined ? operatorProblem(flags.operator) : undefined) ??
-    (flags.version !== undefined ? tagProblem(flags.version) : undefined) ??
+    ledgerFlags(flags).error ??
+    (flags.version !== undefined ? tagProblem(flags.version, flags.ledger !== undefined) : undefined) ??
     (flags.path !== undefined
       ? (() => {
           const p = normaliseWorkflowPath(flags.path!);
@@ -150,7 +153,9 @@ export async function promptForInit(
       (v) => operatorProblem(v),
     ));
   if (operator === null) return null;
-  const version = flags.version ?? ctx.defaultWorkflowRef ?? (await prompter.text("Release tag to pin", undefined, (v) => tagProblem(v)));
+  const ledger = flags.ledger !== undefined;
+  const pinProblem = (v: string) => tagProblem(v, ledger) ?? (ledger ? ledgerPinProblem(v) : undefined);
+  const version = flags.version ?? ctx.defaultWorkflowRef ?? (await prompter.text("Release tag to pin", undefined, pinProblem));
   if (version === null) return null;
   const path = flags.path ?? DEFAULT_WORKFLOW_PATH;
   const prTemplate = await askPrTemplate(flags, prompter);

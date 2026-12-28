@@ -28,7 +28,8 @@ Wachiman sets. Usage, every subcommand and the workflow inputs are in
    sections become custom entries, the rest goes to `preamble`, with a backup and a report.
 3. `check` renders the template (never reads the installed Markdown) and checks required sections,
    the Risk row against a floor computed from the diff, the footer, and on every description
-   `breaking-change` and `adr-bare-number`. `format` reorders; `risk` prints the floor; `strip`
+   `breaking-change`, `release-directive` (release-please override markers and version footers) and
+   `adr-bare-number`. `format` reorders; `risk` prints the floor; `strip`
    drops guide comments and the stamp.
 4. CI: the reusable `.github/workflows/pr-template.yml` runs `check`, an opt-in `format` and a
    `/format-pr` command, checking out only the engine and needing no secret.

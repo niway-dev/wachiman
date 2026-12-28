@@ -5,12 +5,13 @@
  * locked entries (the Risk row, `## Needs you`, the Wachiman block and the footer) come from the
  * catalog, so a repository's `.github/pr-template.json` can never remove them.
  *
- * `breaking-change` and `adr-bare-number` are not template rules: they run on every description.
+ * `breaking-change`, `release-directive` and `adr-bare-number` are not template rules: they run on every description.
+ * The first two also read the commit messages.
  * This checks structure, not truth.
  *
  * The inside of the Wachiman block is Wachiman's own text (a grade, a table, `<details>` with
- * plain summaries), so the structural rules do not read it; `breaking-change` does, because a
- * squash merge copies the whole body.
+ * plain summaries), so the structural rules do not read it; `breaking-change` and `release-directive` do,
+ * because a squash merge copies the whole body and release-please reads it.
  */
 import {
   loadCatalog,
@@ -34,6 +35,7 @@ export const FINDING_CODES = [
   "needs-you-empty",
   "adr-bare-number",
   "breaking-change",
+  "release-directive",
   "risk-unstated",
   "risk-unverified",
   "risk-below-floor",
@@ -77,7 +79,7 @@ export interface CheckInput {
   risk?: Risk | RiskLevel | null;
   /** Why the floor could not be computed. It fails the check unless Risk is stated High. */
   riskError?: string | null;
-  /** Commit messages of the PR, scanned for the breaking-change marker. */
+  /** Commit messages of the PR, scanned for the breaking-change marker and release-please directives. */
   commitMessages?: readonly string[];
   /** Pass only when the owner asked for a breaking change. */
   allowBreaking?: boolean;
@@ -91,6 +93,13 @@ const ADR_REF = /\bADRs?[ -]?#?\d+\b/i;
 const LINK = /\[([^\]]*)\]\(([^)\s]*)(?:\s+"[^"]*")?\)/g;
 const FENCE_BLOCK = /^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[^\n]*$/gm;
 const BREAKING = /BREAKING[ -]CHANGE/;
+/**
+ * What release-please obeys when it reads a merged pull request or a commit: the override and nested-commit
+ * markers (it splits the text on these exact strings, wherever they are) and the version footer (any letter
+ * case, `:` or ` #` before the value).
+ */
+const RELEASE_DIRECTIVE =
+  /(?:BEGIN|END)_(?:(?:COMMIT|VERSION)_OVERRIDE|NESTED_COMMIT)|\b[Rr][Ee][Ll][Ee][Aa][Ss][Ee]-[Aa][Ss](?:[ \t]*:|[ \t]+#)/g;
 const BANG_TITLE = /^[a-z]+(\([^)]*\))?!:/i;
 
 /** The letters left once ADR numbers and everything that is not a letter are gone. */
@@ -296,6 +305,23 @@ export function checkDescription(input: CheckInput): CheckResult {
     });
   }
 
+  // release-please directives, comments included; `allowBreaking` does not lift this
+  const directives = (text: string) => new Set([...text.matchAll(RELEASE_DIRECTIVE)].map((m) => m[0]));
+  for (const directive of directives(raw)) {
+    add(
+      "release-directive",
+      `the body contains ${JSON.stringify(directive)}; release-please commit and version override directives are not allowed in a PR description (comments and code blocks count: release-please reads the raw body and would rewrite the changelog or the next version); remove it or describe it in other words`,
+    );
+  }
+  (input.commitMessages ?? []).forEach((msg, i) => {
+    for (const directive of directives(msg ?? "")) {
+      add(
+        "release-directive",
+        `commit message ${i + 1} contains ${JSON.stringify(directive)}; release-please commit and version override directives are not allowed in a commit message (release-please reads it and would rewrite the changelog or the next version); reword the commit`,
+      );
+    }
+  });
+
   // the risk row against the computed floor
   const riskEntry = statusEntries.find((e) => e.rule === "risk-floor");
   let computed: Risk | RiskLevel | null = input.risk === undefined ? null : input.risk;
@@ -328,10 +354,11 @@ export function checkDescription(input: CheckInput): CheckResult {
       break;
     }
   }
+  const copyable = input.head ? `<sub>${footerEntry.text.replace("{sha}", input.head.slice(0, 12))}</sub>` : null;
   if (sha === null) {
     add(
       "footer-missing",
-      `the footer has no commit sha; keep the footer line of the template and replace the {sha} placeholder with the real commit (7 or more hex characters)`,
+      `the footer has no commit sha; keep the footer line of the template and replace the {sha} placeholder with the real commit (7 or more hex characters)${copyable ? `. Copy this line: ${copyable}` : ""}`,
     );
   } else if (input.head) {
     const head = input.head.toLowerCase();
@@ -340,7 +367,7 @@ export function checkDescription(input: CheckInput): CheckResult {
     if (!matches)
       add(
         "footer-head-mismatch",
-        `the footer describes commit ${sha.slice(0, 12)} but the head is ${input.head.slice(0, 12)}; rewrite the description against the head and update the sha`,
+        `the footer describes commit ${sha.slice(0, 12)} but the head is ${input.head.slice(0, 12)}; rewrite the description against the head and update the sha. Copy this line: ${copyable}`,
       );
   }
 

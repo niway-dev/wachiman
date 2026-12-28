@@ -8,6 +8,7 @@ paths:
   - scripts/ratchet.ts
   - scripts/ratchet-baseline.json
   - scripts/test-shard.ts
+  - scripts/security-gate.ts
   - scripts/ci-install.sh
   - .github/workflows/ci.yml
   - .git-blame-ignore-revs
@@ -42,9 +43,18 @@ although the code already had lint diagnostics and type errors. The runtime cons
   that crashes exits 2 and never passes as clean. `bun run lint` and `bun run check` are the
   ratcheted gates; `lint:raw` and `check:raw` show everything; `ratchet:update` rewrites the
   baseline.
-- **CI** (`.github/workflows/ci.yml`). Three jobs, `format`, `lint` and `typecheck`, run beside the
-  test shards without waiting for them. Actions are pinned by SHA. The aggregate `test` check means
-  the shards passed.
+- **CI** (`.github/workflows/ci.yml`). `format`, `lint` and `actionlint` run beside `security-gate`;
+  the test shards, `typecheck`, `usage` and `package` wait for `security-gate`. Actions are pinned
+  by SHA. The aggregate `test` check means the shards passed.
+- **Security gate.** The `security-gate` job runs `scripts/security-gate.ts` over every tracked file, and
+  the test shards, `typecheck`, `usage` and `package` jobs wait for it: when it fails they are skipped
+  and `test` fails. The rules are in the script; what it protects is in [SECURITY.md](../../SECURITY.md).
+  Accented Latin and CJK letters are allowed in tests and fixtures, and U+FE0F after an emoji, because
+  existing files use them. On a pull request the job first runs the base commit's copy of the script
+  against the tree (`--root`), which also rejects any count in `scripts/ratchet-baseline.json` higher
+  than the base commit's (`--base-baseline`), then runs the pull request's copy. So a pull request
+  that loosens a rule, raises a count, or moves a file that still has counted diagnostics to a new
+  path fails that check: fix the diagnostics, or an admin merges past it.
 - **Test shards.** `scripts/test-shard.ts` packs test files greedily, slowest first, into four
   shards by the recorded seconds in `scripts/test-timings.json`; a file with no timing gets the
   median. `--check` fails unless every test file is in exactly one shard.
@@ -97,6 +107,11 @@ although the code already had lint diagnostics and type errors. The runtime cons
   tooling); `bun lint --suppress-all` (canary-only, ESLint's file format, no per-file counts for the
   typecheck). *Reopen when:* the baseline reaches zero for a tool; then drop that part of the
   ratchet and run the plain tool.
+- **The base commit's gate judges a pull request.** A pull request can otherwise weaken the gate or
+  raise the ratchet baseline and pass the check that should stop it. *Rejected:* `pull_request_target`
+  (it hands secrets to untrusted input, and the gate forbids it); only a code-owner review (a raised
+  count is easy to miss in a large diff). *Reopen when:* legitimate rises or moved files need an admin
+  merge often enough to be a burden.
 - **Width 140, no import sorting.** The code already ran wide; at 80 nearly every file would
   change. *Rejected:* the default width. *Reopen when:* (proposed) a contributor's editor setup
   needs another width; changing it is another formatting commit.

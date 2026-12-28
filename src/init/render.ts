@@ -1,7 +1,10 @@
-/** The caller workflow `init` writes: the maintained template with two anchors replaced (contract section 5.5). Pure. */
+/** The caller workflow `init` writes: the maintained template with a few anchors replaced (contract section 5.5). Pure. */
 
 const OPERATOR_ANCHOR = "operator: EDIT-THIS-github-login";
 const PIN_ANCHOR = /(\/review\.yml@)[^\s#]+/g;
+// Only a ledger caller needs these two, each a whole line; `\r?` lets a CRLF checkout of the template match.
+const PERMISSIONS_ANCHOR = /^(permissions: \{ contents: read, pull-requests: write, issues: read, actions: read)( \}\r?)$/gm;
+const OPERATOR_LINE_ANCHOR = /^( +)operator: EDIT-THIS-github-login(\r?)$/gm;
 
 const count = (text: string, pattern: RegExp) => (text.match(pattern) ?? []).length;
 
@@ -13,11 +16,11 @@ export function callerHeader(p: { version: string; now: string }) {
 /**
  * Replaces `operator: EDIT-THIS-github-login` with the login, double-quoted so YAML never reads a
  * login such as `null`, `true` or `123` as another type (the login regex allows no quote), and the tag after `review.yml@` with
- * `tag`; nothing else in the template changes, so its comments and triggers ship as written. With a
- * `header`, that comment line goes first. Throws when either anchor is not found exactly once: the
+ * `tag`; without a `ledgerUrl` nothing else in the template changes, so its comments and triggers ship as written. With a
+ * `header`, that comment line goes first. Throws when an anchor is not found exactly once: the
  * template and this renderer are tested together.
  */
-export function renderCallerWorkflow(template: string, p: { operator: string; tag: string; header?: string }) {
+export function renderCallerWorkflow(template: string, p: { operator: string; tag: string; ledgerUrl?: string; header?: string }) {
   if (template.split(OPERATOR_ANCHOR).length - 1 !== 1) {
     throw new Error(
       `the caller template must contain "${OPERATOR_ANCHOR}" exactly once; init and templates/wachiman-review-caller.yml are out of step.`,
@@ -28,8 +31,25 @@ export function renderCallerWorkflow(template: string, p: { operator: string; ta
       "the caller template must pin the reusable workflow once, as `…/review.yml@<tag>`; init and templates/wachiman-review-caller.yml are out of step.",
     );
   }
-  const body = template
-    .replace(OPERATOR_ANCHOR, () => `operator: "${p.operator}"`)
-    .replace(PIN_ANCHOR, (_match, prefix: string) => `${prefix}${p.tag}`);
+  const { ledgerUrl } = p;
+  if (ledgerUrl !== undefined && (count(template, PERMISSIONS_ANCHOR) !== 1 || count(template, OPERATOR_LINE_ANCHOR) !== 1)) {
+    throw new Error(
+      "the caller template must have its permissions line and its operator line exactly once, as written; init and templates/wachiman-review-caller.yml are out of step.",
+    );
+  }
+  let body = template.replace(
+    PIN_ANCHOR,
+    (_match, prefix: string) => `${ledgerUrl === undefined ? prefix : "/wachiman-platform.yml@"}${p.tag}`,
+  );
+  if (ledgerUrl === undefined) body = body.replace(OPERATOR_ANCHOR, () => `operator: "${p.operator}"`);
+  else {
+    body = body
+      .replace(PERMISSIONS_ANCHOR, (_match, granted: string, end: string) => `${granted}, id-token: write${end}`)
+      .replace(
+        OPERATOR_LINE_ANCHOR,
+        (_match, indent: string, cr: string) =>
+          [`${indent}operator: "${p.operator}"`, `${indent}ledger_url: ${JSON.stringify(ledgerUrl)}`].join(`${cr}\n`) + cr,
+      );
+  }
   return p.header === undefined ? body : `${p.header}\n${body}`;
 }

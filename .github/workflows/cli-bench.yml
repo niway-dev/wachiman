@@ -1,6 +1,7 @@
 name: CLI bench
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     # Only what the bench runs: the launcher and the engine it starts, the files the engine loads,
     # the install, and the bench itself. GitHub compares the whole pull request with its base, so a
     # pull request that touched one of these at any point is still measured on its latest push.
@@ -34,6 +35,9 @@ env:
   # Interleaved rounds per side, and timed runs per case within a round (scripts/cli-bench.ts --runs).
   BENCH_ROUNDS: "5"
   BENCH_RUNS: "7"
+# Two jobs per event. The job that installs and runs the code under test (`compare`, `measure-main`) has a
+# read-only token. The job that can write (`comment`, `history`) runs on its own runner, with no
+# checkout, no install and no code from the repository: it only reads the artifact, as data.
 jobs:
   # Base and head run on the SAME runner, one after the other, round after round (base, head,
   # base, head, ...), so a slow minute on the machine hits both sides alike. A PR is checked out
@@ -44,20 +48,26 @@ jobs:
   # checkout and are copied into the base one, so both sides are measured by the same harness
   # (the base may predate it).
   compare:
-    if: github.event_name == 'pull_request'
+    # A pull request from this repository is measured on every push, and no label starts a run. One from
+    # a fork is measured only while it carries `bench:run`: adding that label starts a run, and so does
+    # each later push.
+    if: >-
+      github.event_name == 'pull_request' &&
+      ((github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'labeled') ||
+      (github.event.pull_request.head.repo.full_name != github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'bench:run') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'bench:run')))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # A newer push to the PR replaces the run in progress, so an older run cannot overwrite the
-    # comment of a newer one.
+    # comment of a newer one. A label that starts no run gets its own group, so it never cancels one.
     concurrency:
-      group: cli-bench-compare-${{ github.event.pull_request.number }}
+      group: cli-bench-compare-${{ github.event.pull_request.number }}${{ github.event.action == 'labeled' && (github.event.label.name != 'bench:run' || github.event.pull_request.head.repo.full_name == github.repository) && format('-{0}', github.run_id) || '' }}
       cancel-in-progress: true
     # The job goes red on a regression. It is not a required check in the repository settings
     # until the noise has been watched over several merged PRs.
     permissions:
       contents: read
-      # Only to post and update the one comment of this job.
-      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -115,21 +125,6 @@ jobs:
           printf '%s\n### Wachiman benchmark: base vs head\n\nThe measurement failed for head %s, so there is no comparison for it. The table of an earlier head, if any, was replaced by this note. See the job log.\n' \
             "<!-- wachiman-cli-bench -->" "${HEAD_SHA::7}" > "$RUNNER_TEMP/bench/comment.md"
           cat "$RUNNER_TEMP/bench/comment.md" >> "$GITHUB_STEP_SUMMARY"
-      # One sticky comment, found by the hidden marker on its first line and by its author, so a comment someone else quotes is never patched. A pull request from a
-      # fork, and one opened by Dependabot, gets a read-only token, so it only gets the job summary above.
-      - name: Post or update the comment
-        if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
-        run: |
-          id=$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- wachiman-cli-bench -->"))) | .id' | head -n 1)
-          if [ -n "$id" ]; then
-            gh api --method PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/bench/comment.md" > /dev/null
-          else
-            gh api --method POST "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/bench/comment.md" > /dev/null
-          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -143,30 +138,64 @@ jobs:
         run: |
           echo "cli-bench-compare exit status: $STATUS"
           [ "$STATUS" = 0 ]
+  # One sticky comment, found by the hidden marker on its first line and by its author, so a comment
+  # someone else quotes is never patched. It runs when `compare` went red too, so a regression is
+  # reported; `compare` keeps its own result. A pull request from a fork, and one opened by
+  # Dependabot, gets a read-only token, so it only gets the job summary of `compare`.
+  comment:
+    needs: compare
+    if: always() && (needs.compare.result == 'success' || needs.compare.result == 'failure') && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: cli-bench-comment-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    permissions:
+      pull-requests: write
+    steps:
+      # `compare` may have failed before it had anything to upload; the next step then says so.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: cli-bench-pr
+          path: bench
+      - name: Post or update the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          marker="<!-- wachiman-cli-bench -->"
+          # Without the marker on its first line the next run could not find the comment again.
+          if [ ! -f bench/comment.md ] || [ "$(head -n 1 bench/comment.md)" != "$marker" ]; then
+            mkdir -p bench
+            printf '%s\n### Wachiman benchmark: base vs head\n\nThe measurement for head %s left no comparison to show. See the job log.\n' \
+              "$marker" "${HEAD_SHA::7}" > bench/comment.md
+          fi
+          id=$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- wachiman-cli-bench -->"))) | .id' | head -n 1)
+          if [ -n "$id" ]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$id" -F body=@bench/comment.md > /dev/null
+          else
+            gh api --method POST "repos/$REPO/issues/$PR/comments" -F body=@bench/comment.md > /dev/null
+          fi
   # The history of main: one line per merged commit in cli-bench-history.jsonl, on the `cli-bench-history`
   # branch (an orphan branch holding only that file). A branch needs no service and no secret,
   # is plain text that diffs and clones, and survives the 90-day expiry of workflow artifacts.
-  # The same JSON is also kept as an artifact for download. Only this job can write contents.
+  # The same JSON is also kept as an artifact for download. `measure-main` measures and builds the
+  # line; `history` appends it, and only `history` can write contents.
   #
   # Each line is a controlled measurement, like a PR's: the job measures the pushed commit AND its
   # first parent on the same runner, interleaved, and stores per case the parent median, the commit
   # median and the change in percent, plus the runner identity (OS, architecture, CPU model).
   # Absolute medians from different runners differ by up to 2.5x, so they are comparable only
   # within one line; the trend to read is the per-commit change (scripts/cli-bench-history.ts).
-  history:
+  measure-main:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # One history job at a time, so two merges close together do not append at once. A queued run
-    # is not cancelled by a running one (cancel-in-progress: false), but GitHub keeps only one
-    # pending run per group, so a third merge can replace a pending second one and leave a gap.
-    # A gap is harmless: every line carries its own parent measurement. The append below also
-    # retries when the push is rejected, which covers a push that still races.
-    concurrency:
-      group: cli-bench-history
-      cancel-in-progress: false
     permissions:
-      contents: write
+      contents: read
     steps:
       # Two commits deep, so the first parent is there to be measured.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -197,23 +226,58 @@ jobs:
               (cd "$side" && bun scripts/cli-bench.ts --json --runs "$BENCH_RUNS") > "$RUNNER_TEMP/bench/$side-$round.json"
             done
           done
+      - name: Build the history line
+        run: |
+          cd head
+          bun scripts/cli-bench-history.ts --append "$RUNNER_TEMP/bench/entry.jsonl" \
+            --parent "$RUNNER_TEMP"/bench/base-*.json --commit "$RUNNER_TEMP"/bench/head-*.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: cli-bench-main
           overwrite: true
           path: ${{ runner.temp }}/bench
+  history:
+    needs: measure-main
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # One history job at a time, so two merges close together do not append at once. A queued run
+    # is not cancelled by a running one (cancel-in-progress: false), but GitHub keeps only one
+    # pending run per group, so a third merge can replace a pending second one and leave a gap.
+    # A gap is harmless: every line carries its own parent measurement. The append below also
+    # retries when the push is rejected, which covers a push that still races. Lines are appended in
+    # the order the measurements end, which for two merges close together may not be merge order.
+    concurrency:
+      group: cli-bench-history
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-bench-main
+          path: bench
       - name: Append to the cli-bench-history branch
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          # The line comes from a job that ran the repository's code: accept exactly one JSON object
+          # that names the pushed commit, and nothing else.
+          entry=$(jq -ces 'if length == 1 and (.[0] | type) == "object" then .[0] else error("expected one JSON object") end' bench/entry.jsonl)
+          commit=$(jq -er '.commit | strings' <<< "$entry")
+          if ! [[ "$commit" =~ ^[0-9a-f]{7,40}$ && "$GITHUB_SHA" == "$commit"* ]]; then
+            echo "the measured commit is not the pushed commit $GITHUB_SHA" >&2
+            exit 1
+          fi
           # The token goes in a header, not in the URL, so it is never written to .git/config.
           auth="Authorization: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git() { command git -c "http.extraheader=$auth" "$@"; }
           url="https://github.com/${REPO}.git"
           hist="$RUNNER_TEMP/history"
+          file="$hist/cli-bench-history.jsonl"
           if git ls-remote --exit-code --heads "$url" cli-bench-history > /dev/null; then
             git clone --quiet --branch cli-bench-history --single-branch "$url" "$hist"
           else
@@ -223,10 +287,13 @@ jobs:
           git -C "$hist" config user.name "github-actions[bot]"
           git -C "$hist" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for _ in 1 2 3; do
-            (cd head && bun scripts/cli-bench-history.ts --append "$hist/cli-bench-history.jsonl" \
-              --parent "$RUNNER_TEMP"/bench/base-*.json --commit "$RUNNER_TEMP"/bench/head-*.json)
+            touch "$file"
+            recorded=$(jq -s --arg commit "$commit" 'any(.[]; .commit == $commit)' "$file")
+            if [ "$recorded" = true ]; then echo "commit already recorded"; exit 0; fi
+            # A file whose last line has no line break would join it with the new one.
+            if [ -n "$(tail -c 1 "$file")" ]; then echo >> "$file"; fi
+            printf '%s\n' "$entry" >> "$file"
             git -C "$hist" add cli-bench-history.jsonl
-            if git -C "$hist" diff --cached --quiet; then echo "commit already recorded"; exit 0; fi
             git -C "$hist" commit --quiet -m "bench: ${GITHUB_SHA::7}"
             git -C "$hist" push --quiet origin cli-bench-history && exit 0
             # Someone else pushed first: start again from the new tip.
