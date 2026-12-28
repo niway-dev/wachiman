@@ -430,4 +430,11 @@ describe("lines built to stall the patterns", () => {
   test("an indented method is still a definition", () => {
     expect([...definedSymbols(["      async loadAll(path) {"])]).toContain("loadAll");
   });
+
+  test("definitions past the 2,000-character line cap are not extracted", () => {
+    const line = `function beforeCap() {} ${"x".repeat(2000)} function afterCap() {}`;
+    const names = definedSymbols([line]);
+    expect(names.has("beforeCap")).toBe(true);
+    expect(names.has("afterCap")).toBe(false);
+  });
 });

@@ -216,6 +216,17 @@ describe("batches run side by side", () => {
     expect(provider.requests).toHaveLength(10);
   });
 
+  test("batches stopped by dead calls report the dead-call stop instead of a provider refusal", async () => {
+    // Batch 1 succeeds first; batches 2 to 5 then fail four times in a row before batches 6 to 8 start.
+    const provider = new TimedProvider((file) => (file === fileName(1) ? { delayMs: 5 } : { delayMs: 20, dead: true }));
+    const r = run(8, provider, { WACHIMAN_BUDGET_USD: "100" });
+    await r.done;
+    const body = r.posted.review?.body ?? "";
+    expect(body).toContain("not run: provider failed 4 calls in a row");
+    expect(body).toContain("not reached: the provider failed 4 calls in a row");
+    expect(body).not.toContain("rejected the call");
+  });
+
   test("when two batches are refused, the report names the first batch's refusal, not the first to finish", async () => {
     // Batch 2 is refused first, batch 1 a moment later.
     const provider = new TimedProvider((file) =>
