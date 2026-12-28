@@ -29,6 +29,7 @@ export interface IndexEntry {
 }
 
 const CODE_FILE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|sh|py|yml|yaml|json|toml)$/i;
+const CODE_DIR = /^bin\//;
 /** Files whose job is to hold sample text, so real words in other languages are expected in them. */
 const SAMPLE_FILE = /(\.test\.ts|\.fixture\.ts)$|(^|\/)fixtures\//;
 /** The binary types this repository tracks. A NUL byte in any other file is a problem, not a reason to skip it. */
@@ -44,14 +45,17 @@ const LETTER_OR_MARK = /[\p{L}\p{M}]/u;
 /** Letters sample text may use. None of them can pass for an ASCII letter: no Cyrillic, Greek or fullwidth Latin. */
 const SAMPLE_LETTER = /[\u{c0}-\u{ff}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 
+function isCodeFile(path: string, text: string): boolean {
+  return CODE_FILE.test(path) || CODE_DIR.test(path) || text.startsWith("#!");
+}
+
 /** What is wrong with one non-printable or non-ASCII character, or undefined when it is allowed there. */
-function characterProblem(char: string, before: string, path: string): string | undefined {
-  const code = CODE_FILE.test(path);
+function characterProblem(char: string, before: string, path: string, code: boolean): string | undefined {
   if (CONTROL.test(char)) return "control character";
   if (VARIATION_SELECTOR.test(char)) {
     // U+FE0F after an emoji only asks for its colour form; anywhere else a selector is invisible data.
     const emoji = char === "\u{fe0f}" && EMOJI_BASE.test(before);
-    return code && !emoji ? "variation selector that does not follow an emoji" : undefined;
+    return !emoji ? "variation selector that does not follow an emoji" : undefined;
   }
   if (HIDDEN.test(char)) return "invisible or text-direction character";
   // U+2139 (the "information" emoji) is a letter to Unicode.
@@ -61,12 +65,13 @@ function characterProblem(char: string, before: string, path: string): string | 
 }
 
 export function scanText(path: string, text: string): Problem[] {
+  const code = isCodeFile(path, text);
   const problems: Problem[] = [];
   let line = 1;
   let lineStart = 0;
   for (const match of text.matchAll(SUSPECT)) {
     const at = match.index;
-    const message = characterProblem(match[0], text.slice(Math.max(0, at - 2), at), path);
+    const message = characterProblem(match[0], text.slice(Math.max(0, at - 2), at), path, code);
     if (!message) continue;
     for (let next = text.indexOf("\n", lineStart); next !== -1 && next < at; next = text.indexOf("\n", lineStart)) {
       line++;
@@ -130,10 +135,16 @@ const WORKFLOW_FILE = /^\.github\/workflows\/[^/]+\.ya?ml$/i;
 const FORBIDDEN_TRIGGERS = ["pull_request_target", "workflow_run"];
 
 /** The event names under `on:`, read as YAML so quoting or an escape cannot hide one. */
-function triggersOf(text: string): string[] {
-  const on = (Bun.YAML.parse(text) as { on?: unknown } | null)?.on;
-  if (Array.isArray(on)) return on.map(String);
-  return on && typeof on === "object" ? Object.keys(on) : [String(on)];
+function triggersOf(parsed: unknown): string[] {
+  const docs = Array.isArray(parsed) ? parsed : [parsed];
+  const triggers: string[] = [];
+  for (const doc of docs) {
+    const on = (doc as { on?: unknown } | null)?.on;
+    if (Array.isArray(on)) triggers.push(...on.map(String));
+    else if (on && typeof on === "object") triggers.push(...Object.keys(on));
+    else if (on !== undefined) triggers.push(String(on));
+  }
+  return triggers;
 }
 
 export function checkWorkflow(path: string, text: string): Problem[] {
@@ -146,8 +157,10 @@ export function checkWorkflow(path: string, text: string): Problem[] {
     for (const trigger of FORBIDDEN_TRIGGERS) if (new RegExp(`\\b${trigger}\\b`).test(content)) reject(trigger, i + 1);
   });
   try {
-    const seen = new Set(triggersOf(text));
+    const parsed = Bun.YAML.parse(text);
+    const seen = new Set(triggersOf(parsed));
     if (problems.length === 0) for (const trigger of FORBIDDEN_TRIGGERS) if (seen.has(trigger)) reject(trigger);
+    if (Array.isArray(parsed)) problems.push({ path, message: "multi-document YAML workflow is not allowed" });
   } catch {
     problems.push({ path, message: "not valid YAML, so its triggers cannot be checked" });
   }

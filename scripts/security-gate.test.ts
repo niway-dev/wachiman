@@ -55,13 +55,14 @@ describe("hidden and control characters", () => {
 });
 
 describe("variation selectors", () => {
-  test("the emoji form of an emoji is allowed", () => {
-    expect(messages("src/a.ts", 'const a = "\u26a0\ufe0f \u2139\ufe0f";')).toEqual([]);
+  test("the emoji form of an emoji is allowed in code and in Markdown", () => {
+    for (const path of ["src/a.ts", "CLAUDE.md", "README.md"]) expect(messages(path, 'const a = "\u26a0\ufe0f \u2139\ufe0f";')).toEqual([]);
   });
 
-  test("one after a letter, a second in a row, and a supplementary one are rejected in code", () => {
-    for (const text of ["a\ufe0f", "\u26a0\ufe0f\ufe0f", "\u26a0\ufe01", "\u26a0\u{e0100}"])
-      expect(messages("src/a.ts", text)).toHaveLength(1);
+  test("one after a letter, a second in a row, and a supplementary one are rejected in code and in Markdown", () => {
+    for (const path of ["src/a.ts", "CLAUDE.md", "docs/a.md"]) {
+      for (const text of ["a\ufe0f", "\u26a0\ufe0f\ufe0f", "\u26a0\ufe01", "\u26a0\u{e0100}"]) expect(messages(path, text)).toHaveLength(1);
+    }
   });
 });
 
@@ -69,8 +70,20 @@ describe("letters that can pass for ASCII", () => {
   const lookalikes = ["\u0430", "\u03bf", "\uff41", "\u0131", "\u{1d41a}", "\u0301"];
 
   test("Cyrillic, Greek, fullwidth, dotless, mathematical and combining letters are rejected in every code file, tests included", () => {
-    for (const path of ["src/a.ts", "src/a.test.ts", "src/fixtures/a.json", ".github/workflows/a.yml", "scripts/a.sh", "package.json"])
+    for (const path of [
+      "src/a.ts",
+      "src/a.test.ts",
+      "src/fixtures/a.json",
+      ".github/workflows/a.yml",
+      "scripts/a.sh",
+      "package.json",
+      "bin/wachiman",
+    ])
       for (const char of lookalikes) expect(messages(path, `p${char}y`)).toHaveLength(1);
+  });
+
+  test("extensionless shebang scripts are checked as code", () => {
+    for (const char of lookalikes) expect(messages("tools/run", `#!/usr/bin/env bash\necho p${char}y\n`)).toHaveLength(1);
   });
 
   test("accented Latin and CJK sample text is allowed in tests and fixtures only", () => {
@@ -146,6 +159,14 @@ describe("workflow triggers", () => {
   test("an escape inside a quoted key does not hide it", () => {
     expect(checkWorkflow(path, 'on:\n  "pull_request\\x5ftarget": {}\n')).toHaveLength(1);
     expect(checkWorkflow(path, 'on: ["workflow\\u005frun"]\n')).toHaveLength(1);
+  });
+
+  test("a multi-document workflow is rejected even when a forbidden trigger is escaped", () => {
+    const escaped = checkWorkflow(path, 'on:\n  "pull_request\\x5ftarget": {}\njobs: {}\n---\nx: 1\n');
+    expect(escaped.some((p) => p.message.includes("pull_request_target"))).toBe(true);
+    expect(escaped.some((p) => p.message.includes("multi-document"))).toBe(true);
+    const benign = checkWorkflow(path, "on: [pull_request]\njobs: {}\n---\nx: 1\n");
+    expect(benign).toMatchObject([{ message: expect.stringContaining("multi-document") }]);
   });
 
   test("a workflow that does not parse is rejected", () => {
@@ -240,9 +261,11 @@ describe("CI wiring", () => {
     expect(gate.steps.map((s) => s.run).filter(Boolean)).toEqual(["bun scripts/security-gate.ts"]);
   });
 
-  test("the shards wait for the gate, and the `test` check still reports when they are skipped", () => {
-    expect(jobs["tests"]!.needs).toEqual(["security-gate"]);
-    expect(jobs["tests"]!.if).toBeUndefined();
+  test("the shards and package/build jobs wait for the gate, and the `test` check still reports when they are skipped", () => {
+    for (const name of ["tests", "typecheck", "usage", "package"]) {
+      expect(jobs[name]!.needs).toEqual(["security-gate"]);
+      expect(jobs[name]!.if).toBeUndefined();
+    }
     expect(jobs["test"]!.needs).toBe("tests");
     expect(jobs["test"]!.if).toBe("always()");
     expect(jobs["test"]!.steps[0]!.run).toContain('[ "$RESULT" = success ]');
