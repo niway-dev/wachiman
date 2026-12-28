@@ -473,4 +473,9 @@ describe("summarizeHunkLedger", () => {
     expect(summary).toMatchObject({ totalHunks: 3, coveredHunks: 2, missingHunks: ["H3"] });
     expect(summary.entries.map((e) => e.hunk)).toEqual(["H1", "H2"]);
   });
+
+  test("treats an empty expected hunk list with an empty ledger as complete", () => {
+    const res = checkHunkLedger([], [], lines, () => {});
+    expect(res).toEqual({ entries: [], coveredIds: [], missingHunks: [], downgradedSafe: 0, normalizedLabels: 0 });
+  });
 });
