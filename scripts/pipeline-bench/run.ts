@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
+import { createStubProvider } from "./stub";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -71,17 +72,13 @@ const median = (xs: number[]) => {
 };
 const has = (name: string) => typeof eng[name] === "function";
 
-/** What can change from one run to the next is cut out: the cap's wall clock and time-box notes. */
-function stableEvidence(text: string): string {
-  try {
-    const doc = JSON.parse(text);
-    if (doc?.caps) delete doc.caps.wall_clock_ms;
-    if (Array.isArray(doc?.notes)) doc.notes = doc.notes.filter((n: string) => !/time box/i.test(n));
-    return JSON.stringify(doc);
-  } catch {
-    return text;
-  }
-}
+// Pinned so base and head measure the same patrol path: none of these adds a provider call here.
+// An engine that predates one of them ignores it.
+const benchEnv = {
+  WACHIMAN_ADAPTIVE_SQUAD: "0",
+  WACHIMAN_VERIFY: "0",
+  WACHIMAN_MEMORY_PROPOSALS: "0",
+};
 
 async function once() {
   const marks: string[] = [];
@@ -91,7 +88,7 @@ async function once() {
   const inputMs = now() - t;
   const input = built.input;
   try {
-    const config = cfg.loadConfig ? cfg.loadConfig({}, () => {}) : undefined;
+    const config = cfg.loadConfig ? cfg.loadConfig(benchEnv, () => {}) : undefined;
     const options = has("reviewOptionsOf") && config ? eng.reviewOptionsOf(config, 1e6, "default") : undefined;
 
     // The pure planning steps, timed alone (reviewChange runs them again inside).
@@ -119,44 +116,7 @@ async function once() {
     }
 
     // The whole core, with a provider that reads each batch's evidence file before it is removed.
-    const prompts: string[] = [];
-    let mismatches = 0;
-    const evidences: string[] = [];
-    const provider = {
-      name: "stub",
-      preflight() {},
-      modelLabel: () => "stub",
-      leaksSecret: () => false,
-      async run(req: { prompt: string }) {
-        // The run dir is a random temp dir named in the prompt: it is replaced before hashing.
-        const dir = req.prompt.match(/(\S*wachiman-review-[A-Za-z0-9]+)\//)?.[1];
-        let prompt = req.prompt;
-        if (dir) {
-          prompt = prompt.split(dir).join("<run-dir>");
-          try {
-            evidences.push(stableEvidence(readFileSync(join(dir, "evidence.json"), "utf8")));
-          } catch {
-            // No evidence file: this batch adds nothing to the evidence hash.
-          }
-        }
-        prompts.push(prompt);
-        const m = req.prompt.match(/This part holds exactly these files[^\n]*\n([\s\S]*?)\n\n/);
-        const files = (m?.[1] ?? "")
-          .split("\n")
-          .map((l) => l.replace(/^- /, "").replace(/ \+\d+ −\d+.*$/, ""))
-          .filter(Boolean);
-        // A non-empty prompt with no files parsed means the engine's wording changed under the stub.
-        if (files.length === 0 && req.prompt.trim() !== "") mismatches++;
-        return {
-          structuredOutput: { files_reviewed: files, files_skipped: [], findings: [], contracts: [], thread_replies: [], summary: "stub" },
-          costUsd: 0,
-          turns: 1,
-          durationMs: 0,
-          terminalReason: "success",
-          isError: false,
-        };
-      },
-    };
+    const { provider, prompts, evidences, getMismatches } = createStubProvider();
     t = now();
     await eng.reviewChange(input, options, { provider, log, warn: log });
     const coreMs = now() - t;
@@ -169,7 +129,7 @@ async function once() {
     const hasEvidence = lines.length > 0;
     const allFiles: Any[] = input.files;
     return {
-      mismatches,
+      mismatches: getMismatches(),
       det: {
         filesChanged: allFiles.length,
         filesKept: kept ? kept.length : null,
@@ -212,7 +172,7 @@ if (warm.error || warm.status !== 0) {
   console.error(`warning: the git cache warm-up failed (${warm.error?.message ?? `exit ${warm.status}`}); timings may carry a cold cache`);
 }
 const first = await once();
-const runs = runsArg ?? (first.ms.reviewChange < 60_000 ? 3 : 1);
+const runs = runsArg ?? (first.ms.reviewChange < 10_000 ? 3 : 1);
 const all = [first];
 for (let i = 1; i < runs; i++) all.push(await once());
 const timing: Record<string, number | null> = {};
@@ -228,7 +188,7 @@ console.log(
     tier: spec.tier,
     runs,
     deterministic: first.det,
-    // Batches whose file list the stub could not read from the engine's prompt.
+    // Batches whose file list or hunk list the stub could not read from the engine's prompt.
     harnessMismatch: all.reduce((n, r) => n + r.mismatches, 0),
     // The same inputs must give the same digests on every run; a difference is reported, not hidden.
     stable: all.every((r) => r.det.evidenceHash === first.det.evidenceHash && r.det.promptHash === first.det.promptHash),
