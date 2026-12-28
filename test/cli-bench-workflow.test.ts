@@ -1,6 +1,7 @@
 /**
  * cli-bench.yml keeps the code it measures away from a token that can write. These read the workflow
- * file, and run the shell of the two write jobs against a stub `gh` and a local repository.
+ * file, and run the shell of the two write jobs against a stub `gh` and a local repository. They also
+ * check when a benchmark runs: on a fork, both cli-bench.yml and pipeline-bench.yml wait for a label.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -96,6 +97,56 @@ describe("cli-bench.yml: the jobs fit together", () => {
     expect(comment.if).toContain("github.event.pull_request.head.repo.full_name == github.repository");
     expect(comment.if).toContain("github.actor != 'dependabot[bot]'");
     expect(script(compare, "Compare")).toContain('>> "$GITHUB_STEP_SUMMARY"');
+  });
+});
+
+// A benchmark of a fork's pull request starts only when a maintainer labels it `bench:run`.
+const SAME = "github.event.pull_request.head.repo.full_name == github.repository";
+const FORK = "github.event.pull_request.head.repo.full_name != github.repository";
+const carries = (label: string) => `contains(github.event.pull_request.labels.*.name, '${label}')`;
+const added = (label: string) => `github.event.label.name == '${label}'`;
+const squash = (expression: string) => expression.replace(/\s+/g, " ").trim();
+const pipelineText = readFileSync(join(import.meta.dir, "../.github/workflows/pipeline-bench.yml"), "utf8");
+const pipeline = Bun.YAML.parse(pipelineText) as {
+  on: { pull_request: { types: string[] } };
+  concurrency: { group: string; "cancel-in-progress": boolean };
+  jobs: { bench: { if: string } };
+};
+
+describe("benchmarks on a fork are opt-in", () => {
+  test("both workflows listen for the label being added", () => {
+    const cli = doc.on.pull_request as { types: string[] };
+    for (const { types } of [cli, pipeline.on.pull_request]) expect(types).toEqual(["opened", "synchronize", "reopened", "labeled"]);
+  });
+
+  test("cli-bench.yml runs a fork only with `bench:run`, and no label starts it on this repository", () => {
+    expect(squash(compare.if!)).toBe(
+      "github.event_name == 'pull_request' && " +
+        `((${SAME} && github.event.action != 'labeled') || ` +
+        `(${FORK} && ${carries("bench:run")} && (github.event.action != 'labeled' || ${added("bench:run")})))`,
+    );
+  });
+
+  test("pipeline-bench.yml runs a fork only with `bench:run` or `bench:extreme`", () => {
+    expect(squash(pipeline.jobs.bench.if)).toBe(
+      "github.event_name != 'pull_request' || " +
+        `(${SAME} && (github.event.action != 'labeled' || ${added("bench:extreme")})) || ` +
+        `(${FORK} && (${carries("bench:run")} || ${carries("bench:extreme")}) && ` +
+        `(github.event.action != 'labeled' || ${added("bench:run")} || ${added("bench:extreme")}))`,
+    );
+  });
+
+  test("a label that starts no benchmark gets its own concurrency group, so it cancels none", () => {
+    const own = "&& format('-{0}', github.run_id) || '' }}";
+    const cli = (compare as Job & { concurrency: { group: string } }).concurrency.group;
+    expect(cli).toBe(
+      "cli-bench-compare-${{ github.event.pull_request.number }}${{ github.event.action == 'labeled' && " +
+        `(github.event.label.name != 'bench:run' || ${SAME}) ${own}`,
+    );
+    expect(pipeline.concurrency.group).toBe(
+      "pipeline-bench-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && " +
+        `github.event.label.name != 'bench:extreme' && (github.event.label.name != 'bench:run' || ${SAME}) ${own}`,
+    );
   });
 });
 

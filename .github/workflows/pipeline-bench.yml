@@ -22,13 +22,22 @@ on:
 permissions:
   contents: read
 concurrency:
-  # A label other than bench:extreme starts no useful run, so it gets its own group and never cancels one.
-  group: pipeline-bench-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'bench:extreme' && format('-{0}', github.run_id) || '' }}
+  # A label that starts no run (any but bench:extreme, and bench:run on a fork) gets its own group and never cancels one.
+  group: pipeline-bench-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'bench:extreme' && (github.event.label.name != 'bench:run' || github.event.pull_request.head.repo.full_name == github.repository) && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 jobs:
   bench:
-    # A label other than bench:extreme changes nothing about the run, so the job is skipped (its own concurrency group keeps it from cancelling a real run).
-    if: github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'bench:extreme'
+    # A pull request from this repository runs on every push, and the only label that starts a run is
+    # bench:extreme. One from a fork runs only while it carries bench:run or bench:extreme. A label that
+    # changes nothing about the run skips the job (its own concurrency group keeps it from cancelling a real run).
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action != 'labeled' || github.event.label.name == 'bench:extreme')) ||
+      (github.event.pull_request.head.repo.full_name != github.repository &&
+      (contains(github.event.pull_request.labels.*.name, 'bench:run') ||
+      contains(github.event.pull_request.labels.*.name, 'bench:extreme')) &&
+      (github.event.action != 'labeled' || github.event.label.name == 'bench:run' || github.event.label.name == 'bench:extreme'))
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

@@ -1,6 +1,7 @@
 name: CLI bench
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     # Only what the bench runs: the launcher and the engine it starts, the files the engine loads,
     # the install, and the bench itself. GitHub compares the whole pull request with its base, so a
     # pull request that touched one of these at any point is still measured on its latest push.
@@ -47,13 +48,21 @@ jobs:
   # checkout and are copied into the base one, so both sides are measured by the same harness
   # (the base may predate it).
   compare:
-    if: github.event_name == 'pull_request'
+    # A pull request from this repository is measured on every push, and no label starts a run. One from
+    # a fork is measured only while it carries `bench:run`: adding that label starts a run, and so does
+    # each later push.
+    if: >-
+      github.event_name == 'pull_request' &&
+      ((github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'labeled') ||
+      (github.event.pull_request.head.repo.full_name != github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'bench:run') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'bench:run')))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # A newer push to the PR replaces the run in progress, so an older run cannot overwrite the
-    # comment of a newer one.
+    # comment of a newer one. A label that starts no run gets its own group, so it never cancels one.
     concurrency:
-      group: cli-bench-compare-${{ github.event.pull_request.number }}
+      group: cli-bench-compare-${{ github.event.pull_request.number }}${{ github.event.action == 'labeled' && (github.event.label.name != 'bench:run' || github.event.pull_request.head.repo.full_name == github.repository) && format('-{0}', github.run_id) || '' }}
       cancel-in-progress: true
     # The job goes red on a regression. It is not a required check in the repository settings
     # until the noise has been watched over several merged PRs.
