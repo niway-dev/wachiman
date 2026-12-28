@@ -17,7 +17,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { join } from "node:path";
 
 /** `fmt`, `check` and `lint` share one pin: docs/features/development-toolchain.md. */
 export const CHECK_BUN = "1.5.0";
@@ -33,6 +33,19 @@ export type Change = { rule: string; file: string; was: number; now: number };
 const root = join(import.meta.dir, "..");
 const BASELINE_PATH = join(import.meta.dir, "ratchet-baseline.json");
 
+/**
+ * A diagnostic's path as the baseline writes it: forward slashes, relative to `dir`. On Windows the
+ * tools print backslashes and may print an absolute path, whose drive letter and names compare
+ * without case. A path outside `dir` stays as it is.
+ */
+function baselineFile(file: string, dir: string): string {
+  const path = file.replaceAll("\\", "/");
+  const prefix = dir.replaceAll("\\", "/").replace(/\/+$/, "") + "/";
+  const fold = (text: string) => (/^[a-z]:\//i.test(prefix) ? text.toLowerCase() : text);
+  const local = fold(path).startsWith(fold(prefix)) ? path.slice(prefix.length) : path;
+  return local.replace(/^(\.\/)+/, "");
+}
+
 /** Counts from `bun lint --format json`: an array with one entry per file, each with its `messages`. Paths are made relative to `dir`. */
 export function countLint(output: string, dir: string): Counts {
   let parsed: unknown;
@@ -44,7 +57,7 @@ export function countLint(output: string, dir: string): Counts {
   if (!Array.isArray(parsed)) throw new Error("lint printed JSON that is not a list of files");
   const counts: Counts = {};
   for (const entry of parsed as { filePath: string; messages?: { ruleId: string | null }[] }[]) {
-    const file = relative(dir, entry.filePath).split(sep).join("/");
+    const file = baselineFile(entry.filePath, dir);
     for (const message of entry.messages ?? []) {
       const rule = message.ruleId ?? "(no rule)";
       counts[rule] ??= {};
@@ -59,15 +72,15 @@ const CHECK_LINE = /^(\S.*)\((\d+),(\d+)\): error (TS\d+):/;
 /** An error that belongs to no file: a `tsconfig.json` problem or a missing type package. */
 const CHECK_GLOBAL_LINE = /^error (TS\d+):/;
 
-/** Counts from `bun check --no-pretty` output. */
-export function countCheck(output: string): Counts {
+/** Counts from `bun check --no-pretty` output. Paths are made relative to `dir`. */
+export function countCheck(output: string, dir = root): Counts {
   const counts: Counts = {};
-  for (const line of output.split("\n")) {
+  for (const line of output.split(/\r?\n/)) {
     const match = CHECK_LINE.exec(line);
     const global = match ? null : CHECK_GLOBAL_LINE.exec(line);
     if (!match && !global) continue;
     const code = match ? match[4]! : global![1]!;
-    const file = match ? match[1]! : "(no file)";
+    const file = match ? baselineFile(match[1]!, dir) : "(no file)";
     counts[code] ??= {};
     counts[code][file] = (counts[code][file] ?? 0) + 1;
   }
@@ -130,7 +143,7 @@ export function ratchet(options: {
     try {
       if (result.status !== 0 && result.status !== 1)
         throw new Error(`${tool} exited with status ${result.status}: ${result.stderr.trim().split("\n")[0] ?? ""}`);
-      now = tool === "lint" ? countLint(result.stdout, options.root) : countCheck(result.stdout);
+      now = tool === "lint" ? countLint(result.stdout, options.root) : countCheck(result.stdout, options.root);
       if (tool === "check" && result.status === 1 && total(now) === 0)
         throw new Error(`check failed but printed no error line it can count: ${result.stderr.trim().split("\n")[0] ?? ""}`);
     } catch (error) {
@@ -150,7 +163,10 @@ export function ratchet(options: {
       log(`${tool}: FAILED, ${rises.length} count(s) rose over the baseline. Fix them: the baseline only goes down.`);
     }
     for (const c of falls) log(`${tool}: ${c.rule} in ${c.file} fell from ${c.was} to ${c.now}`);
-    if (falls.length > 0) log(`${tool}: ${falls.length} count(s) fell. Lock it in with \`bun scripts/ratchet.ts ${tool} --update\`.`);
+    if (falls.length > 0)
+      log(
+        `${tool}: ${falls.length} count(s) fell (informational, this does not fail the run). Lock it in with \`bun scripts/ratchet.ts ${tool} --update\`.`,
+      );
     if (rises.length === 0) log(`${tool}: ok, ${total(now)} ${noun[tool]}, baseline ${total(baseline[tool])}`);
   }
 

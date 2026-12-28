@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UsageError } from "../config";
@@ -8,7 +8,7 @@ import type { GhFn } from "../engine";
 import { spawnGit } from "../evidence";
 import { repositoryKey } from "../history/store";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "../providers/types";
-import { commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
+import { commit, emptyRepo, git, removeDirSync, removeTempRepos } from "../../test/support/temp-repo";
 import { newCandidate, renderEntry } from "./candidates";
 import { runMemory } from "./command";
 import { parseSeedArgs, runSeedCommand, type SeedCommandDeps } from "./seed-command";
@@ -18,7 +18,7 @@ import { explicitConfig } from "../test-config";
 const temps: string[] = [];
 afterAll(() => {
   removeTempRepos();
-  for (const d of temps) rmSync(d, { recursive: true, force: true });
+  for (const d of temps) removeDirSync(d);
 });
 
 const ADR = "docs/adr/0001-named-exports.md";
@@ -373,13 +373,16 @@ describe("the usage log and an interrupt", () => {
     const r = await s.run();
     expect(r.code).toBe(0);
     const db = usageDb(s.home);
-    expect(db.query("SELECT command, state, target_kind FROM runs").all()).toEqual([
-      { command: "seed", state: "complete", target_kind: "commit" },
-    ]);
-    expect(db.query("SELECT operation, label, state FROM calls").all()).toEqual([
-      { operation: "on-demand", label: "memory seed", state: "complete" },
-    ]);
-    db.close();
+    try {
+      expect(db.query("SELECT command, state, target_kind FROM runs").all()).toEqual([
+        { command: "seed", state: "complete", target_kind: "commit" },
+      ]);
+      expect(db.query("SELECT operation, label, state FROM calls").all()).toEqual([
+        { operation: "on-demand", label: "memory seed", state: "complete" },
+      ]);
+    } finally {
+      db.close();
+    }
   });
 
   test("a gated run opens no usage log", async () => {
@@ -429,8 +432,11 @@ describe("the usage log and an interrupt", () => {
     for (const d of dirs) expect(existsSync(d)).toBe(false);
     expect(readSeedDrafts(s.home, s.key)).toEqual([]);
     const db = usageDb(s.home);
-    expect(db.query("SELECT state, stop FROM runs").all()).toEqual([{ state: "failed", stop: "interrupted" }]);
-    db.close();
+    try {
+      expect(db.query("SELECT state, stop FROM runs").all()).toEqual([{ state: "failed", stop: "interrupted" }]);
+    } finally {
+      db.close();
+    }
   });
 });
 

@@ -33,6 +33,26 @@ export function commit(dir: string, files: Record<string, string | Buffer>, mess
 
 const made: string[] = [];
 
+/** What Windows answers while something still holds a file that was just closed. */
+const TRANSIENT = new Set(["EBUSY", "EPERM", "ENOTEMPTY"]);
+const ATTEMPTS = 5;
+const BACKOFF_MS = 50;
+
+/** Removes `dir` and everything in it, waiting out a transient file lock; throws naming `dir` when it cannot. */
+export function removeDirSync(dir: string) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      const { code = "", message } = error as NodeJS.ErrnoException;
+      if (attempt === ATTEMPTS || !TRANSIENT.has(code))
+        throw new Error(`could not remove ${dir} after ${attempt} attempt(s): ${message}`, { cause: error });
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, BACKOFF_MS);
+    }
+  }
+}
+
 /** An empty repository on `main`, removed by `removeTempRepos`. */
 export function emptyRepo(prefix = "wachiman-repo-") {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -46,7 +66,7 @@ export function emptyRepo(prefix = "wachiman-repo-") {
 }
 
 export function removeTempRepos() {
-  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of made.splice(0)) removeDirSync(dir);
 }
 
 export const PNG_BASE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]);

@@ -62,6 +62,42 @@ describe("countCheck", () => {
   test("a clean run is an empty count", () => {
     expect(countCheck("")).toEqual({});
   });
+
+  test("Windows backslashes and a leading ./ are counted under the path the baseline writes", () => {
+    const out = checkText(
+      "src\\foo\\bar.ts(1,2): error TS2322: Type mismatch.",
+      ".\\src\\foo\\bar.ts(3,4): error TS2322: Type mismatch.",
+      "./src/foo/bar.ts(5,6): error TS2322: Type mismatch.",
+    );
+    expect(countCheck(out)).toEqual({ TS2322: { "src/foo/bar.ts": 3 } });
+  });
+
+  test("CRLF line endings leave no carriage return in a code or a path", () => {
+    const out = "src\\a.ts(1,1): error TS2345: boom\r\nerror TS2688: Cannot find type definition file for 'bun'.\r\n";
+    expect(countCheck(out)).toEqual({ TS2345: { "src/a.ts": 1 }, TS2688: { "(no file)": 1 } });
+  });
+
+  test("an absolute path under the root is made relative to it, whatever the case of the drive letter", () => {
+    const out = checkText("C:\\repo\\src\\a.ts(1,1): error TS2345: boom", "c:/repo/src/a.ts(2,1): error TS2345: boom");
+    expect(countCheck(out, "C:\\repo")).toEqual({ TS2345: { "src/a.ts": 2 } });
+    expect(countCheck(checkText("/r/src/a.ts(1,1): error TS2345: boom"), "/r/")).toEqual({ TS2345: { "src/a.ts": 1 } });
+  });
+
+  test("a path outside the root stays absolute: a directory that only shares the prefix is not the root", () => {
+    const out = checkText("C:\\repo-other\\a.ts(1,1): error TS2345: boom");
+    expect(countCheck(out, "C:\\repo")).toEqual({ TS2345: { "C:/repo-other/a.ts": 1 } });
+  });
+
+  test("Windows output neither rises nor falls against a baseline written with forward slashes", () => {
+    const baseline = { TS2322: { "src/foo/bar.ts": 1 }, TS2345: { "src/a.ts": 1, "test/b.test.ts": 1 } };
+    const out = [
+      "src\\foo\\bar.ts(1,2): error TS2322: Type mismatch.",
+      "C:\\repo\\src\\a.ts(1,1): error TS2345: boom",
+      "test\\b.test.ts(1,1): error TS2345: boom",
+      "",
+    ].join("\r\n");
+    expect(compare(baseline, countCheck(out, "C:\\repo"))).toEqual({ rises: [], falls: [] });
+  });
 });
 
 describe("compare", () => {
@@ -150,7 +186,15 @@ describe("ratchet", () => {
     expect(ratchet({ which: "lint", update: false, root: dir, baselinePath, run, log })).toBe(0);
     expect(logs.join("\n")).toMatch(/fell|lower|decrease/i);
     expect(logs.join("\n")).toContain("--update");
+    expect(logs.join("\n")).toContain("does not fail the run");
     expect(readFileSync(baselinePath, "utf8")).toBe(before);
+  });
+
+  test("a type error printed with its absolute path is compared under the path relative to the root", () => {
+    writeBaseline({ lint: {}, check: { TS2345: { "src/a.ts": 1 } } });
+    const run = runner({}, checkText(errorLine(join(dir, "src/a.ts"))));
+    expect(ratchet({ which: "check", update: false, root: dir, baselinePath, run, log })).toBe(0);
+    expect(logs.join("\n")).not.toMatch(/rose|fell/);
   });
 
   test("fails when a change adds a type error over the baseline", () => {
