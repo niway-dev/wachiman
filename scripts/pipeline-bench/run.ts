@@ -72,8 +72,7 @@ const median = (xs: number[]) => {
 };
 const has = (name: string) => typeof eng[name] === "function";
 
-// Pinned so base and head measure the same patrol path: none of these adds a provider call here.
-// An engine that predates one of them ignores it.
+// See scripts/pipeline-bench/README.md ("What it does not measure").
 const benchEnv = {
   WACHIMAN_ADAPTIVE_SQUAD: "0",
   WACHIMAN_VERIFY: "0",
@@ -188,7 +187,7 @@ console.log(
     tier: spec.tier,
     runs,
     deterministic: first.det,
-    // Batches whose file list or hunk list the stub could not read from the engine's prompt.
+    // See scripts/pipeline-bench/README.md ("How the stub answers").
     harnessMismatch: all.reduce((n, r) => n + r.mismatches, 0),
     // The same inputs must give the same digests on every run; a difference is reported, not hidden.
     stable: all.every((r) => r.det.evidenceHash === first.det.evidenceHash && r.det.promptHash === first.det.promptHash),

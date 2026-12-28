@@ -88,13 +88,13 @@ for (const id of ids) {
   }
   if ((b.harnessMismatch ?? 0) > 0 || (h.harnessMismatch ?? 0) > 0) {
     out.push(
-      `> **Warning: harness mismatch.** The stub could not read the batch file list from the prompt (base ${b.harnessMismatch ?? 0} batch(es), head ${h.harnessMismatch ?? 0}); the engine's prompt wording probably changed, and the figures below may be wrong.`,
+      `> **Warning: harness mismatch.** The stub could not read the batch file list or hunk list from the prompt (base ${b.harnessMismatch ?? 0} batch(es), head ${h.harnessMismatch ?? 0}); the engine's prompt wording probably changed, and the figures below may be wrong.`,
       "",
     );
   }
   const eb = b.deterministic.evidenceHash;
   const eh = h.deterministic.evidenceHash;
-  // With one run there is nothing to compare, so that side's `stable: true` proves nothing.
+  // See scripts/pipeline-bench/README.md ("What it measures").
   const stability =
     b.stable === false || h.stable === false
       ? " **The digests were not stable between runs of the same engine.**"

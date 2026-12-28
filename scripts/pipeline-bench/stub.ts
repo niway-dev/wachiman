@@ -1,10 +1,7 @@
-// The pipeline bench's stub provider: it answers at once with full coverage, reading what the batch
-// holds from the prompt. It imports nothing from the engine, because the engine under test is loaded
-// from a path chosen at run time and can be an older version.
+// See scripts/pipeline-bench/README.md ("How the stub answers").
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** What can change from one run to the next is cut out: the cap's wall clock and time-box notes. */
 export function stableEvidence(text: string): string {
   try {
     const doc = JSON.parse(text);
@@ -16,17 +13,12 @@ export function stableEvidence(text: string): string {
   }
 }
 
-/** A file list line is `- path +N −M`, then whatever note the engine adds (rename, carried over, path rule). */
 const filesOf = (list: string): string[] =>
   list
     .split("\n")
     .map((l) => l.replace(/^- /, "").replace(/ \+\d+ −\d+.*$/, ""))
     .filter(Boolean);
 
-/**
- * The files of the batch the prompt asks about. A review of one part whose list is the review's own
- * does not print it twice: it points back to the list of every file the review covers.
- */
 export function parseBatchFiles(prompt: string): string[] {
   const part = prompt.match(/This part holds exactly these files[^\n]*\n([\s\S]*?)\n\n/);
   if (part) return filesOf(part[1]);
@@ -35,7 +27,6 @@ export function parseBatchFiles(prompt: string): string[] {
   return filesOf(every?.[1] ?? "");
 }
 
-/** The hunk IDs the batch's `## Hunk ledger` section lists, in order; a prompt without the section has none. */
 export function parseHunkIds(prompt: string): { hasSection: boolean; ids: string[] } {
   const hasSection = /^## Hunk ledger$/m.test(prompt);
   if (!hasSection) return { hasSection, ids: [] };
@@ -43,7 +34,6 @@ export function parseHunkIds(prompt: string): { hasSection: boolean; ids: string
   return { hasSection, ids: [...list.matchAll(/^- (H\d+):/gm)].map((m) => m[1]) };
 }
 
-/** One stub provider per measured run, with what it saw: the scrubbed prompts and each batch's evidence. */
 export function createStubProvider() {
   const prompts: string[] = [];
   const evidences: string[] = [];
@@ -54,7 +44,6 @@ export function createStubProvider() {
     modelLabel: () => "stub",
     leaksSecret: () => false,
     async run(req: { prompt: string }) {
-      // The run dir is a random temp dir named in the prompt: it is replaced before hashing.
       const dir = req.prompt.match(/(\S*wachiman-review-[A-Za-z0-9]+)\//)?.[1];
       let prompt = req.prompt;
       if (dir) {
@@ -68,8 +57,6 @@ export function createStubProvider() {
       prompts.push(prompt);
       const files = parseBatchFiles(req.prompt);
       const hunks = parseHunkIds(req.prompt);
-      // A non-empty prompt with no files parsed, or a ledger section with no hunk IDs parsed, means
-      // the engine's wording changed under the stub. Without the IDs every batch is retried.
       if ((files.length === 0 && req.prompt.trim() !== "") || (hunks.hasSection && hunks.ids.length === 0)) mismatches++;
       const structuredOutput: Record<string, unknown> = {
         files_reviewed: files,
@@ -79,7 +66,6 @@ export function createStubProvider() {
         thread_replies: [],
         summary: "stub",
       };
-      // Left out when no hunk is asked for, as with an engine that has no hunk ledger.
       if (hunks.ids.length > 0) {
         structuredOutput.hunk_ledger = hunks.ids.map((hunk) => ({
           hunk,

@@ -101,7 +101,6 @@ jobs:
         with:
           path: corpus
           key: ${{ steps.cases.outputs.corpus_key }}
-      # The fetches run in parallel, each into its own directory; any one that fails fails the step.
       - name: Fetch the corpus
         run: |
           pids=()
