@@ -183,6 +183,7 @@ ${FINDER_QUESTIONS}
 
 ${FINDER_CONTRACT}
 - A stale comment, dead code or a missing test is not a defect by itself.
+- Exception for external black boxes: do not report a doubt whose only premise is the unread internals of a third-party package, an upstream header or build file outside this checkout, or an external CI/runtime secret or setting. Report an external-behavior defect only when a line you read in this repository (code, types, tests, workflow) or in a provided local dependency source shows a concrete mismatch.
 
 Check the change against the repository instructions above too, and report a broken rule only when you can quote it.${map}${support}
 

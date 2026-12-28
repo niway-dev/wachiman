@@ -16,7 +16,7 @@ import { MEMORY_CONVENTIONS_NOTICE, MEMORY_ENTRY_NOTICE, MEMORY_EXCEPTIONS_NOT_A
 import { orderByRanker } from "../ranker/order";
 import { priorityOf, type Arm, type Priority } from "../priority";
 import type { JudgementKind, JudgementItem, RiskFact, RiskKind, RiskLevel, RiskMap } from "../risk";
-import { sectionOf, tierWord } from "../verify";
+import { isQuietInconclusiveConsider, sectionOf, tierWord } from "../verify";
 import { displayLocation, displayPaths } from "./paths";
 
 /** The slots that hold findings, in the order of the body (spec slots 4, 5, 6, 9, 10). */
@@ -339,6 +339,7 @@ export function buildView(input: ViewInput): ReviewView {
     const mine = slot === "toFix" || slot === "consider";
     const inDiff = mine && (f.anchor ? f.anchor === "diff" : commentable.get(f.path)?.has(f.line) === true);
     const isMinor = slot === "consider" && f.ranker?.section === "minor";
+    const quietConsider = isQuietInconclusiveConsider(f);
     (isMinor ? minor : findings[slot]).push({
       severity: f.severity,
       priority: f.priority ?? priorityOf(f).priority,
@@ -352,8 +353,8 @@ export function buildView(input: ViewInput): ReviewView {
       ...where(f.path, f.line),
       title: f.title,
       body: f.body,
-      inlineThread: inDiff && !isMinor,
-      outsideDiff: mine && !inDiff && !isMinor,
+      inlineThread: inDiff && !isMinor && !quietConsider,
+      outsideDiff: mine && !inDiff && !isMinor && !quietConsider,
     });
   }
   // Blockers first: the size fitting keeps the first rows, and a Blocker is the last thing to cut.

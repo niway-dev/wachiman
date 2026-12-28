@@ -1,7 +1,7 @@
 ---
 title: Patrol
 description: The one review mode, Patrol v2 since version 2 (lean prompt, checked hunk ledger, context graph), how the mode is chosen, and the K9 units kept as an internal research hook.
-lastVerified: 2026-12-12
+lastVerified: 2026-12-28
 paths:
   - src/lenses.ts
   - src/prompt-v2.ts
@@ -117,6 +117,10 @@ check of their own.
    something false, and a broken repository rule it can quote. No remarks on test quality, missing tests or wording.
 5. A part with no code file gets `SUPPORTING_ONLY_TASK`, with those checks and its whole diff.
 6. An own prompt that runs `instead` owns the task, so none of this applies.
+7. External black boxes: the reader does not report a doubt whose only premise is the unread internals of a third-party
+   package, an upstream header or build file outside the checkout, or an external CI/runtime secret or setting. It
+   reports an external-behavior defect only when a line read in this repository (code, types, tests, workflow) or in a
+   provided local dependency source shows a concrete mismatch.
 
 ### Code around the change
 

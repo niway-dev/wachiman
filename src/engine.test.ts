@@ -1511,6 +1511,36 @@ describe("buildReview", () => {
     expect(review.body).toContain(marker("head1234567"));
   });
 
+  test("an answered-inconclusive consider keeps its summary row without an inline comment, while an unreached one still opens a thread", () => {
+    const quiet = {
+      path: "src/a.ts",
+      line: 2,
+      severity: "consider" as const,
+      topic: "bug" as const,
+      title: "Unsettled nit",
+      body: "Check whether this matters.",
+      verification: { status: "inconclusive" as const, reason: "cannot tell", checked: [] },
+    };
+    const unreached = {
+      path: "src/a.ts",
+      line: 1,
+      severity: "consider" as const,
+      topic: "cleanup" as const,
+      title: "Never reached",
+      body: "The verifier stopped first.",
+      verification: { status: "inconclusive" as const, reason: "not verified: budget", checked: [], unreached: true },
+    };
+    const review = buildReview({
+      ...base,
+      output: output({ files_reviewed: ["src/a.ts"], findings: [quiet, unreached] }),
+    });
+    expect(review.comments.map((c) => [c.path, c.line])).toEqual([["src/a.ts", 1]]);
+    expect(review.comments[0]!.body).toContain("Never reached");
+    expect(review.body.split("\n")[0]).toContain("Nothing to fix · 2 to consider");
+    expect(review.body).toContain("| 🟡 Consider · Could · 🐛 bug | `a.ts:2` | Unsettled nit |");
+    expect(review.body).not.toContain("Needs investigation");
+  });
+
   test("moves a finding outside the diff into the body, with its label", () => {
     const review = buildReview({
       ...base,

@@ -1,13 +1,14 @@
 ---
 title: Verifier
 description: One extra model call per review that tries to refute each finding; a finding is dropped only when it names a line at the head that the engine can check.
-lastVerified: 2026-12-26
+lastVerified: 2026-12-28
 paths:
   - src/verify.ts
   - src/engine.ts
   - src/config.ts
   - src/formats.ts
   - src/distributed.ts
+  - src/review-format/view.ts
 ---
 
 ## What it does
@@ -70,6 +71,9 @@ the 2026-11-07 Martian bench Wachiman posted 1.5 wrong findings per right one ([
 - **A stop is not doubt:** when the call stops (budget, turns, timeout, quota or error), an
   unanswered finding keeps its confidence. Without a stop, an unanswered finding drops to `low`.
 - **Engine-owned findings never reach it:** the lockfile check's findings bypass the verifier.
+- **An answered-inconclusive `consider` stays in the summary without a thread:** it stays under `Consider` in the
+  review body and opens no inline PR thread (`isQuietInconclusiveConsider`), so weak nits neither escalate the
+  headline to `Needs investigation` nor add diff noise. An `unreached` finding still fails open and keeps its thread.
 - **The reserve comes first, as a floor:** a verifier share under $0.05 means no call, reported as
   `skipped`. The call may spend the reserve plus whatever the batches left, and it counts against
   `auto_budget_usd`. A large pull request can lose a batch; `local`'s estimate line shows the reserve.

@@ -8,6 +8,7 @@ import {
   annotateUnverified,
   applyVerdicts,
   buildVerifyPrompt,
+  isQuietInconclusiveConsider,
   selectCandidates,
   VERIFY_GRAPH_PARAGRAPH,
   snippet,
@@ -33,6 +34,17 @@ const f = (over: Partial<Finding>): Finding => ({
 const lines = (counts: Record<string, number>) => (path: string) => counts[path] ?? null;
 const head = (path: string, line: number) => ({ snapshot: "head" as const, path, line });
 const base = (path: string, line: number) => ({ snapshot: "base" as const, path, line });
+
+describe("isQuietInconclusiveConsider", () => {
+  test("only an answered-inconclusive consider is quiet; supported, unreached and unverified ones keep their thread", () => {
+    expect(isQuietInconclusiveConsider({ severity: "consider", verification: { status: "inconclusive" } })).toBe(true);
+    expect(isQuietInconclusiveConsider({ severity: "consider", verification: { status: "supported" } })).toBe(false);
+    expect(isQuietInconclusiveConsider({ severity: "consider", verification: { status: "inconclusive", unreached: true } })).toBe(false);
+    expect(isQuietInconclusiveConsider({ severity: "consider", verification: { status: "unverified" } })).toBe(false);
+    expect(isQuietInconclusiveConsider({ severity: "consider" })).toBe(false);
+    expect(isQuietInconclusiveConsider({ severity: "fix", verification: { status: "inconclusive" } })).toBe(false);
+  });
+});
 
 describe("selectCandidates", () => {
   test("sends every finding above info, in order, with ids", () => {

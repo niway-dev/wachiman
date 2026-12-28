@@ -177,6 +177,19 @@ export function sectionOf(f: {
   return "main";
 }
 
+/**
+ * Whether an answered-inconclusive `consider` finding should stay in the summary without opening an inline PR thread.
+ * Unlike `fix`/`blocker` inconclusives (which move to `section: "inconclusive"` / investigate), weak nits stay under
+ * `Consider` so they do not escalate the headline to "Needs investigation", while avoiding noisy diff threads.
+ * Unreached findings (stopped/failed verifier) fail open and keep their thread.
+ */
+export function isQuietInconclusiveConsider(f: {
+  severity: Severity;
+  verification?: Pick<FindingVerification, "status" | "unreached">;
+}): boolean {
+  return f.severity === "consider" && f.verification?.status === "inconclusive" && !f.verification.unreached;
+}
+
 const UNVERIFIED: FindingVerification = { status: "unverified", reason: "", checked: [] };
 
 /** Findings nobody verified (verification off, or an info notice): origin unknown, status unverified. */

@@ -136,6 +136,40 @@ describe("buildView: where each finding goes", () => {
     expect(view.findings.consider.map((r) => r.title)).toEqual(["a nit"]);
   });
 
+  test("an answered-inconclusive consider stays in To consider with no thread, without becoming Needs investigation", () => {
+    const view = buildView(
+      input({
+        findings: [
+          finding({
+            severity: "consider",
+            anchor: "diff",
+            verification: { status: "inconclusive", reason: "x", checked: [] },
+            title: "quiet nit",
+          }),
+          finding({
+            severity: "consider",
+            anchor: "diff",
+            verification: { status: "inconclusive", reason: "not verified: budget", checked: [], unreached: true },
+            title: "unreached nit",
+          }),
+          finding({
+            severity: "consider",
+            anchor: "diff",
+            verification: { status: "supported", reason: "ok", checked: [] },
+            title: "supported nit",
+          }),
+        ],
+      }),
+    );
+    expect(view.findings.investigate).toEqual([]);
+    expect(view.findings.consider.map((r) => [r.title, r.inlineThread, r.outsideDiff])).toEqual([
+      ["quiet nit", false, false],
+      ["unreached nit", true, false],
+      ["supported nit", true, false],
+    ]);
+    expect(computeStatus(view).lead).toBe("Nothing to fix · 3 to consider");
+  });
+
   test("a row carries severity, priority word, topic, confidence, origin, title, line and the model's raw body", () => {
     const [r] = buildView(
       input({

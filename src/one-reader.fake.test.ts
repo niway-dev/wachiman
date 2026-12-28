@@ -365,4 +365,16 @@ describe("code-first: the five questions go to the code, tests and documents are
     const { provider } = await run({ ...mixed(1, 1, 5, () => "src/f0.test.ts"), pathRules: rules }, ON);
     expect(requestPromptText(provider.requests[0])).toContain(codeFirstTask(false, false));
   });
+
+  test("code-first forbids doubts whose only premise is an unread external black box, and only code-first", async () => {
+    const exception = "Exception for external black boxes:";
+    expect(codeFirstTask(false, false)).toContain(exception);
+    expect(finderTask(false)).not.toContain(exception);
+    expect(oneReaderTask(false)).not.toContain(exception);
+
+    const codeFirst = await run(bigChange(1, 5), ON);
+    expect(requestPromptText(codeFirst.provider.requests[0])).toContain(exception);
+    const patrol = await run(bigChange(1, 5), { WACHIMAN_ADAPTIVE_SQUAD: "0" });
+    expect(requestPromptText(patrol.provider.requests[0])).not.toContain(exception);
+  });
 });
