@@ -1862,7 +1862,6 @@ export function buildReview(input: {
     if (section === "pre-existing" || section === "inconclusive") continue;
     // A finding the ranker set under "Probably minor" is listed only in that section (docs/features/ranker.md).
     if (f.severity === "consider" && f.ranker?.section === "minor") continue;
-    // An answered-inconclusive consider stays in the summary under Consider without opening a diff thread.
     if (isQuietInconclusiveConsider(f)) continue;
     const onLine = f.anchor ? f.anchor === "diff" : commentable.get(f.path)?.has(f.line);
     if (onLine) {
