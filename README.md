@@ -263,8 +263,8 @@ read with a notice. The `CLAUDE_REVIEW_*` variables were removed in v2.0.0; see 
   ([docs/providers/codex.md](docs/providers/codex.md)).
 - **npm releases:** version 1.10.0 was published by hand, without a provenance statement; the
   release workflow publishes later versions with one.
-- **Platforms:** macOS and Linux are covered by CI. Windows (Git Bash, PowerShell) is not tested
-  in CI and is expected to work wherever Node and Bun run.
+- **Platforms:** Linux (Ubuntu) is covered by CI. macOS and Windows (Git Bash, PowerShell) are
+  not yet tested in CI and are expected to work wherever Node and Bun run.
 
 ## Contributing
 

@@ -13,6 +13,45 @@ one is reviewed; see [the license of your contribution](#license-of-your-contrib
 - Security reports: use GitHub's private vulnerability reporting, never a public issue. See
   [SECURITY.md](SECURITY.md).
 
+## Quickstart for your first pull request
+
+1. Pick an issue labeled
+   [good first issue](https://github.com/niway-dev/wachiman/labels/good%20first%20issue) and comment on it
+   to claim it, so two people do not write the same change.
+2. Fork the repository, clone your fork and branch from the current `main`. You need Git, Node 20 or
+   later, and Bun 1.5.0 (the version CI uses).
+
+   ```sh
+   git clone https://github.com/<you>/wachiman.git
+   cd wachiman
+   git remote add upstream https://github.com/niway-dev/wachiman.git
+   git fetch upstream
+   git switch -c fix/short-name upstream/main
+   bun install
+   ```
+
+3. Run the test file closest to your change before you edit and again after, for example
+   `bun run test src/pr-template/check.test.ts`.
+4. Before you push, run:
+
+   ```sh
+   bun run fmt:check            # `bun run fmt` writes the formatting
+   bun run lint
+   bun run check
+   bun scripts/security-gate.ts
+   ```
+
+5. Fill in the pull request template. Save the description to a file outside the checkout and check it
+   against your committed changes:
+
+   ```sh
+   bun src/cli.ts pr-template check ../pr-body.md --title "fix: short description" --base upstream/main
+   ```
+
+If a test or check already fails on your system, run the same command on a clean `upstream/main`. If it
+fails there too, say so in the pull request or in an issue, with the command, its output, the commit you
+ran it on, your operating system and your Bun version. You do not have to fix it in your pull request.
+
 ## Before you write code
 
 - Open an issue first for anything beyond a typo or a documentation fix, so nobody writes a change

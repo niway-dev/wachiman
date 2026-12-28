@@ -264,7 +264,36 @@ describe("release-please directives", () => {
     expect(codes(`${validBody()}\nRelease-As: 9.9.9\n`, { allowBreaking: true })).toEqual(["release-directive"]);
   });
 
+  test.each(["BEGIN_NESTED_COMMIT", "END_NESTED_COMMIT"])(
+    "the nested-commit marker %s fails in the body and in a commit message",
+    (marker) => {
+      expect(codes(`${validBody()}\n<!-- ${marker} -->\n`)).toEqual(["release-directive"]);
+      expect(codes(validBody(), { commitMessages: [`fix: a\n\n${marker}`] })).toEqual(["release-directive"]);
+    },
+  );
+
+  test.each([...DIRECTIVES, "Release-As: 9.9.9", "release-as #9.9.9"])("fails in a commit message: %s", (directive) => {
+    expect(codes(validBody(), { commitMessages: [`fix: a\n\n${directive}`] })).toEqual(["release-directive"]);
+    expect(codes(validBody(), { commitMessages: [`fix: a\n\n${directive}`], allowBreaking: true })).toEqual(["release-directive"]);
+  });
+
+  test("a commit message finding names the commit and says to reword it", () => {
+    const { findings } = checkDescription({
+      body: validBody(),
+      title: TITLE,
+      head: HEAD,
+      template: defaultTemplate,
+      catalog,
+      risk: LOW,
+      commitMessages: ["fix: a", "fix: b\n\nRelease-As: 9.9.9"],
+    });
+    expect(findings.map((f) => f.code)).toEqual(["release-directive"]);
+    expect(findings[0]!.message).toContain("commit message 2 contains");
+    expect(findings[0]!.message).toContain("reword the commit");
+  });
+
   test("ordinary words about releases pass", () => {
+    expect(codes(validBody(), { commitMessages: ["docs: the `release-as` setting and nested commits"] })).toEqual([]);
     expect(codes(`${validBody()}\n<!-- we ship this release as planned: today; the \`release-as\` setting stays -->\n`)).toEqual([]);
   });
 });
@@ -320,6 +349,17 @@ describe("FooterTest", () => {
 
   test("footer head mismatch", () => {
     expect(codes(validBody(), { head: `0123456${"b".repeat(33)}` })).toEqual(["footer-head-mismatch"]);
+  });
+
+  test("a missing or stale footer gets the line to copy when the head is known", () => {
+    const line = `<sub>Describes commit ${HEAD.slice(0, 12)}.</sub>`;
+    const messages = (body: string, head: string | null) =>
+      checkDescription({ body, title: TITLE, head, template: defaultTemplate, catalog, risk: LOW }).findings.map((f) => f.message);
+    const missing = validBody().replace(/<sub>.*?<\/sub>/s, "");
+    expect(messages(missing, HEAD)[0]).toContain(line);
+    expect(messages(validBody({ head: "f".repeat(12) }), HEAD)[0]).toContain(line);
+    expect(messages(missing, null)[0]).not.toContain("<sub>");
+    expect(codes(`${missing}\n${line}\n`)).toEqual([]);
   });
 
   test("footer short sha prefix matches", () => {
