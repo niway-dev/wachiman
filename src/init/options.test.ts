@@ -423,11 +423,14 @@ describe("--ledger", () => {
     },
   );
 
-  test.each(["v0", "v1.0.0", "v1.10.0", "v1.16.0", "v1.16.9"])("--version %s has no wachiman-platform.yml", (version) => {
-    const e = error(flags({ version }));
-    expect(e).toContain("wachiman-platform.yml");
-    expect(e).toContain("v1.17.0");
-  });
+  test.each(["v0", "v1.0.0", "v1.10.0", "v1.16.0", "v1.16.9", "v1.16.0-beta.1", "v1.17.0-beta.1"])(
+    "--version %s has no wachiman-platform.yml",
+    (version) => {
+      const e = error(flags({ version }));
+      expect(e).toContain("wachiman-platform.yml");
+      expect(e).toContain("v1.17.0");
+    },
+  );
 
   test("without --ledger the version rules do not change", () => {
     expect(ok({ mode: "github", operator: "me", version: "v1.16.0" }).github?.tag).toBe("v1.16.0");

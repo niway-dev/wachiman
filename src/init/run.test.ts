@@ -21,6 +21,8 @@ import { fakeUi } from "../../test/support/fake-ui";
 import { snapshotTree } from "../../test/support/tree-snapshot";
 import { UsageError } from "../config";
 import { parseInitFlags } from "./args";
+import { promptForInit } from "./prompt";
+import type { Prompter } from "../wizard/prompt";
 import { parseRepoSettings } from "../repo-settings";
 import { readKind, settingsContent, withKind, withPrompt } from "./settings";
 import { callerHeader, renderCallerWorkflow } from "./render";
@@ -1452,6 +1454,26 @@ describe("init --ledger", () => {
     const before = snapshotTree(w.repo);
     expect(await exit2(init(w, ["--mode", "local", "--ledger", ledger]))).toContain("wachiman ledger connect <url>");
     expect(snapshotTree(w.repo)).toEqual(before);
+  });
+
+  test("the release tag question holds an answer to the ledger's rules", async () => {
+    let validate: ((v: string) => string | undefined) | undefined;
+    const prompter = {
+      step: () => {},
+      say: () => {},
+      text: async (_question: string, _initial: unknown, check: (v: string) => string | undefined) => {
+        validate = check;
+        return "v1.27.0";
+      },
+    } as unknown as Prompter;
+    await promptForInit(
+      { mode: "github", operator: "me", projectKind: "single", prompt: "p.md", promptRuns: "beside", prTemplate: false, ledger },
+      {},
+      prompter,
+    );
+    expect(validate?.("v1.16.0")).toContain("wachiman-platform.yml");
+    expect(validate?.("v2.0.0-beta.5")).toBeUndefined();
+    expect(validate?.("nope")).toContain("not a release tag");
   });
 
   test.each([

@@ -16,12 +16,9 @@ export function callerHeader(p: { version: string; now: string }) {
 /**
  * Replaces `operator: EDIT-THIS-github-login` with the login, double-quoted so YAML never reads a
  * login such as `null`, `true` or `123` as another type (the login regex allows no quote), and the tag after `review.yml@` with
- * `tag`; nothing else in the template changes, so its comments and triggers ship as written. With a
+ * `tag`; without a `ledgerUrl` nothing else in the template changes, so its comments and triggers ship as written. With a
  * `header`, that comment line goes first. Throws when an anchor is not found exactly once: the
  * template and this renderer are tested together.
- *
- * With a `ledgerUrl` the caller enrolls in that spend ledger: it calls `wachiman-platform.yml`
- * instead of `review.yml`, grants `id-token: write`, and passes `ledger_url` under `operator`.
  */
 export function renderCallerWorkflow(template: string, p: { operator: string; tag: string; ledgerUrl?: string; header?: string }) {
   if (template.split(OPERATOR_ANCHOR).length - 1 !== 1) {

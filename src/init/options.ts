@@ -51,7 +51,6 @@ export interface RawInitFlags {
   operator?: string;
   version?: string;
   path?: string;
-  /** `--ledger <url>`: the spend ledger the workflow enrolls in; github and both only. */
   ledger?: string;
   projectKind?: string;
   /** `--prompt <file>`: the repository's own review prompt, recorded as `prompt.file` in `.wachiman.yml`. */
@@ -100,7 +99,6 @@ const WORKFLOWS_DIR = ".github/workflows/";
 
 const OPERATOR = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 const TAG = /^(?:v\d+(?:\.\d+\.\d+)?|[0-9a-f]{40})$/;
-/** A beta of a coming major. Accepted only with `--ledger`. */
 const BETA_TAG = /^v\d+\.\d+\.\d+-beta\.\d+$/;
 /** Scheme, host, port and path only: nothing that can end the quoted YAML string or start a GitHub `${{ }}` expression. */
 const LEDGER_URL_CHARACTERS = /^[A-Za-z0-9._~%:/[\]-]+$/;
@@ -120,10 +118,7 @@ export function operatorProblem(login: string): string | undefined {
     : `--operator "${login}" is not a GitHub login: 1 to 39 letters, digits or single dashes, starting and ending with a letter or digit.`;
 }
 
-/**
- * Why `tag` cannot be written, or undefined when it can. Only `vX.Y.Z`, the major tag `vX` and a full lowercase commit SHA qualify;
- * with a ledger, a `vX.Y.Z-beta.N` tag too.
- */
+/** Why `tag` cannot be written, or undefined when it can. */
 export function tagProblem(tag: string, ledger = false): string | undefined {
   return TAG.test(tag) || (ledger && BETA_TAG.test(tag))
     ? undefined
@@ -153,15 +148,16 @@ export function normaliseLedgerUrl(url: string): { ok: true; url: string } | { o
 }
 
 /** Why the ref cannot call `wachiman-platform.yml`, which exists from v1.17.0. A commit SHA cannot be checked here. */
-function ledgerPinProblem(tag: string): string | undefined {
-  const release = /^v(\d+)(?:\.(\d+)\.)?/.exec(tag);
+export function ledgerPinProblem(tag: string): string | undefined {
+  const release = /^v(\d+)(?:\.(\d+)\.\d+(-beta\.\d+)?)?/.exec(tag);
   if (!release) return undefined;
-  const [major, minor] = [Number(release[1]), release[2] === undefined ? undefined : Number(release[2])];
-  if (major > 1 || (major === 1 && (minor === undefined || minor >= 17))) return undefined;
+  const [, major, minor, beta] = release;
+  // A beta of 1.17.0 is older than 1.17.0.
+  const firstMinor = beta === undefined ? 17 : 18;
+  if (Number(major) > 1 || (Number(major) === 1 && (minor === undefined || Number(minor) >= firstMinor))) return undefined;
   return `--version "${tag}" is too old for --ledger: wachiman-platform.yml exists from v1.17.0. Use v1, v1.17.0 or later, or a full commit SHA.`;
 }
 
-/** `--ledger` together with the flags it depends on: the URL to write, or why the combination is refused. Empty without `--ledger`. */
 export function ledgerFlags(flags: RawInitFlags): { error?: string; ledgerUrl?: string } {
   if (flags.ledger === undefined) return {};
   if (flags.mode === "local")

@@ -4,6 +4,7 @@ import {
   DEFAULT_WORKFLOW_PATH,
   initModes,
   ledgerFlags,
+  ledgerPinProblem,
   normaliseWorkflowPath,
   normalisePromptFile,
   operatorProblem,
@@ -152,7 +153,9 @@ export async function promptForInit(
       (v) => operatorProblem(v),
     ));
   if (operator === null) return null;
-  const version = flags.version ?? ctx.defaultWorkflowRef ?? (await prompter.text("Release tag to pin", undefined, (v) => tagProblem(v)));
+  const ledger = flags.ledger !== undefined;
+  const pinProblem = (v: string) => tagProblem(v, ledger) ?? (ledger ? ledgerPinProblem(v) : undefined);
+  const version = flags.version ?? ctx.defaultWorkflowRef ?? (await prompter.text("Release tag to pin", undefined, pinProblem));
   if (version === null) return null;
   const path = flags.path ?? DEFAULT_WORKFLOW_PATH;
   const prTemplate = await askPrTemplate(flags, prompter);
