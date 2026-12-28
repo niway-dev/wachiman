@@ -3,13 +3,21 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const result = (over: { harnessMismatch?: number; batches?: number; evidenceHash?: string; reviewChange?: number }) =>
+const result = (over: {
+  harnessMismatch?: number;
+  batches?: number;
+  evidenceHash?: string;
+  reviewChange?: number;
+  runs?: number;
+  stable?: boolean;
+}) =>
   JSON.stringify({
     case: "demo-1",
     repo: "owner/demo",
     sha: "a".repeat(40),
     tier: "pr",
-    runs: 3,
+    runs: over.runs ?? 3,
+    stable: over.stable,
     harnessMismatch: over.harnessMismatch,
     deterministic: {
       filesChanged: 10,
@@ -65,4 +73,25 @@ test("a harness mismatch on either side is a visible warning", () => {
   expect(compare(result({}), result({}))).not.toContain("harness mismatch");
   expect(compare(result({}), result({ harnessMismatch: 2 }))).toMatch(/Warning: harness mismatch.*base 0 batch\(es\), head 2/);
   expect(compare(result({ harnessMismatch: 1 }), result({}))).toContain("harness mismatch");
+});
+
+test("a side that ran once says stability was not checked, and claims no instability", () => {
+  const once = result({ runs: 1, stable: true });
+  const thrice = result({ stable: true });
+  for (const [base, head] of [
+    [once, thrice],
+    [thrice, once],
+    [once, once],
+  ] as const) {
+    const md = compare(base, head);
+    expect(md).toContain("(single run; stability not checked)");
+    expect(md).not.toContain("not stable");
+  }
+  expect(compare(thrice, thrice)).not.toContain("stability not checked");
+});
+
+test("real instability wins over the single-run note", () => {
+  const md = compare(result({ runs: 1, stable: true }), result({ stable: false }));
+  expect(md).toContain("**The digests were not stable between runs of the same engine.**");
+  expect(md).not.toContain("stability not checked");
 });

@@ -101,9 +101,19 @@ jobs:
         with:
           path: corpus
           key: ${{ steps.cases.outputs.corpus_key }}
+      # The fetches run in parallel, each into its own directory; any one that fails fails the step.
       - name: Fetch the corpus
         run: |
-          while read -r id; do bun head/scripts/pipeline-bench/fetch.ts "$id" "corpus/$id"; done < cases.txt
+          pids=()
+          while read -r id; do
+            bun head/scripts/pipeline-bench/fetch.ts "$id" "corpus/$id" &
+            pids+=("$!")
+          done < cases.txt
+          failed=0
+          for pid in "${pids[@]}"; do
+            wait "$pid" || failed=1
+          done
+          exit "$failed"
       # The harness comes from the head checkout and measures both engines, so the same code times
       # both. `--no-env-file --config` keeps a corpus repository's bunfig.toml and environment files
       # from loading, as the review workflows do. Cases run one at a time, base then head.
@@ -142,6 +152,7 @@ jobs:
         if: always()
         with:
           name: bench-report
+          overwrite: true
           path: bench-out
           if-no-files-found: ignore
       - name: Fail only when the harness crashed
