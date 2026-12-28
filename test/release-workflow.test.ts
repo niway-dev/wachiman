@@ -93,7 +93,35 @@ describe("release-please.yml", () => {
 
   test("the release job exports what the later jobs need", () => {
     expect(Object.keys(workflow.jobs["release-please"].outputs)).toEqual(
-      expect.arrayContaining(["release_created", "version", "sha", "tag_name"]),
+      expect.arrayContaining(["release_created", "version", "sha", "tag_name", "major"]),
     );
+  });
+
+  test("only promote-alias moves a tag: the release job and every other job leave the floating tag alone", () => {
+    for (const [name, job] of Object.entries(workflow.jobs)) {
+      if (name === "promote-alias") continue;
+      expect(stepText(job), name).not.toMatch(/git (tag|push)|MAJOR_TAG|TAG_TOKEN/);
+    }
+  });
+
+  test("promote-alias moves the floating tag only for a stable release that was tested, verified and published", () => {
+    const promote = workflow.jobs["promote-alias"];
+    expect(promote.needs).toEqual(expect.arrayContaining(["release-please", "verify-tests", "verify", "publish"]));
+    expect(promote.if).toContain("needs.release-please.outputs.release_created == 'true'");
+    expect(promote.if).toContain("!contains(needs.release-please.outputs.tag_name, '-')");
+    // A status function would replace the default success() and run the job after a failed publish.
+    expect(promote.if).not.toMatch(/always\(|failure\(|cancelled\(/);
+    expect(promote.environment).toBe("production");
+    expect(promote.permissions).toEqual({ contents: "write" });
+    expect(promote["timeout-minutes"]).toBe(5);
+    const steps = stepText(promote);
+    expect(steps).not.toContain("actions/checkout");
+    expect(steps).toContain('git push -f origin \\"refs/tags/${MAJOR_TAG}\\"');
+    expect(promote.steps[0].env).toMatchObject({
+      TAG_TOKEN: "${{ secrets.RELEASE_TAG_TOKEN || secrets.RELEASE_PLEASE_TOKEN }}",
+      MAJOR_TAG: "v${{ needs.release-please.outputs.major }}",
+      RELEASE_TAG: "${{ needs.release-please.outputs.tag_name }}",
+      RELEASE_SHA: "${{ needs.release-please.outputs.sha }}",
+    });
   });
 });

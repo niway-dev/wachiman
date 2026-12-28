@@ -19,11 +19,11 @@ pre-release tags `v1.0.0-rc.1` and `v1.0.0-rc.2` stay as history and are never d
 
 Two repository rulesets exist (they live in the repository's settings, not in this tree, so
 re-read them with `gh api repos/niway-dev/wachiman/rulesets` before relying on this section; the
-facts below were read on 2026-11-01):
+facts below were read on 2026-12-27):
 
 | Ruleset | Applies to | Rules | Who can bypass |
 | --- | --- | --- | --- |
-| `main: changes only through pull requests` | `refs/heads/main` | A pull request is required (with zero required approving reviews), no deletion, no force-push | Nobody |
+| `main: changes only through pull requests` | `refs/heads/main`, `refs/heads/release/v1` | A pull request is required, with one approving review and a code owner review (a new push dismisses stale approvals); the CI status checks `security-gate`, `test`, `format`, `lint`, `typecheck`, `usage`, `actionlint` and `package` must pass; no deletion, no force-push | The repository role Admin, on pull requests only |
 | `release tags: no update or deletion except by repository admins` | `refs/tags/v*` | No update, no deletion, no non-fast-forward | The repository role Admin, always |
 
 What this means:
@@ -31,7 +31,7 @@ What this means:
 - A `v*` tag that exists cannot be moved or deleted by an account without the Admin role. That is
   what stands behind "an exact tag does not move".
 - An account with the Admin role can bypass it, and so can anything that holds such an account's
-  token. The release job's tokens (`RELEASE_PLEASE_TOKEN`, optionally `RELEASE_TAG_TOKEN`) are
+  token. The release tokens (`RELEASE_PLEASE_TOKEN`, optionally `RELEASE_TAG_TOKEN`) are
   that kind of token, because they move the floating `v1` tag. So the guarantee is "protected
   from everyone except the maintainers", not "immutable". A consumer who needs more than that
   pins a commit SHA (below).
@@ -55,14 +55,13 @@ Tracking issue for the floating tag: [#8](https://github.com/niway-dev/wachiman/
 3. You review the notes and merge that pull request.
 4. On the merge, release-please creates the exact tag `vX.Y.Z` and a GitHub Release with the same
    notes.
-5. The last workflow step moves the floating major tag (`v1`) to the release commit. Callers that
-   follow `@v1`, the default, receive the release at once. Callers that pin an exact tag or a SHA are
-   not affected.
-
-6. In the same workflow run, four `verify-tests` jobs run the tagged commit's tests in parallel
+5. In the same workflow run, four `verify-tests` jobs run the tagged commit's tests in parallel
    shards, as CI does; after all four pass, the `verify` job checks out the tagged commit, packs
    the tarball and installs it with and without Bun; then the `publish` job uploads that same
    tarball to npm (next section).
+6. Only after verification and publication succeed, the `promote-alias` job moves the floating
+   major tag (`v1`) to the release commit. Callers that follow `@v1`, the default, receive the
+   release then. Callers that pin an exact tag or a SHA are not affected.
 
 Configuration: `release-please-config.json` and `.release-please-manifest.json`. Besides
 `package.json`, the manifest and `CHANGELOG.md`, release-please edits the exact example pins in
@@ -101,6 +100,7 @@ The `verify-tests` and `verify` jobs re-run the tests and `scripts/verify-packag
 | `verify-tests` | Four jobs, one per shard (`scripts/test-shard.ts`, as in `ci.yml`): checks out the tagged SHA, checks `package.json` name and version, checks every test file is in exactly one shard, runs that shard's tests | `contents: read` |
 | `verify` | `needs: [release-please, verify-tests]`; checks out the tagged SHA, checks `package.json` name and version, runs `npm pack` and records the tarball's SHA-256, runs `scripts/verify-package.sh` on that tarball with and without Bun, checks the hash did not change, uploads the tarball | `contents: read` |
 | `publish` | `needs: [release-please, verify]`; downloads that tarball, checks its SHA-256 against the one `verify` recorded, checks its version, requires npm 11.5.1 or later, runs `npm publish <tarball> --provenance --access public` (`--tag next` for a pre-release version) | `id-token: write`, environment `npm` |
+| `promote-alias` | `needs: [release-please, verify-tests, verify, publish]`; stable releases only: moves the floating major tag to the tagged SHA ([The alias step](#the-alias-step)) | `contents: write`, environment `production` (the release token) |
 
 There is no `NPM_TOKEN` secret. npm accepts the workflow's OpenID Connect identity
 (trusted publishing), and the provenance statement names the workflow run and the tagged commit.
@@ -128,6 +128,8 @@ a successful workflow publish of a later version validates it.
 If `publish` fails after the tag exists (the registry was down, the trusted publisher was not set
 yet), and that version is not already on npm, use "Re-run failed jobs" on that run: it publishes the same tarball from the same artifact
 (kept 30 days). Do not move the tag. If the artifact has expired, ship a fix as a new release.
+The re-run also runs `promote-alias` once `publish` succeeds, so do not re-run a run that is older
+than the newest stable release of the same major: it would move the floating tag back.
 
 Windows: CI has no Windows job (it was removed), so Windows is not tested; it is expected to work wherever Node and Bun run,
 and the README and `docs/local-review.md` say so. Nothing about Windows is part of the release gate.
@@ -180,8 +182,8 @@ registry's manifest of the `latest` and `next` dist-tags:
 
 ## The alias step
 
-After a stable release of `1.x.y` the workflow runs, with `RELEASE_TAG_TOKEN` or, when that is not
-set, `RELEASE_PLEASE_TOKEN`:
+After a stable release of `1.x.y` passes `verify-tests`, `verify` and `publish`, the `promote-alias`
+job runs, with `RELEASE_TAG_TOKEN` or, when that is not set, `RELEASE_PLEASE_TOKEN`:
 
 ```sh
 git tag -f v1 <release-sha>
@@ -193,6 +195,11 @@ release at once; callers that pin `@v1.x.y` or a SHA are not touched by this ste
 If neither secret is set, or the push fails, the step does not fail the run: it prints a warning
 and the two commands above in the run summary. Run them as a repository admin. This is the only
 manual tag instruction.
+
+If verification or publication fails, the job is skipped, so the alias stays on the previous
+release and the run summary has no warning about it. Fix the cause and re-run the failed jobs. If
+the version is already on npm and verification passed, so `publish` cannot succeed again, run the
+two commands as a repository admin.
 
 If the alias moved to a release that turns out to be bad, point it back with the same two
 commands, using the SHA of the last good release, as a repository admin. Do not delete the bad
@@ -218,9 +225,9 @@ Treat it as a credential that can move or delete release tags. These secrets bel
 maintainer's release process; they do not appear in any consumer setup.
 
 Add it under Settings, Environments, `production` (create it if missing), "Add environment
-secret". The release job declares `environment: production`; repository-level secrets are still
+secret". The `release-please` and `promote-alias` jobs declare `environment: production`; repository-level secrets are still
 readable, but an environment secret with the same name takes precedence. Do not add required
-reviewers or a wait timer to this environment: the job runs on every push to `main` and would block
+reviewers or a wait timer to this environment: `release-please` runs on every push to `main` and would block
 on them.
 
 ## Rules
@@ -321,14 +328,15 @@ While `main` carries 2.0, the 1.x line lives on the branch `release/v1`, cut fro
 - Release-please runs on pushes to `release/v1` with `target-branch` set to that branch. The copy of
   `release-please.yml` on the branch is the one that runs for those pushes. It opens
   `chore: release 1.x.y` against `release/v1`, which publishes to npm as `latest`, and moves the floating
-  `v1` tag, exactly as before 2.0.
+  `v1` tag. As of 2026-12-27 that copy still moves `v1` in its `release-please` job, before
+  verification and publication; the `promote-alias` job has to be ported to it.
 - Its copy of the workflow uses its own concurrency group (`release-please-release-v1`), so a push to
   `main` cannot replace a 1.x release cut that is waiting.
 - CI (`ci.yml`) runs for pull requests into `release/v1` (it has no branch filter) and for pushes to it.
-- The ruleset `main: changes only through pull requests` covers `refs/heads/main` only. Add
-  `refs/heads/release/v1` to it (a repository setting, changed by the owner): the branch runs the
-  release secrets and `npm publish`. If the `production` or `npm` environment gets a deployment branch
-  policy, it must allow `release/v1`.
+- The ruleset `main: changes only through pull requests` covers `refs/heads/release/v1` too (see
+  [Tag protection](#tag-protection-and-its-limits)): the branch runs the release secrets and
+  `npm publish`. If the `production` or `npm` environment gets a deployment branch policy, it must
+  allow `release/v1`.
 - The `main` branch keeps its own `package.json` version (a beta of 2.0). The 1.x version lives on
   `release/v1` and in its tags; do not copy a 1.x version bump into `main`.
 - A 1.x pull request never edits the beta configuration, and a beta pull request never edits `release/v1`.

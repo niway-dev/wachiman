@@ -1,10 +1,12 @@
 name: Release Please
 
 # Maintains one release PR (version bump in package.json + CHANGELOG.md) from Conventional
-# Commits on main. Merging it creates the exact tag vX.Y.Z and a GitHub Release. Then the
-# last step moves the floating major tag (v1) to the release commit.
+# Commits on main. Merging it creates the exact tag vX.Y.Z and a GitHub Release.
 # When it cuts a release, the same run then verifies the tagged commit and publishes the package
-# to npm (jobs `verify-tests`, `verify` and `publish` below). That lives in this workflow on purpose: a workflow
+# to npm (jobs `verify-tests`, `verify` and `publish` below). Only after verification and the npm
+# publication succeed does `promote-alias` move the floating major tag (v1) to the release
+# commit, so a release that fails either one never reaches callers of `@v1`.
+# All of that lives in this workflow on purpose: a workflow
 # cannot `needs:` a job of another file, and a tag created with GITHUB_TOKEN does not start a
 # workflow on `push: tags`, so a separate release workflow would not run when the PAT is missing.
 # See docs/releasing.md ("Publishing to npm").
@@ -32,6 +34,7 @@ jobs:
       version: ${{ steps.rp.outputs.version }}
       tag_name: ${{ steps.rp.outputs.tag_name }}
       sha: ${{ steps.rp.outputs.sha }}
+      major: ${{ steps.rp.outputs.major }}
     # The release tokens live in the `production` environment, as in the maintainer's other
     # repositories, so the job must declare it to read them. This workflow only runs on pushes
     # to main; keep the environment's deployment branch policy allowing main, and do not add
@@ -47,51 +50,6 @@ jobs:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-
-      # Moves the floating major tag (v1) to the release commit. The `v*` tag ruleset forbids
-      # updates except by repository admins, so GITHUB_TOKEN cannot do it: RELEASE_TAG_TOKEN is
-      # a fine-grained PAT of an admin. Without it, or if the push fails, the step only warns and
-      # prints the commands, so the release itself never fails because of the alias.
-      # Pre-releases (tag with a hyphen, such as v1.0.0-rc.2) never move the alias.
-      - name: Move the floating major tag
-        if: ${{ steps.rp.outputs.release_created == 'true' && !contains(steps.rp.outputs.tag_name, '-') }}
-        env:
-          # One secret is enough: RELEASE_PLEASE_TOKEN moves the alias too. RELEASE_TAG_TOKEN is an
-          # optional override for owners who want a separate, narrower token for tag moves.
-          TAG_TOKEN: ${{ secrets.RELEASE_TAG_TOKEN || secrets.RELEASE_PLEASE_TOKEN }}
-          REPO: ${{ github.repository }}
-          MAJOR_TAG: v${{ steps.rp.outputs.major }}
-          RELEASE_TAG: ${{ steps.rp.outputs.tag_name }}
-          RELEASE_SHA: ${{ steps.rp.outputs.sha }}
-        run: |
-          set -uo pipefail
-          manual="git tag -f ${MAJOR_TAG} ${RELEASE_SHA} && git push -f origin ${MAJOR_TAG}"
-          warn() {
-            echo "::warning title=Floating tag ${MAJOR_TAG} not moved::$1"
-            {
-              echo "### Floating tag \`${MAJOR_TAG}\` was NOT moved"
-              echo "$1"
-              echo
-              echo "Run as a repository admin:"
-              echo '```sh'
-              echo "$manual"
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          }
-          if [ -z "${TAG_TOKEN}" ]; then
-            warn "Neither RELEASE_TAG_TOKEN nor RELEASE_PLEASE_TOKEN is set, so ${RELEASE_TAG} was released but the alias stayed where it was."
-            exit 0
-          fi
-          git init -q alias && cd alias
-          git remote add origin "https://x-access-token:${TAG_TOKEN}@github.com/${REPO}.git"
-          if git fetch -q --depth=1 origin "${RELEASE_SHA}" \
-            && git -c advice.detachedHead=false checkout -q "${RELEASE_SHA}" \
-            && git tag -f "${MAJOR_TAG}" "${RELEASE_SHA}" \
-            && git push -f origin "refs/tags/${MAJOR_TAG}"; then
-            echo "${MAJOR_TAG} now points to ${RELEASE_SHA} (${RELEASE_TAG})" | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            warn "Pushing ${MAJOR_TAG} failed (token expired, missing contents: write, or the account is not a ruleset bypass actor)."
-          fi
 
   # Mirrors the `tests` job in ci.yml (docs/features/development-toolchain.md).
   verify-tests:
@@ -261,3 +219,59 @@ jobs:
           # The leading ./ is required: without it npm reads dist/x.tgz as a GitHub user/repo
           # and tries to clone it over SSH (this failed the v1.11.0 publish).
           npm publish "./$tarball" --provenance --access public --tag "$tag"
+
+  # Moves the floating major tag (v1) to the release commit, after `publish`. `needs:` plus an
+  # `if:` without a status function means a failed or skipped job above skips this one. The `v*`
+  # tag ruleset forbids updates except by repository admins, so GITHUB_TOKEN cannot do it:
+  # RELEASE_TAG_TOKEN is a fine-grained PAT of an admin. Without it, or if the push fails, the step
+  # only warns and prints the commands, so the run never fails because of the alias.
+  # Pre-releases (tag with a hyphen, such as v1.0.0-rc.2) never move the alias.
+  promote-alias:
+    name: Move the floating major tag
+    needs: [release-please, verify-tests, verify, publish]
+    if: ${{ needs.release-please.outputs.release_created == 'true' && !contains(needs.release-please.outputs.tag_name, '-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # For the release tokens, as in `release-please`.
+    environment: production
+    permissions:
+      contents: write
+    steps:
+      - name: Move the floating major tag
+        env:
+          # One secret is enough: RELEASE_PLEASE_TOKEN moves the alias too. RELEASE_TAG_TOKEN is an
+          # optional override for owners who want a separate, narrower token for tag moves.
+          TAG_TOKEN: ${{ secrets.RELEASE_TAG_TOKEN || secrets.RELEASE_PLEASE_TOKEN }}
+          REPO: ${{ github.repository }}
+          MAJOR_TAG: v${{ needs.release-please.outputs.major }}
+          RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
+          RELEASE_SHA: ${{ needs.release-please.outputs.sha }}
+        run: |
+          set -uo pipefail
+          manual="git tag -f ${MAJOR_TAG} ${RELEASE_SHA} && git push -f origin ${MAJOR_TAG}"
+          warn() {
+            echo "::warning title=Floating tag ${MAJOR_TAG} not moved::$1"
+            {
+              echo "### Floating tag \`${MAJOR_TAG}\` was NOT moved"
+              echo "$1"
+              echo
+              echo "Run as a repository admin:"
+              echo '```sh'
+              echo "$manual"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
+          if [ -z "${TAG_TOKEN}" ]; then
+            warn "Neither RELEASE_TAG_TOKEN nor RELEASE_PLEASE_TOKEN is set, so ${RELEASE_TAG} was released but the alias stayed where it was."
+            exit 0
+          fi
+          git init -q alias && cd alias
+          git remote add origin "https://x-access-token:${TAG_TOKEN}@github.com/${REPO}.git"
+          if git fetch -q --depth=1 origin "${RELEASE_SHA}" \
+            && git -c advice.detachedHead=false checkout -q "${RELEASE_SHA}" \
+            && git tag -f "${MAJOR_TAG}" "${RELEASE_SHA}" \
+            && git push -f origin "refs/tags/${MAJOR_TAG}"; then
+            echo "${MAJOR_TAG} now points to ${RELEASE_SHA} (${RELEASE_TAG})" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            warn "Pushing ${MAJOR_TAG} failed (token expired, missing contents: write, or the account is not a ruleset bypass actor)."
+          fi
