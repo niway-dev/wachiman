@@ -53,7 +53,7 @@ on its install step to pin the hash. The script installs only the binary; it doe
 | --- | --- |
 | Tools `read`, `glob`, `grep` | `--tools Read,Glob,Grep` and `--allowedTools Read,Glob,Grep` |
 | A spend cap | `--max-budget-usd <n>` |
-| A turn cap | `--max-turns <WACHIMAN_MAX_TURNS>` (default 40). A structured call that reaches it can [still return an answer](#when-the-turn-cap-stops-a-call) |
+| A turn cap | `--max-turns <WACHIMAN_MAX_TURNS>` (default 40, or 80 with the [Opus one-reader default](../features/patrol.md#one-reader)). A structured call that reaches it can [still return an answer](#when-the-turn-cap-stops-a-call) |
 | A wall-clock limit | The adapter ends the process with `SIGKILL` after `WACHIMAN_CALL_TIMEOUT_S` (default 900). This includes any closing messages |
 | The head and extra directories | `--add-dir <head>` and `--add-dir <dir>` for each; the process itself starts in an empty scratch directory (see "Start outside the head") |
 | An output schema | `--json-schema <schema>` with `--input-format stream-json --output-format stream-json --verbose` for turn-capped requests. Other calls use `--output-format json` |

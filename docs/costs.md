@@ -254,7 +254,7 @@ There are three settings, all in USD. Their defaults and names are in
 | Setting | Default | What it bounds |
 | --- | --- | --- |
 | `budget_usd` / `WACHIMAN_BUDGET_USD` | `10` | The total the engine allows itself across every batch and retry of one `review` run |
-| `batch_budget_usd` / `WACHIMAN_BATCH_BUDGET_USD` | `1.5` | The cap passed to **each provider call** |
+| `batch_budget_usd` / `WACHIMAN_BATCH_BUDGET_USD` | `1.5`, or `5` with the [Opus one-reader default](features/patrol.md#one-reader) | The cap passed to **each provider call** |
 | `answer_budget_usd` / `WACHIMAN_ANSWER_BUDGET_USD` | `1` | The cap for the one call that answers a question |
 
 `approve_max_usd` / `WACHIMAN_APPROVE_MAX_USD` (default `20`, since 1.22.0) is not a
@@ -309,7 +309,7 @@ no batches and no retry.
 | | Claude Code (reusable workflow and CLI) | Codex (CLI only) |
 | --- | --- | --- |
 | Per-call dollar cap | `--max-budget-usd`, checked by Claude Code itself. **Soft**: a call can overshoot it | **None.** The adapter receives the cap and does not use it |
-| Turn cap | `--max-turns` (`max_turns`, default 40), checked by Claude Code itself; reaching it ends the call as `turns` | Observed `command_execution` cap (`WACHIMAN_MAX_TURNS`, default 40): kills the child at the `maxTurns + 1`-th unique command and ends as `turns` with `costKnown: false`; a command-count proxy for turns |
+| Turn cap | `--max-turns` (`max_turns`, default 40, or 80 with the Opus one-reader default), checked by Claude Code itself; reaching it ends the call as `turns` | Observed `command_execution` cap (`WACHIMAN_MAX_TURNS`, default 40): kills the child at the `maxTurns + 1`-th unique command and ends as `turns` with `costKnown: false`; a command-count proxy for turns |
 | Wall-clock limit on a call | `call_timeout_s` (default 900), then `SIGKILL`; ends the call as `timeout` | Same limit and signal |
 | Where the reported cost comes from | The cost Claude Code reports for the call (`total_cost_usd`) | Computed by the adapter from token counts times a price table in the code |
 | Available from the reusable workflow | Yes | **No.** The workflow installs Claude Code or OpenCode, never Codex, and does not pass `OPENAI_API_KEY` |

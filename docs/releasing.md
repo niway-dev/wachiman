@@ -348,7 +348,8 @@ While `main` carries 2.0, the 1.x line lives on the branch `release/v1`, cut fro
 3. Check that the marked pins in `templates/wachiman-review-caller.yml` and in the install docs
    name the release you are about to cut: release-please rewrites them in the release pull request.
 4. Check that the defaults in `src/config.ts` and the reusable workflow's inputs still agree (the
-   workflow always passes its inputs, so the workflow defaults are the ones consumers get), and
+   workflow passes its inputs, so the workflow defaults are the ones consumers get, except the batch
+   limits and the turn cap, where `0` leaves the choice to the engine), and
    that the docs that quote them ([configuration](configuration.md), [costs](costs.md)) still
    match.
 5. Read the release notes against the list in "What release notes show" above: anything that

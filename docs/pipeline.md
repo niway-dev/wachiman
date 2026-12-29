@@ -678,9 +678,10 @@ The built-in exclude list (`DEFAULT_EXCLUDE`), risk rules (`RISK_RULES`), label 
 `SEVERITY`, `TOPIC`), the output schema (`SCHEMA`) and `MIN_BATCH_USD` are constants in
 `src/engine.ts`, not settings.
 
-When the engine runs through the reusable workflow, the workflow always passes its inputs, so the
+When the engine runs through the reusable workflow, the workflow passes its inputs, so the
 workflow defaults are the ones consumers get; the `src/config.ts` defaults apply to direct CLI use
-and the copy-the-files install. The two sets must stay equal.
+and the copy-the-files install. The two sets must stay equal. An input whose default means "not set"
+(empty, or `0` for the [batch limits and the turn cap](configuration.md)) leaves the choice to the engine.
 
 ### The spend ledger
 

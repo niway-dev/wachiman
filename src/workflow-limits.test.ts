@@ -3,9 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig, ONE_READER_DEFAULTS, resolveModelDefaults } from "./config";
 
-// The reusable workflows leave the batch limits and the turn cap unset unless the caller sets them. Passing the engine's
-// ordinary defaults as values would make them explicit, and an explicit limit wins over the Claude Opus one-reader default
-// (docs/features/patrol.md, "One reader").
+// docs/features/patrol.md, "One reader"; docs/configuration.md for the thread reply's turn cap.
 
 const read = (path: string) => readFileSync(join(import.meta.dir, "..", path), "utf8");
 const WORKFLOWS = ["review", "review-platform", "wachiman-platform"].map((name) => `.github/workflows/${name}.yml`);
@@ -28,7 +26,6 @@ describe("the limits a workflow passes", () => {
         expect(inputs[name]?.default, name).toBe(0);
         const env = `WACHIMAN_${name.toUpperCase()}`;
         const unset = `${env}: \${{ inputs.${name} != 0 && inputs.${name} || '' }}`;
-        // A thread reply is not a review: it keeps the ordinary turn cap.
         const reply = `${env}: \${{ inputs.${name} != 0 && inputs.${name} || 40 }}`;
         expect(envLines(text, env), name).toEqual(name === "max_turns" ? [unset, reply, unset] : [unset, unset]);
       }

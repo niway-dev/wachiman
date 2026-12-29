@@ -345,7 +345,7 @@ with any other value answers "Not started" with the reason and runs nothing. On 
 `wachiman local --mode patrol` is the top rung for a local run, and any other value exits 2.
 
 **Budgets.** The per-run budgets are safety fuses against a runaway, not the way to steer spend:
-`batch_budget_usd` (1.5) caps each call, `budget_usd` (10) caps one review and `auto_budget_usd` (20)
+`batch_budget_usd` (1.5, or 5 with the [Opus one-reader default](features/patrol.md#one-reader)) caps each call, `budget_usd` (10) caps one review and `auto_budget_usd` (20)
 caps all automatic reviews on one pull request, after which automatic reviews pause until a person
 approves. The limit to steer by is `max_daily_runs`. What a review bills is in the footer and in
 [costs.md](costs.md).
