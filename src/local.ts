@@ -18,6 +18,7 @@ import {
   DEFAULT_VERIFIER_MODELS,
   loadConfig,
   parseRanker,
+  resolveModelDefaults,
   UsageError,
   VERIFY_MIN_SEVERITIES,
   callTimeoutForProvider,
@@ -623,9 +624,9 @@ export function withLocalSettings(
   stderr: (line: string) => void,
   resolved?: ResolvedRefs,
 ): EngineConfig {
-  if (!wantsRepoSettings(config)) return config;
+  if (!wantsRepoSettings(config)) return resolveModelDefaults(config);
   const sha = localSettingsCommit(repoDir, scope, undefined, resolved);
-  if (sha === undefined) return config;
+  if (sha === undefined) return resolveModelDefaults(config);
   const where = `${scope.inputBase !== undefined ? "the input's base" : scope.workingTree ? "HEAD" : "the merge-base"} ${short(sha)}`;
   let settings: RepoSettings | undefined;
   try {
@@ -633,9 +634,9 @@ export function withLocalSettings(
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;
     stderr(ignoredSettingsNote(error.message, where));
-    return config;
+    return resolveModelDefaults(config);
   }
-  if (!settings) return config;
+  if (!settings) return resolveModelDefaults(config);
   const next = applyRepoSettings(config, settings, { where, warn: stderr, local: true });
   const note = fileSettingsNote(next, where);
   if (note) stderr(`settings: ${note}`);
@@ -1021,6 +1022,9 @@ export function openLocalSession(p: {
     trigger: undefined,
     verify: p.verify ?? loaded.verify,
   };
+  // The model is final here (environment, local roles, base `.wachiman.yml` and any fallback rerun):
+  // settle the Opus one-reader default before the provider, the estimate and the review read it.
+  config = resolveModelDefaults(config);
   const primaryProvider = config.provider as ProviderName;
   const verifierRoleProvider: ProviderName | undefined = config.verify
     ? ((config.verifierProvider ?? config.provider) as ProviderName)

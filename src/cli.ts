@@ -43,7 +43,7 @@ import { appendFileSync, existsSync, readFileSync, statSync, writeSync } from "n
 import { join, resolve } from "node:path";
 import { missingSettingsNotice, wantsRepoSettings, withoutFileModelAndEffort } from "./repo-settings";
 import { writeStepSummary, type CallCost } from "./cost";
-import { isAutomatic, loadConfig, UsageError } from "./config";
+import { isAutomatic, loadConfig, resolveModelDefaults, UsageError } from "./config";
 import { runTelemetry } from "./telemetry/command";
 import { runForget, runUsage } from "./usage-admin";
 import { parseHistoryArgs, runHistory } from "./history/command";
@@ -738,6 +738,9 @@ async function dispatch(argv: string[], env: Record<string, string | undefined>)
         config = { ...config, verifierModel: routed.verifierModel, verifierModelSource: routed.verifierModelSource };
       }
     }
+    // The model is final here (environment, base `.wachiman.yml` and any provider fallback): settle the Opus one-reader default
+    // before the estimate, the size gate and the calls all read this config.
+    config = resolveModelDefaults(config);
     const costs: CallCost[] = [];
     const ledgerNotes: string[] = [];
     // No `.wachiman.yml` at the base commit: say so in the log and the job summary, never in the review comment.

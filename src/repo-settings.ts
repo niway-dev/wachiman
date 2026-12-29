@@ -21,6 +21,7 @@ import {
   EFFORT_AUTO,
   parseRanker,
   RANKER_SETTINGS,
+  resolveModelDefaults,
   UsageError,
   type EngineConfig,
   type RankerSetting,
@@ -556,14 +557,14 @@ export function skippedFileModel(provider: string, model: string, auth?: Opencod
  * `routed`'s, and the ranker the file set stays, because the refused values have nothing to do with it.
  */
 export function withoutFileModelAndEffort(routed: EngineConfig, applied: EngineConfig): EngineConfig {
-  return {
+  return resolveModelDefaults({
     ...routed,
     ranker: applied.ranker,
     rankerSource: applied.rankerSource,
     // The verifier's own model is checked and kept or dropped separately from the main provider's.
     verifierModel: applied.verifierModel,
     verifierModelSource: applied.verifierModelSource,
-  };
+  });
 }
 
 /**
@@ -675,7 +676,7 @@ export function applyRepoSettings(
       opts.warn(`${settings.rankerNotice} (read at ${opts.where})`);
     }
   }
-  return next;
+  return resolveModelDefaults(next);
 }
 
 /** Whether the file may change anything: only a default is ever replaced, so an explicit pair needs no read. */

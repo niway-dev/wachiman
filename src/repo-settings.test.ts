@@ -530,6 +530,33 @@ describe("the Actions read: the base commit, never the head", () => {
     expect(logs).toEqual([`settings: model claude-opus-5-5, effort low from .wachiman.yml at the base commit ${BASE.slice(0, 7)}`]);
   });
 
+  test("a base file that picks Opus turns the five-questions default on; Sonnet leaves it off", () => {
+    const opus = withBaseSettings(loadConfig({}), fakeGh({ base: "model: claude-opus-5-5\n" }).gh, "o/r", 5, () => {});
+    expect(opus).toMatchObject({
+      model: "claude-opus-5-5",
+      expOneReader: true,
+      expFinder: true,
+      adaptiveSquad: false,
+      batchLines: 5000,
+      batchChars: 400000,
+      batchBudgetUsd: 5,
+      maxTurns: 80,
+      callTimeoutS: 1500,
+    });
+    const sonnet = withBaseSettings(loadConfig({}), fakeGh({ base: "model: claude-sonnet-5-5\n" }).gh, "o/r", 5, () => {});
+    expect(sonnet).toMatchObject({
+      model: "claude-sonnet-5-5",
+      expOneReader: false,
+      expFinder: false,
+      adaptiveSquad: true,
+      batchLines: 1000,
+      batchChars: 140000,
+      batchBudgetUsd: 1.5,
+      maxTurns: 40,
+      callTimeoutS: 900,
+    });
+  });
+
   test("a file that exists only in the head is ignored: the base has none", () => {
     const { gh, refs } = fakeGh({ head: "effort: max\n" });
     const logs: string[] = [];

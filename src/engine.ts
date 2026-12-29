@@ -116,6 +116,7 @@ import {
   isAutomatic,
   operatorProblem,
   callTimeoutForProvider,
+  resolveModelDefaults,
   DEFAULT_BATCH_BUDGET_USD,
   type ContextLspSetting,
   type EngineConfig,
@@ -2436,7 +2437,7 @@ export function withBaseSettings(
   /** Called when the base commit has no `.wachiman.yml` (not when it is empty, broken or unreadable), so the caller need not read it again. */
   onMissing: () => void = () => {},
 ): EngineConfig {
-  if (!wantsRepoSettings(config, { ranker: true })) return config;
+  if (!wantsRepoSettings(config, { ranker: true })) return resolveModelDefaults(config);
   const sha = baseSha(gh, repo, pr);
   let settings: RepoSettings | undefined;
   try {
@@ -2444,11 +2445,11 @@ export function withBaseSettings(
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;
     warn(ignoredSettingsNote(error.message, `the base commit ${sha.slice(0, 7)}`));
-    return config;
+    return resolveModelDefaults(config);
   }
   if (!settings) {
     onMissing();
-    return config;
+    return resolveModelDefaults(config);
   }
   const where = `the base commit ${sha.slice(0, 7)}`;
   const next = applyRepoSettings(config, settings, { where, warn, ranker: true });
