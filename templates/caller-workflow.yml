@@ -95,8 +95,10 @@ env:
   # batches are listed as not reviewed.
   # A pull request edits these for its own `review` run, which the trust assumption above
   # accepts.
-  WACHIMAN_BATCH_LINES: 1000
-  WACHIMAN_BATCH_BUDGET_USD: 1.5
+  # The batch limits are left to the engine: 1000 lines and $1.5, or 5000 lines and $5 when a
+  # Claude Opus model reviews with the five questions. Uncomment one to pin it.
+  # WACHIMAN_BATCH_LINES: 1000
+  # WACHIMAN_BATCH_BUDGET_USD: 1.5
   WACHIMAN_BUDGET_USD: 10
   # The most all automatic runs on one pull request (first review, push reviews, thread replies)
   # may spend together; the engine sums it from its own signed review footers. `/wachiman review`

@@ -62,7 +62,7 @@ Version 2 measures every run and lets you limit by day, instead of guessing a pr
 - **Limit by day.** [`max_daily_runs`](#the-daily-run-limit) bounds how many automatic reviews a repository starts per UTC
   day. On a laptop, `WACHIMAN_LOCAL_DAILY_BUDGET_USD` bounds what `wachiman local` spends per day ([Local runs](#local-runs)).
 - **Fuse every run.** `budget_usd` (default $10), `auto_budget_usd` (default $20 for one pull request's automatic runs) and
-  `batch_budget_usd` (default $1.5 a call) stop a runaway. They are no longer the setting you tune to control spend, and a
+  `batch_budget_usd` (default $1.5 a call, or $5 when Opus reviews with the five questions) stop a runaway. They are no longer the setting you tune to control spend, and a
   normal pull request does not reach them.
 
 The default review makes more calls than a 1.x review did: the verifier, the context graph and the hunk ledger are on.

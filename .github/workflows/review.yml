@@ -86,9 +86,9 @@ on:
         type: number
         default: 0.25
       batch_budget_usd:
-        description: Safety fuse, in USD, for one batch (a light docs or test batch costs far less than a code batch; the estimate separates the two)
+        description: Safety fuse, in USD, for one batch (a light docs or test batch costs far less than a code batch; the estimate separates the two). 0 (the default) means not set here, so the engine picks it (1.5, or 5 when a Claude Opus model reviews with the five questions)
         type: number
-        default: 1.5
+        default: 0
       answer_budget_usd:
         description: Most one on-demand question may spend, in USD
         type: number
@@ -109,13 +109,13 @@ on:
         type: number
         default: 3
       batch_lines:
-        description: Changed lines per batch
+        description: Changed lines per batch. 0 (the default) means not set here, so the engine picks it (1000, or 5000 when a Claude Opus model reviews with the five questions)
         type: number
-        default: 1000
+        default: 0
       batch_chars:
-        description: Diff characters per batch
+        description: Diff characters per batch. 0 (the default) means not set here, so the engine picks it (140000, or 400000 when a Claude Opus model reviews with the five questions)
         type: number
-        default: 140000
+        default: 0
       model:
         description: Model the agent uses. Empty (the default) means not set here, so `model` in .wachiman.yml at the pull request's base commit applies, else claude-sonnet-5-5. A value set here always wins
         type: string
@@ -153,9 +153,9 @@ on:
         type: string
         default: ""
       max_turns:
-        description: Most agent turns one call may take (Claude Code --max-turns); a call that reaches it is reported, and its files are retried once
+        description: Most agent turns one call may take (Claude Code --max-turns); a call that reaches it is reported, and its files are retried once. 0 (the default) means not set here, so the engine picks it (40, or 80 when a Claude Opus model reviews with the five questions)
         type: number
-        default: 40
+        default: 0
       call_timeout_s:
         description: Wall-clock seconds one call may run before it is killed; keep it well under the 30 minute job limit
         type: number
@@ -569,17 +569,17 @@ jobs:
           WACHIMAN_APPROVE_MAX_USD: ${{ inputs.approve_max_usd }}
           WACHIMAN_AUTO_BUDGET_USD: ${{ inputs.auto_budget_usd }}
           WACHIMAN_MAX_DAILY_RUNS: ${{ inputs.max_daily_runs }}
-          WACHIMAN_BATCH_BUDGET_USD: ${{ inputs.batch_budget_usd }}
+          WACHIMAN_BATCH_BUDGET_USD: ${{ inputs.batch_budget_usd != 0 && inputs.batch_budget_usd || '' }}
           WACHIMAN_ANSWER_BUDGET_USD: ${{ inputs.answer_budget_usd }}
-          WACHIMAN_BATCH_LINES: ${{ inputs.batch_lines }}
-          WACHIMAN_BATCH_CHARS: ${{ inputs.batch_chars }}
+          WACHIMAN_BATCH_LINES: ${{ inputs.batch_lines != 0 && inputs.batch_lines || '' }}
+          WACHIMAN_BATCH_CHARS: ${{ inputs.batch_chars != 0 && inputs.batch_chars || '' }}
           WACHIMAN_MODEL: ${{ inputs.model }}
           WACHIMAN_EFFORT: ${{ inputs.effort }}
           WACHIMAN_MODE: ${{ inputs.mode }}
           WACHIMAN_VERIFY: ${{ inputs.verify }}
           WACHIMAN_VERIFY_BUDGET_USD: ${{ inputs.verify_budget_usd }}
           WACHIMAN_VERIFIER_MODEL: ${{ inputs.verifier_model }}
-          WACHIMAN_MAX_TURNS: ${{ inputs.max_turns }}
+          WACHIMAN_MAX_TURNS: ${{ inputs.max_turns != 0 && inputs.max_turns || '' }}
           WACHIMAN_CALL_TIMEOUT_S: ${{ inputs.call_timeout_s }}
           WACHIMAN_ON_PROVIDER_UNAVAILABLE: ${{ inputs.on_provider_unavailable }}
           WACHIMAN_PROVIDER: ${{ inputs.provider }}
@@ -725,7 +725,7 @@ jobs:
           WACHIMAN_MODEL: ${{ inputs.model }}
           WACHIMAN_EFFORT: ${{ inputs.effort }}
           WACHIMAN_MODE: ${{ inputs.mode }}
-          WACHIMAN_MAX_TURNS: ${{ inputs.max_turns }}
+          WACHIMAN_MAX_TURNS: ${{ inputs.max_turns != 0 && inputs.max_turns || 40 }}
           WACHIMAN_CALL_TIMEOUT_S: ${{ inputs.call_timeout_s }}
           WACHIMAN_ON_PROVIDER_UNAVAILABLE: ${{ inputs.on_provider_unavailable }}
           WACHIMAN_PROVIDER: ${{ inputs.provider }}
@@ -906,17 +906,17 @@ jobs:
           WACHIMAN_TRIGGER: comment
           WACHIMAN_BUDGET_USD: ${{ inputs.budget_usd }}
           WACHIMAN_APPROVE_MAX_USD: ${{ inputs.approve_max_usd }}
-          WACHIMAN_BATCH_BUDGET_USD: ${{ inputs.batch_budget_usd }}
+          WACHIMAN_BATCH_BUDGET_USD: ${{ inputs.batch_budget_usd != 0 && inputs.batch_budget_usd || '' }}
           WACHIMAN_ANSWER_BUDGET_USD: ${{ inputs.answer_budget_usd }}
-          WACHIMAN_BATCH_LINES: ${{ inputs.batch_lines }}
-          WACHIMAN_BATCH_CHARS: ${{ inputs.batch_chars }}
+          WACHIMAN_BATCH_LINES: ${{ inputs.batch_lines != 0 && inputs.batch_lines || '' }}
+          WACHIMAN_BATCH_CHARS: ${{ inputs.batch_chars != 0 && inputs.batch_chars || '' }}
           WACHIMAN_MODEL: ${{ inputs.model }}
           WACHIMAN_EFFORT: ${{ inputs.effort }}
           WACHIMAN_MODE: ${{ inputs.mode }}
           WACHIMAN_VERIFY: ${{ inputs.verify }}
           WACHIMAN_VERIFY_BUDGET_USD: ${{ inputs.verify_budget_usd }}
           WACHIMAN_VERIFIER_MODEL: ${{ inputs.verifier_model }}
-          WACHIMAN_MAX_TURNS: ${{ inputs.max_turns }}
+          WACHIMAN_MAX_TURNS: ${{ inputs.max_turns != 0 && inputs.max_turns || '' }}
           WACHIMAN_CALL_TIMEOUT_S: ${{ inputs.call_timeout_s }}
           WACHIMAN_ON_PROVIDER_UNAVAILABLE: ${{ inputs.on_provider_unavailable }}
           WACHIMAN_PROVIDER: ${{ inputs.provider }}
