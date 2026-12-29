@@ -479,13 +479,8 @@ const CLAUDE_OPUS_ID = /^(claude-)?opus(-|$)/i;
 export const isClaudeOpusModel = (model: string) => CLAUDE_OPUS_ID.test(model.trim());
 
 /**
- * Applies or removes the Claude Opus five-questions default once the review model is final
- * (docs/features/patrol.md, "One reader"). With `WACHIMAN_EXP_ONE_READER` unset or empty, provider
- * `claude-code`, a Claude Opus model, the v2 prompt and no `WACHIMAN_LENSES`, it turns on the finder
- * (five questions), raises the non-explicit `ONE_READER_DEFAULTS` limits and turns the adaptive squad
- * off unless the operator set it. Any explicit `WACHIMAN_EXP_ONE_READER` value (including `0`, `false`
- * or an unknown one) keeps today's behaviour, and so does every other model or provider. Pure and
- * idempotent; call it wherever `config.model` becomes final.
+ * Applies or removes the Claude Opus five-questions default (docs/features/patrol.md, "One reader"). Pure and idempotent; call it
+ * wherever `config.model` becomes final.
  */
 export function resolveModelDefaults(config: EngineConfig): EngineConfig {
   if (config.expOneReaderExplicit) return config;

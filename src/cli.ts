@@ -738,8 +738,7 @@ async function dispatch(argv: string[], env: Record<string, string | undefined>)
         config = { ...config, verifierModel: routed.verifierModel, verifierModelSource: routed.verifierModelSource };
       }
     }
-    // The model is final here (environment, base `.wachiman.yml` and any provider fallback): settle the Opus one-reader default
-    // before the estimate, the size gate and the calls all read this config.
+    // The model is final here (docs/features/patrol.md, "One reader").
     config = resolveModelDefaults(config);
     const costs: CallCost[] = [];
     const ledgerNotes: string[] = [];

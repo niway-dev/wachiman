@@ -77,7 +77,10 @@ and the ledger is not asked for.
 3. `ONE_READER_DEFAULTS` (`src/config.ts`) raises the batch size, the cap of a call, its turns and its timeout, so
    that a long call is not cut. A change above 5,000 lines or 400,000 characters of diff is still split. An
    explicit `WACHIMAN_BATCH_LINES`, `WACHIMAN_BATCH_CHARS`, `WACHIMAN_BATCH_BUDGET_USD`,
-   `WACHIMAN_MAX_TURNS` or `WACHIMAN_CALL_TIMEOUT_S` always wins over these defaults.
+   `WACHIMAN_MAX_TURNS` or `WACHIMAN_CALL_TIMEOUT_S` always wins over these defaults. The reusable workflows
+   pass none of them unless the caller sets one, except the timeout: it stays at 900 seconds, because 1,500
+   would leave too little of the job's 30 minutes. `resolveModelDefaults` applies the default once the model is
+   final (environment, base `.wachiman.yml`, local roles, any fallback), before the estimate and the calls read it.
 4. With no ledger, the findings at `fix` or above that are a question or have low confidence go to the
    [squad](adaptive-squad.md)'s gate and lead in place of its unproven claims (`unprovenFindingsOf`,
    `src/squad/gate.ts`).

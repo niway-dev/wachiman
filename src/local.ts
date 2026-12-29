@@ -1022,8 +1022,7 @@ export function openLocalSession(p: {
     trigger: undefined,
     verify: p.verify ?? loaded.verify,
   };
-  // The model is final here (environment, local roles, base `.wachiman.yml` and any fallback rerun):
-  // settle the Opus one-reader default before the provider, the estimate and the review read it.
+  // The model is final here (docs/features/patrol.md, "One reader").
   config = resolveModelDefaults(config);
   const primaryProvider = config.provider as ProviderName;
   const verifierRoleProvider: ProviderName | undefined = config.verify
