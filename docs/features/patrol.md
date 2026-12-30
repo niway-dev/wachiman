@@ -137,7 +137,7 @@ Sonnet 5.6 at high effort ran on 40 of those 128 pull requests, with the same pa
 
 It does not say how much the questions add on Sonnet 5.6: the ledger and squad it had before were not run on these pull
 requests. Sonnet 5.6 may have seen some of them in training. On [41 pull requests it has not seen](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-12-oss-benchmark/report-wachiman41-main-2026-12-28.md), two judges
-agree on 19 serious bugs with that earlier default and 21 with the five questions over the code and three other switches,
+agree on 19 serious bugs with that earlier default and 21 with the five questions over the code and four other switches,
 one run each: a small gain, not a proven one.
 
 With `code-first` as the value, the reader is `finder` with its five questions asked over the code files only. **Not
