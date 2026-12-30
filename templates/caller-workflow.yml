@@ -99,7 +99,7 @@ env:
   # Claude Opus model reviews with the five questions. Uncomment one to pin it.
   # WACHIMAN_BATCH_LINES: 1000
   # WACHIMAN_BATCH_BUDGET_USD: 1.5
-  # Seconds one model call may take. Kept at 900 so that a call cannot use up the job's 30 minutes.
+  # Seconds one model call may take. Why 900: "Turn cap and call timeout" in Wachiman's docs/configuration.md.
   WACHIMAN_CALL_TIMEOUT_S: 900
   WACHIMAN_BUDGET_USD: 10
   # The most all automatic runs on one pull request (first review, push reviews, thread replies)

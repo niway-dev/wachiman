@@ -78,7 +78,7 @@ function makeJudgeAdapter(
   });
 }
 
-/** The judge is a secondary role, like the verifier: on Claude Code it does not follow the review's default model. */
+/** Why not the review's default on Claude Code: docs/features/eval-builder.md. */
 function selectModel(provider: ProviderName): string {
   return provider === CLAUDE_CODE ? DEFAULT_VERIFIER_MODEL : DEFAULT_MODELS[provider];
 }

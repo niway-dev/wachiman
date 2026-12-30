@@ -115,7 +115,7 @@ the `wachiman-cost` line (`auth: "oauth-token"`) say it is an estimate.
 
 ## The prompt cache
 
-The settings file sets `"promptCacheTtl": "5m"` (Claude Code 2.1.242 and later; the pinned 2.1.304
+The settings file sets `"promptCacheTtl": "5m"` (Claude Code 2.1.242 and later; the pinned 2.1.358
 reads it), so every mode writes the prompt cache for 5 minutes. Unset, Claude Code writes it for
 1 hour on a Claude subscription and for 5 minutes on an API key
 ([prompt caching](https://code.claude.com/docs/en/prompt-caching.md)). A 1-hour write is priced
