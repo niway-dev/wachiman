@@ -831,7 +831,7 @@ describe("the repository settings file .wachiman.yml", () => {
         '# kind: the shape of the repository, "monorepo" or "single". Metadata only for now.',
         "kind: monorepo",
         "",
-        "# Optional. Wachiman's defaults are what its benchmarks measure; change them knowing that.",
+        "# Optional. Wachiman picks its own defaults; change them knowing that.",
         "# model: claude-opus-5-6",
         "# effort: high",
         "",

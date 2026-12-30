@@ -89,7 +89,7 @@ on:
 env:
   # Pinned: the version is part of what was verified to work (see above). Bump it by
   # hand, and re-run a review to check.
-  CLAUDE_CODE_VERSION: 2.1.304
+  CLAUDE_CODE_VERSION: 2.1.358
   # Batch size, and the limits on one batch, one pull request and one `/wachiman` question (soft
   # caps per call, not a guaranteed ceiling). Past the pull request's budget the remaining
   # batches are listed as not reviewed.
@@ -99,6 +99,8 @@ env:
   # Claude Opus model reviews with the five questions. Uncomment one to pin it.
   # WACHIMAN_BATCH_LINES: 1000
   # WACHIMAN_BATCH_BUDGET_USD: 1.5
+  # Seconds one model call may take. Kept at 900 so that a call cannot use up the job's 30 minutes.
+  WACHIMAN_CALL_TIMEOUT_S: 900
   WACHIMAN_BUDGET_USD: 10
   # The most all automatic runs on one pull request (first review, push reviews, thread replies)
   # may spend together; the engine sums it from its own signed review footers. `/wachiman review`

@@ -116,8 +116,9 @@ answer summarizes it. For a specific case, write to contact@niway.com.
 The default is `claude-opus-5-6` at effort high, run through Claude Code, with `claude-sonnet-5-5` as the verifier. A repository can set another model
 and effort in `.wachiman.yml` (read from the pull request's base commit; an explicit `model` or `effort` input wins).
 The model is passed to Claude
-Code as given; the engine does not check it, and no other Claude model is documented as tested
-here. The Codex adapter defaults to `gpt-6.1-sol`. See [configuration.md](configuration.md) and
+Code as given; the engine does not check it. The default is a chosen one, not a measured one: the
+[five questions](features/patrol.md#one-reader) it runs with were measured on Opus 5.5, not on 5.6. Opus 5.6
+needs Claude Code 2.1.354 or later, so update an older install before `wachiman local`. The Codex adapter defaults to `gpt-6.1-sol`. See [configuration.md](configuration.md) and
 [providers/claude-code.md](providers/claude-code.md).
 
 ### Does it work with Codex or OpenAI models?

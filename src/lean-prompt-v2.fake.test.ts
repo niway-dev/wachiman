@@ -1031,7 +1031,13 @@ describe("Arm D with --history and ask", () => {
   test("runLocal runs the lean prompt by default, WACHIMAN_EXP_PROMPT=v1 is the rollback, and a bad value stops it before any call", async () => {
     const repoDir = makeBranchRepo();
     const home = tmp("lean-home-");
-    const base = { HOME: home, WACHIMAN_HOME: join(home, ".wachiman"), WACHIMAN_TELEMETRY: "0", WACHIMAN_VERIFY: "0", WACHIMAN_MODEL: "claude-sonnet-5-5" };
+    const base = {
+      HOME: home,
+      WACHIMAN_HOME: join(home, ".wachiman"),
+      WACHIMAN_TELEMETRY: "0",
+      WACHIMAN_VERIFY: "0",
+      WACHIMAN_MODEL: "claude-sonnet-5-5",
+    };
     const io = { stdout: () => {}, stderr: () => {}, engineVersion: "test" };
     const ledger = {
       hunk_ledger: [

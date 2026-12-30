@@ -226,6 +226,13 @@ describe("the Claude Opus five-questions default", () => {
     const routed = loadConfig({}, () => {});
     const applied = applyRepoSettings(routed, parseRepoSettings(`model: ${SONNET}\n`), opts);
     expect(applied).toMatchObject({ model: SONNET, expOneReader: false, adaptiveSquad: true });
+    expect(resolveModelDefaults({ ...applied, model: OPUS })).toMatchObject({ expOneReader: true, adaptiveSquad: false });
+    expect(resolveModelDefaults({ ...resolveModelDefaults(routed), model: SONNET })).toMatchObject({
+      expOneReader: false,
+      adaptiveSquad: true,
+      batchLines: 1000,
+      batchBudgetUsd: 1.5,
+    });
     const reverted = withoutFileModelAndEffort(resolveModelDefaults(routed), applied);
     expect(reverted).toMatchObject({
       model: "claude-opus-5-6",
