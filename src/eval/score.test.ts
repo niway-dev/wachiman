@@ -31,6 +31,7 @@ const suite: EvalSuite = {
       ],
     },
     { id: "healthy-1", kind: "healthy", head: "h2", split: "dev" },
+    { id: "healthy-2", kind: "healthy", head: "h2b", split: "dev" },
     { id: "holdout-bug", kind: "bug", head: "h3", split: "holdout", bugs: [{ id: "hb", description: "held out" }] },
     { id: "holdout-healthy", kind: "healthy", head: "h4", split: "holdout" },
   ],
@@ -113,11 +114,11 @@ describe("scoreEvalRun recall", () => {
     const base = score.splits.dev.arms[0]!;
     expect(base.recall.totalBugs).toBe(2);
     expect(base.recall.caughtBugs).toBe(1);
-    expect(base.recall.perRun).toMatchObject({ values: [1, 1, 0], min: 0, max: 1, mean: 2 / 3, spread: 1 });
+    expect(base.recall.perRun).toMatchObject({ values: [0.5, 0.5, 0], min: 0, max: 0.5, mean: 1 / 3, spread: 0.5 });
     expect(base.misses).toEqual([{ caseId: "bug-1", missedBugIds: ["b2"] }]);
     const cand = score.splits.dev.arms[1]!;
     expect(cand.recall.caughtBugs).toBe(2);
-    expect(cand.recall.perRun).toMatchObject({ values: [2, 2, 1], min: 1, max: 2, mean: 5 / 3 });
+    expect(cand.recall.perRun).toMatchObject({ values: [1, 1, 0.5], min: 0.5, max: 1, mean: 5 / 6, spread: 0.5 });
   });
 
   test("human bug verdicts override judged caught and missed", () => {
@@ -149,12 +150,62 @@ describe("scoreEvalRun not_measured, noise and verdicts", () => {
     expect(base.cells).toEqual({ total: 2, complete: 1, notMeasured: 1 });
     expect(base.recall.caughtBugs).toBe(2);
     expect(base.misses).toEqual([]);
-    expect(base.recall.perRun).toMatchObject({ values: [2] });
+    expect(base.recall.perRun).toMatchObject({ values: [1] });
     const cand = score.splits.dev.arms[1]!;
     expect(cand.cells).toEqual({ total: 2, complete: 0, notMeasured: 2 });
     expect(cand.recall.caughtBugs).toBe(0);
+    expect(cand.recall.totalBugs).toBe(0);
     expect(cand.misses).toEqual([]);
     expect(score.splits.dev.guardrail).toEqual([]);
+  });
+
+  test("excludes unjudged complete bug cells from misses and guardrail while reporting them", () => {
+    const cells = [cell("base", "bug-1", 1, 1), cell("base", "bug-1", 2, 2), cell("cand", "bug-1", 1, 3), cell("cand", "bug-1", 2, 4)];
+    const judgments = [
+      judgment(1, "b1", true),
+      judgment(1, "b2", true, "blocker"),
+      judgment(2, "b1", true),
+      judgment(2, "b2", true, "blocker"),
+    ];
+    const score = scoreEvalRun(suite, arms, cells, judgments, []);
+    const base = score.splits.dev.arms[0]!;
+    expect(base.recall).toMatchObject({ totalBugs: 2, caughtBugs: 2, perRun: { values: [1, 1] } });
+    const cand = score.splits.dev.arms[1]!;
+    expect(cand.recall).toEqual({ totalBugs: 0, caughtBugs: 0, perRun: null });
+    expect(cand.unjudgedCells).toBe(2);
+    expect(cand.unjudgedBugs).toBe(4);
+    expect(cand.misses).toEqual([]);
+    expect(score.splits.dev.guardrail).toEqual([]);
+  });
+
+  test("ignores unjudged bugs in a partially judged run's recall rate", () => {
+    const cells = [cell("base", "bug-1", 1, 1), cell("base", "bug-1", 2, 2)];
+    const judgments = [judgment(1, "b1", true), judgment(1, "b2", true, "blocker"), judgment(2, "b1", true)];
+    const score = scoreEvalRun(suite, [arms[0]!], cells, judgments, []);
+    const base = score.splits.dev.arms[0]!;
+    expect(base.recall).toMatchObject({ totalBugs: 2, caughtBugs: 2, perRun: { values: [1, 1] } });
+    expect(base.unjudgedCells).toBe(1);
+    expect(base.unjudgedBugs).toBe(1);
+    expect(base.misses).toEqual([]);
+  });
+
+  test("normalizes per-run noise by measured healthy cases so partial runs do not deflate the mean", () => {
+    const cells = [
+      cell("base", "healthy-1", 1, 1, { resultJson: result("healthy-1", 1, [{ severity: "fix" }, { severity: "fix" }]) }),
+      cell("base", "healthy-2", 1, 2, { resultJson: result("healthy-2", 2, []) }),
+      cell("base", "healthy-1", 2, 3, {
+        resultJson: result("healthy-1", 3, [{ severity: "fix" }, { severity: "fix" }, { severity: "fix" }, { severity: "fix" }]),
+      }),
+      cell("base", "healthy-2", 2, 4, { status: "not_measured", resultJson: null }),
+    ];
+    const score = scoreEvalRun(suite, [arms[0]!], cells, [], []);
+    const base = score.splits.dev.arms[0]!;
+    expect(base.noise.perRunTotal).toMatchObject({ values: [1, 4], min: 1, max: 4, mean: 2.5, spread: 3 });
+    expect(base.noise.perRunSevere).toMatchObject({ values: [1, 4], min: 1, max: 4, mean: 2.5, spread: 3 });
+    expect(base.noise.perCase.find((entry) => entry.caseId === "healthy-2")).toMatchObject({
+      measuredRuns: 1,
+      notMeasuredRuns: 1,
+    });
   });
 
   test("counts healthy noise total and severe, minus human real-bug findings, and flags unknown cost and p50", () => {

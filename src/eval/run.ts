@@ -885,7 +885,7 @@ interface JudgePhaseParams {
   deps: EvalRunDeps;
 }
 
-async function judgeRunCells(p: JudgePhaseParams): Promise<void> {
+async function judgeRunCells(p: JudgePhaseParams): Promise<boolean> {
   const { db, runId, opts, ctx, io } = p;
   const judgeRows = db
     .query(
@@ -955,6 +955,7 @@ async function judgeRunCells(p: JudgePhaseParams): Promise<void> {
   }
   if (budgetHit) io.stderr("eval: budget cap reached during judging; remaining unjudged cases were skipped.");
   if (judgedCells > 0) io.stderr(`eval: judged ${judgedCells} cell(s), ${cachedJudgments} cached, $${judgeCost.toFixed(4)}`);
+  return budgetHit;
 }
 
 export async function runEvalMatrix(
@@ -1104,7 +1105,10 @@ export async function runEvalMatrix(
       }
     }
     if (budgetStopped) io.stderr(`eval: budget cap reached ($${opts.budget.toFixed(2)}); stopping before the next cell.`);
-    if (!opts.noJudge && exitCode !== 130) await judgeRunCells(judgePhase);
+    if (!opts.noJudge && exitCode !== 130) {
+      const judgeBudgetHit = await judgeRunCells(judgePhase);
+      if (judgeBudgetHit) status = "budget_stopped";
+    }
     spentUsd = ctx.spentUsd;
     summary.status = status;
     summary.spentUsd = spentUsd;

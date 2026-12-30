@@ -6,6 +6,7 @@ import { repositoryKey } from "../history/store";
 import { commit, emptyRepo, removeTempRepos } from "../../test/support/temp-repo";
 import { runEvalCommand } from "./command";
 import { compareRun, EVAL_COMPARE_FORMAT, formatCompareJson, formatCompareTerminal, loadCompareReport } from "./compare";
+import { judgeFingerprint } from "./judge";
 import {
   addArmRun,
   claimCell,
@@ -196,6 +197,82 @@ describe("eval compare output", () => {
       }[];
       expect(reveals).toHaveLength(1);
       expect(reveals[0]).toMatchObject({ reason: "eval compare --reveal-holdout", revealed_at: "2026-12-29T12:00:00.000Z" });
+    } finally {
+      fx.db.close();
+    }
+  });
+});
+
+describe("eval compare judgment selection", () => {
+  test("deduplicates judgments deterministically and prefers the run's recorded judge", () => {
+    const fx = makeFixture();
+    try {
+      fx.db.query("UPDATE eval_runs SET judge_provider = ?, judge_model = ? WHERE id = ?").run("antigravity", "gemini-4-neon", fx.runId);
+      const row = fx.db
+        .query(
+          `SELECT rc.cache_id AS cache_id FROM eval_run_cells rc
+           JOIN eval_arm_runs ar ON ar.id = rc.arm_run_id
+           WHERE rc.eval_run_id = ? AND ar.arm_name = 'base' AND rc.case_id = 'bug-1' AND rc.run_index = 1`,
+        )
+        .get(fx.runId) as { cache_id: number };
+      const fingerprint = judgeFingerprint({ provider: "antigravity", model: "gemini-4-neon" });
+      fx.db
+        .query(
+          `INSERT INTO eval_judgments
+             (cache_id, bug_id, judge_fingerprint, same_family, caught, matched_finding_index, matched_severity, rationale, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(row.cache_id, "b1", fingerprint, 0, 1, 0, "blocker", "preferred older", "2026-01-01T00:00:00.000Z");
+      fx.db
+        .query(
+          `INSERT INTO eval_judgments
+             (cache_id, bug_id, judge_fingerprint, same_family, caught, matched_finding_index, matched_severity, rationale, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(row.cache_id, "b1", "stale-fingerprint", 1, 0, null, null, "newer stale", "2026-12-30T00:00:00.000Z");
+      const report = loadCompareReport({ db: fx.db, runId: fx.runId, suite, revealHoldout: false });
+      expect(report.splits.dev.arms[0]!.recall.caughtBugs).toBe(1);
+      expect(report.warnings.some((line) => line.includes("same provider family"))).toBe(false);
+    } finally {
+      fx.db.close();
+    }
+  });
+});
+
+describe("eval compare unjudged and not_measured notes", () => {
+  test("excludes unjudged bug cells from misses/guardrail and reports notes", () => {
+    const fx = makeFixture();
+    try {
+      fx.db
+        .query(
+          `DELETE FROM eval_judgments WHERE cache_id IN (
+             SELECT rc.cache_id FROM eval_run_cells rc
+             JOIN eval_arm_runs ar ON ar.id = rc.arm_run_id
+             WHERE ar.arm_name = 'cand' AND rc.case_id = 'bug-1'
+           )`,
+        )
+        .run();
+      fx.db
+        .query(
+          `UPDATE eval_case_cache SET status = 'not_measured', stop_reason = 'budget'
+           WHERE id IN (
+             SELECT rc.cache_id FROM eval_run_cells rc
+             JOIN eval_arm_runs ar ON ar.id = rc.arm_run_id
+             WHERE ar.arm_name = 'base' AND rc.case_id = 'healthy-1' AND rc.run_index = 2
+           )`,
+        )
+        .run();
+      const report = loadCompareReport({ db: fx.db, runId: fx.runId, suite, revealHoldout: false });
+      const cand = report.splits.dev.arms[1]!;
+      expect(cand.unjudgedCells).toBe(2);
+      expect(cand.unjudgedBugs).toBe(2);
+      expect(cand.misses).toEqual([]);
+      expect(report.splits.dev.guardrail.count).toBe(0);
+      expect(report.warnings.some((line) => line.includes("unjudged cell(s)"))).toBe(true);
+      expect(report.warnings.some((line) => line.includes("not_measured cell(s)"))).toBe(true);
+      const output = formatCompareTerminal(report);
+      expect(output).toContain("unjudged cell(s)");
+      expect(output).toContain("not_measured cell(s)");
     } finally {
       fx.db.close();
     }

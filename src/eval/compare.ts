@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
-import { UsageError } from "../config";
+import { UsageError, type ProviderName } from "../config";
+import { judgeFingerprint } from "./judge";
 import { listRuns, listVerdicts, recordReveal, type EvalArmRunRow, type EvalRunRow } from "./store";
 import { loadEvalSuite } from "./suite";
 import {
@@ -118,25 +119,46 @@ function runCells(db: Database, runId: string): ScoreCellRow[] {
   }));
 }
 
-function runJudgments(db: Database, runId: string): ScoreJudgmentRow[] {
+interface JudgmentJoinRow {
+  id: number;
+  cache_id: number;
+  bug_id: string;
+  judge_fingerprint: string;
+  caught: number;
+  matched_finding_index: number | null;
+  matched_severity: string | null;
+  rationale: string;
+  same_family: number;
+  created_at: string;
+}
+
+function runJudgments(db: Database, run: EvalRunRow): { judgments: ScoreJudgmentRow[]; sameFamily: boolean } {
   const rows = db
     .query(
-      `SELECT DISTINCT j.cache_id AS cache_id, j.bug_id AS bug_id, j.caught AS caught,
-              j.matched_finding_index AS matched_finding_index, j.matched_severity AS matched_severity,
-              j.rationale AS rationale, j.same_family AS same_family
+      `SELECT j.id AS id, j.cache_id AS cache_id, j.bug_id AS bug_id, j.judge_fingerprint AS judge_fingerprint,
+              j.caught AS caught, j.matched_finding_index AS matched_finding_index,
+              j.matched_severity AS matched_severity, j.rationale AS rationale,
+              j.same_family AS same_family, j.created_at AS created_at
        FROM eval_judgments j
-       WHERE j.cache_id IN (SELECT cache_id FROM eval_run_cells WHERE eval_run_id = ?)`,
+       WHERE j.cache_id IN (SELECT cache_id FROM eval_run_cells WHERE eval_run_id = ?)
+       ORDER BY j.created_at DESC, j.id DESC`,
     )
-    .all(runId) as {
-    cache_id: number;
-    bug_id: string;
-    caught: number;
-    matched_finding_index: number | null;
-    matched_severity: string | null;
-    rationale: string;
-    same_family: number;
-  }[];
-  return rows.map((row) => ({
+    .all(run.id) as JudgmentJoinRow[];
+  const preferredFingerprint =
+    run.judge_provider !== null && run.judge_model !== null
+      ? judgeFingerprint({ provider: run.judge_provider as ProviderName, model: run.judge_model })
+      : null;
+  const latest = new Map<string, JudgmentJoinRow>();
+  const preferred = new Map<string, JudgmentJoinRow>();
+  for (const row of rows) {
+    const key = `${row.cache_id}\0${row.bug_id}`;
+    if (!latest.has(key)) latest.set(key, row);
+    if (preferredFingerprint !== null && row.judge_fingerprint === preferredFingerprint && !preferred.has(key)) {
+      preferred.set(key, row);
+    }
+  }
+  for (const [key, row] of preferred) latest.set(key, row);
+  const judgments = [...latest.values()].map((row) => ({
     cacheId: row.cache_id,
     bugId: row.bug_id,
     caught: row.caught === 1,
@@ -145,6 +167,7 @@ function runJudgments(db: Database, runId: string): ScoreJudgmentRow[] {
     rationale: row.rationale,
     sameFamily: row.same_family === 1,
   }));
+  return { judgments, sameFamily: judgments.some((judgment) => judgment.sameFamily === true) };
 }
 
 function armRows(db: Database, runId: string): EvalArmRunRow[] {
@@ -186,6 +209,9 @@ function buildWarnings(score: EvalScore, revealHoldout: boolean, sameFamily: boo
       if (arm.cost.unknownCostCells > 0) {
         warnings.push(`${split} ${arm.armName}: ${arm.cost.unknownCostCells} unknown-cost cell(s) counted at the budget cap`);
       }
+      if (arm.unjudgedBugs > 0) {
+        warnings.push(`${split} ${arm.armName}: ${arm.unjudgedCells} unjudged cell(s) (${arm.unjudgedBugs} bug(s)) excluded from misses`);
+      }
     }
   }
   if (sameFamily) warnings.push("warning: judging on the same provider family as the arm");
@@ -198,7 +224,7 @@ export function loadCompareReport(opts: CompareOptions): CompareReport {
   const suite = opts.suite ?? loadEvalSuite(opts.suitePath ?? run.suite_path);
   const arms = armRows(opts.db, run.id);
   const cells = runCells(opts.db, run.id);
-  const judgments = runJudgments(opts.db, run.id);
+  const { judgments, sameFamily } = runJudgments(opts.db, run);
   const verdicts: ScoreVerdictRow[] = listVerdicts(opts.db, run.repo_key).map((row) => ({
     caseId: row.case_id,
     targetKind: row.target_kind,
@@ -221,7 +247,6 @@ export function loadCompareReport(opts: CompareOptions): CompareReport {
       revealedAt: (opts.now?.() ?? new Date()).toISOString(),
     });
   }
-  const sameFamily = judgments.some((judgment) => judgment.sameFamily === true);
   return {
     format: EVAL_COMPARE_FORMAT,
     run: {

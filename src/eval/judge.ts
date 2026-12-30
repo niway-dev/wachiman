@@ -393,12 +393,14 @@ export async function judgeCaseFindings(params: JudgeCaseParams): Promise<JudgeC
     };
   } catch (error) {
     usage.end({ state: "failed", stop: "error" });
+    const costUsd = result?.costUsd ?? Math.max(0, params.budgetRemainingUsd);
+    const costKnown = result === undefined ? false : result.costKnown !== false;
     return {
       ...base,
       judgments: existing,
       called: true,
-      costUsd: result?.costUsd ?? 0,
-      costKnown: result?.costKnown !== false,
+      costUsd,
+      costKnown,
       error: error instanceof Error ? error.message : String(error),
     };
   } finally {

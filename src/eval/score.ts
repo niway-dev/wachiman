@@ -88,6 +88,8 @@ export interface ArmSplitScore {
   model: string;
   split: EvalSplit;
   cells: { total: number; complete: number; notMeasured: number };
+  unjudgedCells: number;
+  unjudgedBugs: number;
   recall: {
     totalBugs: number;
     caughtBugs: number;
@@ -270,12 +272,14 @@ export function scoreEvalRun(
         completeByCase.set(cell.caseId, list);
       }
 
-      const singleRunCaught = (cell: ScoreCellRow, item: EvalCase, bug: EvalBug): boolean => {
+      const singleRunJudgement = (cell: ScoreCellRow, item: EvalCase, bug: EvalBug): boolean | null => {
         const human = verdictByKey.get(verdictKey(item.id, "bug", bug.id));
         if (human?.verdict === "caught") return true;
         if (human?.verdict === "missed") return false;
+        if (human !== undefined) return null;
         const judgment = judgmentByKey.get(`${cell.cacheId}\0${bug.id}`);
-        if (judgment === undefined || !judgment.caught) return false;
+        if (judgment === undefined) return null;
+        if (!judgment.caught) return false;
         let severity = judgment.matchedSeverity;
         if (severity === null || severity === undefined) {
           if (judgment.matchedFindingIndex !== null && judgment.matchedFindingIndex !== undefined) {
@@ -289,44 +293,59 @@ export function scoreEvalRun(
 
       let totalBugs = 0;
       let caughtBugs = 0;
+      let unjudgedBugs = 0;
+      const unjudgedCellIds = new Set<number>();
       const misses: ArmMiss[] = [];
       const bugResults: BugRunResult[] = [];
       for (const item of bugCases) {
         const bugs = item.bugs ?? [];
-        totalBugs += bugs.length;
         const complete = completeByCase.get(item.id) ?? [];
         const missedBugIds: string[] = [];
         for (const bug of bugs) {
           let caughtRuns = 0;
+          let measuredRuns = 0;
           for (const cell of complete) {
-            if (singleRunCaught(cell, item, bug)) caughtRuns++;
+            const verdict = singleRunJudgement(cell, item, bug);
+            if (verdict === null) {
+              unjudgedBugs++;
+              unjudgedCellIds.add(cell.cacheId);
+              continue;
+            }
+            measuredRuns++;
+            if (verdict) caughtRuns++;
           }
-          const measuredRuns = complete.length;
-          const majorityCaught = measuredRuns > 0 && caughtRuns > measuredRuns / 2;
-          if (majorityCaught) caughtBugs++;
-          else if (measuredRuns > 0) missedBugIds.push(bug.id);
-          bugResults.push({ caseId: item.id, bugId: bug.id, measuredRuns, caughtRuns, majorityCaught });
+          if (measuredRuns > 0) {
+            totalBugs++;
+            const majorityCaught = caughtRuns > measuredRuns / 2;
+            if (majorityCaught) caughtBugs++;
+            else missedBugIds.push(bug.id);
+            bugResults.push({ caseId: item.id, bugId: bug.id, measuredRuns, caughtRuns, majorityCaught });
+          }
         }
         if (missedBugIds.length > 0) misses.push({ caseId: item.id, missedBugIds });
       }
       bugByArm.set(arm.name, bugResults);
 
       const recallRunIndices = [
-        ...new Set(completeCells.filter((cell) => caseById.get(cell.caseId)?.kind === "bug").map((cell) => cell.runIndex)),
+        ...new Set(
+          cells.filter((cell) => cell.status === "complete" && caseById.get(cell.caseId)?.kind === "bug").map((cell) => cell.runIndex),
+        ),
       ].sort((a, b) => a - b);
       const recallValues: number[] = [];
       for (const runIndex of recallRunIndices) {
         let caught = 0;
-        let measured = 0;
+        let judged = 0;
         for (const item of bugCases) {
           const cell = (completeByCase.get(item.id) ?? []).find((row) => row.runIndex === runIndex);
           if (cell === undefined) continue;
           for (const bug of item.bugs ?? []) {
-            measured++;
-            if (singleRunCaught(cell, item, bug)) caught++;
+            const verdict = singleRunJudgement(cell, item, bug);
+            if (verdict === null) continue;
+            judged++;
+            if (verdict) caught++;
           }
         }
-        if (measured > 0) recallValues.push(caught);
+        if (judged > 0) recallValues.push(caught / judged);
       }
 
       const perCaseNoise: HealthyCaseNoise[] = [];
@@ -357,7 +376,9 @@ export function scoreEvalRun(
       }
 
       const healthyRunIndices = [
-        ...new Set(completeCells.filter((cell) => caseById.get(cell.caseId)?.kind === "healthy").map((cell) => cell.runIndex)),
+        ...new Set(
+          cells.filter((cell) => cell.status === "complete" && caseById.get(cell.caseId)?.kind === "healthy").map((cell) => cell.runIndex),
+        ),
       ].sort((a, b) => a - b);
       const noiseTotalValues: number[] = [];
       const noiseSevereValues: number[] = [];
@@ -377,8 +398,8 @@ export function scoreEvalRun(
           }
         }
         if (measured > 0) {
-          noiseTotalValues.push(total);
-          noiseSevereValues.push(severe);
+          noiseTotalValues.push(total / measured);
+          noiseSevereValues.push(severe / measured);
         }
       }
 
@@ -395,6 +416,8 @@ export function scoreEvalRun(
           complete: completeCells.length,
           notMeasured: cells.length - completeCells.length,
         },
+        unjudgedCells: unjudgedCellIds.size,
+        unjudgedBugs,
         recall: {
           totalBugs,
           caughtBugs,

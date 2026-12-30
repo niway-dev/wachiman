@@ -631,23 +631,62 @@ describe("runEvalMatrix automatic judging and compare summary", () => {
       db.close();
     }
     expect(out.stderr).toContain("eval: judged");
+    const firstRequests = fakeJudge.requests.length;
+    const secondOut = { stdout: "", stderr: "" };
+    const secondCode = await runEvalMatrix(
+      runOptions(repo),
+      repo.dir,
+      env,
+      {
+        stdout: (text) => {
+          secondOut.stdout += text;
+        },
+        stderr: (line) => {
+          secondOut.stderr += `${line}\n`;
+        },
+      },
+      {
+        runLocal: fakeRunLocal,
+        buildFixture,
+        version: "2.0.0",
+        judgeProbe: (provider) => provider === "antigravity",
+        judgeGetProvider: fakeGetProvider(fakeJudge),
+      },
+    );
+    expect(secondCode).toBe(0);
+    expect(baselineCalls.length).toBe(16);
+    expect(fakeJudge.requests.length).toBe(firstRequests);
+    expect(secondOut.stdout).toContain("cached 16");
+    expect(secondOut.stdout).toContain("EVAL COMPARE");
   });
 
-  test("--no-judge skips judging and still prints the summary", async () => {
+  test("judge budget stops the run and crashed judge calls count against the budget", async () => {
     const repo = runRepo();
     const home = temp();
     const env = judgeEnv(home);
-    const fixtureCase = new Map<string, string>();
-    let judgeCalls = 0;
+    const fakeJudge = new FakeJudge((request) => {
+      const prompt = typeof request.prompt === "string" ? request.prompt : "";
+      const bugsJson = prompt.split("Known bugs:\n")[1]?.split("\n\n")[0] ?? "[]";
+      const parsedBugs = JSON.parse(bugsJson) as { id: string }[];
+      return okResult(
+        {
+          bug_matches: parsedBugs.map((bug) => ({
+            bug_id: bug.id,
+            caught: false,
+            matched_finding_index: null,
+            rationale: "no",
+          })),
+        },
+        { costUsd: 0.05, model: "gemini-4-neon" },
+      );
+    });
     const code = await runEvalMatrix(
-      runOptions(repo, { noJudge: true, runs: 1 }),
+      runOptions(repo, { runs: 1, budget: 0.13 }),
       repo.dir,
       env,
       { stdout: () => {}, stderr: () => {} },
       {
-        runLocal: async (_args, dir, _env, _io, deps) => {
-          const built = fixtureCase.get(dir);
-          void built;
+        runLocal: async (_args, _dir, _env, _io, deps) => {
           deps?.onResult?.({
             result: makeResult([], 0.01, 10),
             resolvedConfig: { provider: "opencode-free" } as unknown as EngineConfig,
@@ -656,11 +695,76 @@ describe("runEvalMatrix automatic judging and compare summary", () => {
           });
           return 0;
         },
-        buildFixture: (repoDir, baseSha, headSha, git) => {
-          const built = buildZeroLeakFixture(repoDir, baseSha, headSha, git);
-          fixtureCase.set(built.dir, "x");
-          return built;
+        buildFixture: (repoDir, baseSha, headSha, git) => buildZeroLeakFixture(repoDir, baseSha, headSha, git),
+        version: "2.0.0",
+        judgeProbe: (provider) => provider === "antigravity",
+        judgeGetProvider: fakeGetProvider(fakeJudge),
+      },
+    );
+    expect(code).toBe(0);
+    const db = openEvalDatabase(evalDatabasePath(join(home, ".wachiman")));
+    try {
+      const runs = db.query("SELECT * FROM eval_runs").all() as { status: string }[];
+      expect(runs[0]!.status).toBe("budget_stopped");
+    } finally {
+      db.close();
+    }
+
+    const crashRepo = realRepo();
+    const crashHome = temp();
+    const crashDb = openEvalDatabase(evalDatabasePath(join(crashHome, ".wachiman")));
+    try {
+      const insert = crashDb
+        .query(
+          `INSERT INTO eval_case_cache
+             (repo_key, case_id, base_sha, head_sha, arm_fingerprint, wachiman_version, run_index, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run("repo", "bug-1", "base", "head", "fp", "2.0.0", 1, "complete", "now", "now");
+      const crashing = new FakeJudge(() => {
+        throw new Error("provider crashed");
+      });
+      const outcome = await judgeCaseFindings({
+        db: crashDb,
+        cacheId: Number(insert.lastInsertRowid),
+        caseInfo: bugCase,
+        findings,
+        headSnapshotDir: temp("wachiman-eval-snapshot-"),
+        repoDir: crashRepo,
+        judge: { provider: "antigravity", model: "gemini-4-neon", sameFamily: false },
+        env: judgeEnv(crashHome),
+        budgetRemainingUsd: 0.3,
+        getProvider: fakeGetProvider(crashing),
+      });
+      expect(outcome.error).toContain("provider crashed");
+      expect(outcome.costUsd).toBe(0.3);
+      expect(outcome.costKnown).toBe(false);
+    } finally {
+      crashDb.close();
+    }
+  });
+
+  test("--no-judge skips judging and still prints the summary", async () => {
+    const repo = runRepo();
+    const home = temp();
+    const env = judgeEnv(home);
+    let judgeCalls = 0;
+    const code = await runEvalMatrix(
+      runOptions(repo, { noJudge: true, runs: 1 }),
+      repo.dir,
+      env,
+      { stdout: () => {}, stderr: () => {} },
+      {
+        runLocal: async (_args, _dir, _env, _io, deps) => {
+          deps?.onResult?.({
+            result: makeResult([], 0.01, 10),
+            resolvedConfig: { provider: "opencode-free" } as unknown as EngineConfig,
+            actualProviders: { primary: "opencode-free" },
+            exitCode: 0,
+          });
+          return 0;
         },
+        buildFixture: (repoDir, baseSha, headSha, git) => buildZeroLeakFixture(repoDir, baseSha, headSha, git),
         version: "2.0.0",
         judgeGetProvider: (() => {
           judgeCalls++;

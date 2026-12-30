@@ -1304,7 +1304,7 @@ wachiman eval delete (<run-id> | --all | --older-than <days>) [--repo-dir <dir>]
       exit: evalExit,
       examples: [
         "wachiman eval verdict bug-1 --bug bug-a caught",
-        "wachiman eval verdict healthy-1 --finding 0123456789abcdef --reason real regression",
+        'wachiman eval verdict healthy-1 --finding 0123456789abcdef real-bug --reason "real regression"',
       ],
       docs: evalDocs,
     },
