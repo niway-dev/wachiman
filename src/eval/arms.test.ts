@@ -61,6 +61,9 @@ describe("loadArmsFile", () => {
       { format: EVAL_ARMS_FORMAT, arms: [{ name: "a", provider: "opencode", verify: "yes" }] },
       { format: EVAL_ARMS_FORMAT, arms: [{ name: "a", provider: "opencode", memory: "nope" }] },
       { format: EVAL_ARMS_FORMAT, arms: [{ name: "a", provider: "opencode", prompt: { file: "x", runs: "bad" } }] },
+      { format: EVAL_ARMS_FORMAT, arms: [{ name: "a", provider: "opencode", verfiy: true }] },
+      { format: EVAL_ARMS_FORMAT, arms: [{ name: "a", provider: "opencode", prompt: { file: "x", runs: "beside", extra: 1 } }] },
+      { format: EVAL_ARMS_FORMAT, arms: [{ name: "a", provider: "opencode", settings: { file: "s", extra: 1 } }] },
       {
         format: EVAL_ARMS_FORMAT,
         arms: [
@@ -246,6 +249,15 @@ describe("arm fingerprints", () => {
     expect(computeArmFingerprint(other)).toBe(computeArmFingerprint(baseInput));
   });
 
+  test("excludes budgetUsd and distinguishes prompt roles", () => {
+    const cheap = { ...baseInput, resolvedConfig: { ...config, budgetUsd: 1 } };
+    const rich = { ...baseInput, resolvedConfig: { ...config, budgetUsd: 50 } };
+    expect(computeArmFingerprint(cheap)).toBe(computeArmFingerprint(rich));
+    expect(computeArmFingerprint({ ...baseInput, promptRuns: "beside" })).not.toBe(
+      computeArmFingerprint({ ...baseInput, promptRuns: "instead" }),
+    );
+  });
+
   test("declaredArmFingerprint matches computeArmFingerprint over resolveArmConfig", () => {
     const arm: ArmSpec = { name: "a", provider: "opencode", model: "model-a", effort: "high", verify: false };
     const env = buildArmEnv({ PATH: "/bin", HOME: "/home/u" }, arm);
@@ -276,6 +288,30 @@ describe("arm fingerprints", () => {
         wachimanVersion: "2.0.0",
       }),
     ).toBe(expected);
+  });
+
+  test("declaredArmFingerprint includes the prompt role", () => {
+    const env = buildArmEnv({ PATH: "/bin" }, { name: "a", provider: "opencode", verify: false });
+    const input = {
+      armEnv: env,
+      instructionsMode: "base",
+      instructionsHash: "",
+      memoryMode: "base",
+      memoryHash: "",
+      settingsMode: "base",
+      settingsHash: "",
+      promptHash: "same",
+      wachimanVersion: "2.0.0",
+    };
+    const beside = declaredArmFingerprint({
+      ...input,
+      arm: { name: "a", provider: "opencode", verify: false, prompt: { file: "p.md", runs: "beside" } },
+    });
+    const instead = declaredArmFingerprint({
+      ...input,
+      arm: { name: "a", provider: "opencode", verify: false, prompt: { file: "p.md", runs: "instead" } },
+    });
+    expect(beside).not.toBe(instead);
   });
 
   test("file settings fill model and effort only when the arm did not set them", () => {

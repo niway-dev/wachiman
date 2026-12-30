@@ -8,6 +8,7 @@ import {
   completeCell,
   createEvalRun,
   deleteAllRuns,
+  deleteAllVerdicts,
   deleteRun,
   evalDatabasePath,
   findCompleteCell,
@@ -148,11 +149,20 @@ describe("claimCell and completeCell", () => {
       const first = claimCell(db, key(), { now });
       expect(first.kind).toBe("claimed");
       if (first.kind !== "claimed") throw new Error("expected claimed");
+      expect(first.claimStamp).toBe(now.toISOString());
       const busy = claimCell(db, key(), { now: new Date(now.getTime() + 1000) });
       expect(busy.kind).toBe("busy");
 
-      completeCell(db, first.cacheId, {
+      const stale = completeCell(db, first.cacheId, {
+        status: "failed",
+        claimStamp: "wrong-stamp",
+        now,
+      });
+      expect(stale).toBe(false);
+      expect(getCellByKey(db, key())?.status).toBe("pending");
+      const stored = completeCell(db, first.cacheId, {
         status: "complete",
+        claimStamp: first.claimStamp,
         stopReason: "complete",
         fullCoverage: true,
         resultJson: "{}",
@@ -163,6 +173,8 @@ describe("claimCell and completeCell", () => {
         durationMs: 120,
         now,
       });
+      expect(stored).toBe(true);
+      expect(completeCell(db, first.cacheId, { status: "failed", claimStamp: first.claimStamp })).toBe(false);
       const hit = claimCell(db, key(), { now: new Date(now.getTime() + 2000) });
       expect(hit.kind).toBe("hit");
       if (hit.kind !== "hit") throw new Error("expected hit");
@@ -272,6 +284,11 @@ describe("runs, cells, deletion and pruning", () => {
         runsPerCase: 1,
         wachimanVersion: "2",
       });
+      db.query(
+        "INSERT INTO eval_verdicts (repo_key, case_id, target_kind, target_key, verdict, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      ).run("repo-key", "case-1", "bug", "bug-a", "caught", "human", "now");
+      expect(deleteAllVerdicts(db)).toBe(1);
+      expect(deleteAllVerdicts(db)).toBe(0);
       expect(deleteAllRuns(db)).toBe(1);
       expect(listRuns(db)).toEqual([]);
       expect(second).toBeString();
@@ -292,6 +309,45 @@ describe("runs, cells, deletion and pruning", () => {
       expect(pruneCache(db, { olderThanDays: 30, now })).toBe(1);
       expect(pruneCache(db, { all: true })).toBe(1);
       expect((db.query("SELECT count(*) as n FROM eval_case_cache").get() as { n: number }).n).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("pruneCache referenced rows", () => {
+  test("keeps an old cache row referenced by any remaining run cell", () => {
+    const db = openEvalDatabase(evalDatabasePath(join(temp(), ".wachiman")));
+    try {
+      const old = new Date("2026-01-01T00:00:00.000Z");
+      const claimed = claimCell(db, key(), { now: old });
+      if (claimed.kind !== "claimed") throw new Error("expected claimed");
+      completeCell(db, claimed.cacheId, { status: "complete", claimStamp: claimed.claimStamp, now: old });
+      const runId = createEvalRun(db, {
+        repoKey: "repo-key",
+        suitePath: "s",
+        split: "dev",
+        runsPerCase: 1,
+        wachimanVersion: "2.0.0",
+        createdAt: "2026-12-01T00:00:00.000Z",
+      });
+      const armId = addArmRun(db, {
+        evalRunId: runId,
+        armOrder: 0,
+        armName: "a",
+        armFingerprint: "fp",
+        provider: "opencode",
+        model: "m",
+        effort: "high",
+        configJson: "{}",
+      });
+      recordRunCell(db, { evalRunId: runId, armRunId: armId, caseId: "case-1", runIndex: 1, cacheId: claimed.cacheId });
+      const now = new Date("2026-12-29T00:00:00.000Z");
+      expect(pruneCache(db, { olderThanDays: 30, now })).toBe(0);
+      expect(getCellByKey(db, key())?.id).toBe(claimed.cacheId);
+      expect(deleteRun(db, runId)).toBe(true);
+      expect(pruneCache(db, { olderThanDays: 30, now })).toBe(1);
+      expect(getCellByKey(db, key())).toBeUndefined();
     } finally {
       db.close();
     }

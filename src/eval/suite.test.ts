@@ -67,6 +67,13 @@ describe("loadEvalSuite", () => {
     expect(suite.cases[1]!.bugs).toBeUndefined();
   });
 
+  test("accepts positive integer and numeric string pull request references", () => {
+    for (const pr of [42, "42", "#42"]) {
+      const suite = loadEvalSuite(writeSuite({ format: EVAL_CASES_FORMAT, cases: [{ id: "h", kind: "healthy", head: "a", pr }] }));
+      expect(suite.cases[0]!.pr).toBe(pr);
+    }
+  });
+
   test("keeps holdout split and rejects bad structure with UsageError", () => {
     const path = writeSuite({
       ...validSuite,
@@ -171,6 +178,20 @@ describe("checkTemporalLeakage", () => {
     const result = checkTemporalLeakage(dir, suite, memoryDir);
     expect(result.leakedCaseIds).toEqual(["c1"]);
     expect(result.details.join("\n")).toContain("after head");
+  });
+
+  test("matches pull/N, pr-N and pr: N references", () => {
+    const { dir, base, head } = repoWithHistory();
+    const id = entryId({ kind: "convention", scope: "src/**", rule: "r", why: "because" });
+    for (const evidence of ["see /pull/42", "fixed in pr-42", "fixed in pr: 42"]) {
+      const memoryDir = scratch();
+      writeFileSync(join(memoryDir, "index.md"), memoryEntry("r", evidence, id));
+      const suite: EvalSuite = {
+        format: EVAL_CASES_FORMAT,
+        cases: [{ id: "c1", kind: "healthy", head, base, pr: 42, split: "dev" }],
+      };
+      expect(checkTemporalLeakage(dir, suite, memoryDir).leakedCaseIds).toEqual(["c1"]);
+    }
   });
 
   test("returns no leaks when the memory directory is absent", () => {

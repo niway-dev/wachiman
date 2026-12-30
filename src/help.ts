@@ -1190,7 +1190,7 @@ const memoryPage: Page = {
   },
 };
 
-const evalDocs = `${DOCS}/cli.md#eval`;
+const evalDocs = `${DOCS}/cli.md`;
 const evalExit: readonly Row[] = [
   ["0", "Done, including --dry-run, --help, or a budget-stopped run"],
   ["1", "A run, provider or database error"],

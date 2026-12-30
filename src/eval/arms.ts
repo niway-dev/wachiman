@@ -19,8 +19,25 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 const nonEmptyString = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 
+const ARM_KEYS = new Set([
+  "name",
+  "provider",
+  "model",
+  "effort",
+  "verify",
+  "verifierProvider",
+  "verifierModel",
+  "memory",
+  "instructions",
+  "settings",
+  "prompt",
+]);
+
 function parseArm(raw: unknown, where: string): ArmSpec {
   if (!isRecord(raw)) throw new UsageError(`${where} must be an object.`);
+  for (const key of Object.keys(raw)) {
+    if (!ARM_KEYS.has(key)) throw new UsageError(`${where}: unknown field "${key}".`);
+  }
   if (!nonEmptyString(raw.name)) throw new UsageError(`${where}.name must be a non-empty string.`);
   if (!isProviderName(raw.provider))
     throw new UsageError(`${where} (${String(raw.name)}): provider must be one of ${PROVIDER_NAMES.join(", ")}.`);
@@ -43,6 +60,9 @@ function parseArm(raw: unknown, where: string): ArmSpec {
         throw new UsageError(`${where} (${String(raw.name)}): instructions must be ${INSTRUCTION_MODES.join(", ")} or { file }.`);
       instructions = raw.instructions as ArmSpec["instructions"];
     } else if (isRecord(raw.instructions) && nonEmptyString(raw.instructions.file)) {
+      for (const key of Object.keys(raw.instructions)) {
+        if (key !== "file") throw new UsageError(`${where} (${String(raw.name)}): instructions has unknown field "${key}".`);
+      }
       instructions = { file: raw.instructions.file.trim() };
     } else {
       throw new UsageError(`${where} (${String(raw.name)}): instructions must be ${INSTRUCTION_MODES.join(", ")} or { file }.`);
@@ -55,6 +75,9 @@ function parseArm(raw: unknown, where: string): ArmSpec {
         throw new UsageError(`${where} (${String(raw.name)}): settings must be ${SETTINGS_MODES.join(", ")} or { file }.`);
       settings = raw.settings as ArmSpec["settings"];
     } else if (isRecord(raw.settings) && nonEmptyString(raw.settings.file)) {
+      for (const key of Object.keys(raw.settings)) {
+        if (key !== "file") throw new UsageError(`${where} (${String(raw.name)}): settings has unknown field "${key}".`);
+      }
       settings = { file: raw.settings.file.trim() };
     } else {
       throw new UsageError(`${where} (${String(raw.name)}): settings must be ${SETTINGS_MODES.join(", ")} or { file }.`);
@@ -69,6 +92,9 @@ function parseArm(raw: unknown, where: string): ArmSpec {
       !(OWN_PROMPT_ROLES as readonly string[]).includes(raw.prompt.runs)
     )
       throw new UsageError(`${where} (${String(raw.name)}): prompt must be { file, runs: ${OWN_PROMPT_ROLES.join(" | ")} }.`);
+    for (const key of Object.keys(raw.prompt)) {
+      if (key !== "file" && key !== "runs") throw new UsageError(`${where} (${String(raw.name)}): prompt has unknown field "${key}".`);
+    }
     prompt = { file: raw.prompt.file.trim(), runs: raw.prompt.runs as OwnPromptRole };
   }
   return {
@@ -219,7 +245,7 @@ function redact(value: unknown, key = ""): unknown {
   if (value !== null && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [name, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (entry === undefined) continue;
+      if (entry === undefined || name === "budgetUsd") continue;
       const clean = redact(entry, name);
       if (clean !== undefined) out[name] = clean;
     }
@@ -231,6 +257,7 @@ function redact(value: unknown, key = ""): unknown {
 export interface ArmFingerprintInput {
   resolvedConfig: EngineConfig;
   actualProviders: Record<string, unknown>;
+  promptRuns?: string;
   instructionsMode: string;
   instructionsHash: string;
   memoryMode: string;
@@ -245,6 +272,7 @@ export function computeArmFingerprint(input: ArmFingerprintInput): string {
   const material = {
     resolvedConfig: redact(input.resolvedConfig),
     actualProviders: redact(input.actualProviders),
+    promptRuns: input.promptRuns ?? "",
     instructionsMode: input.instructionsMode,
     instructionsHash: input.instructionsHash,
     memoryMode: input.memoryMode,
@@ -296,6 +324,7 @@ export function declaredArmFingerprint(input: DeclaredArmFingerprintInput): stri
   return computeArmFingerprint({
     resolvedConfig: config,
     actualProviders,
+    promptRuns: input.arm.prompt?.runs ?? "",
     instructionsMode: input.instructionsMode,
     instructionsHash: input.instructionsHash,
     memoryMode: input.memoryMode,

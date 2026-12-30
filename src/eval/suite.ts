@@ -15,6 +15,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 const nonEmptyString = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 
+function validPr(value: unknown): value is string | number {
+  if (typeof value === "number") return Number.isInteger(value) && value > 0;
+  if (typeof value !== "string" || !/^#?\d+$/.test(value)) return false;
+  return Number(value.replace(/^#/, "")) > 0;
+}
+
 function parseBug(raw: unknown, where: string, seen: Set<string>): EvalBug {
   if (!isRecord(raw)) throw new UsageError(`${where} must be an object.`);
   if (!nonEmptyString(raw.id)) throw new UsageError(`${where}.id must be a non-empty string.`);
@@ -52,8 +58,8 @@ function parseCase(raw: unknown, index: number, seen: Set<string>): EvalCase {
   if (raw.base !== undefined && !nonEmptyString(raw.base)) throw new UsageError(`${where} (${id}): base must be a non-empty commit ref.`);
   if (raw.fixCommit !== undefined && !nonEmptyString(raw.fixCommit))
     throw new UsageError(`${where} (${id}): fixCommit must be a non-empty commit ref.`);
-  if (raw.pr !== undefined && !nonEmptyString(String(raw.pr)))
-    throw new UsageError(`${where} (${id}): pr must be a non-empty string or number.`);
+  if (raw.pr !== undefined && !validPr(raw.pr))
+    throw new UsageError(`${where} (${id}): pr must be a positive integer or a string like "42" or "#42".`);
   if (raw.note !== undefined && typeof raw.note !== "string") throw new UsageError(`${where} (${id}): note must be a string.`);
   let bugs: EvalBug[] | undefined;
   if (kind === "bug") {
@@ -114,15 +120,15 @@ function isAncestor(git: GitRunner, repoDir: string, ancestor: string, descendan
 }
 
 const HEX_REF = /\b[0-9a-f]{7,40}\b/gi;
-const PR_REF = /\b(?:pull\s+request|pr)\s*#?\s*(\d+)\b|#(\d+)\b/gi;
+const PR_REF = /\b(?:pull\s+request|pr)\s*#?\s*(\d+)\b|\/pull\/(\d+)\b|\bpr[-:\s]+#?\s*(\d+)\b|#(\d+)\b/gi;
 
 function entryText(entry: { title: string; rule: string; why: string; holdsWhile?: string; evidence: string[] }): string {
   return [entry.title, entry.rule, entry.why, entry.holdsWhile ?? "", ...entry.evidence].join("\n");
 }
 
 function entryLeaks(
-  git: GitRunner,
-  repoDir: string,
+  resolve: (rev: string) => string | undefined,
+  ancestor: (a: string, b: string) => boolean,
   entry: { file: string; id: string; text: string },
   headSha: string,
   fixLower: string | undefined,
@@ -135,14 +141,14 @@ function entryLeaks(
       out.push(`memory entry ${entry.file}#${entry.id} cites fix commit ${token}`);
       continue;
     }
-    const resolved = gitResolve(git, repoDir, token);
-    if (resolved !== undefined && resolved !== headSha && isAncestor(git, repoDir, headSha, resolved)) {
+    const resolved = resolve(token);
+    if (resolved !== undefined && resolved !== headSha && ancestor(headSha, resolved)) {
       out.push(`memory entry ${entry.file}#${entry.id} cites commit ${token} after head ${headSha.slice(0, 7)}`);
     }
   }
   if (casePr !== undefined) {
     for (const match of entry.text.matchAll(PR_REF)) {
-      const number = match[1] ?? match[2];
+      const number = match[1] ?? match[2] ?? match[3] ?? match[4];
       if (number === casePr) {
         out.push(`memory entry ${entry.file}#${entry.id} cites pull request ${number}`);
         break;
@@ -168,13 +174,24 @@ export function checkTemporalLeakage(repoDir: string, suite: EvalSuite, memoryDi
     details.push(`case ${caseId}: ${detail}`);
   };
 
+  const resolvedCache = new Map<string, string | undefined>();
+  const resolve = (rev: string) => {
+    if (!resolvedCache.has(rev)) resolvedCache.set(rev, gitResolve(git, repoDir, rev));
+    return resolvedCache.get(rev);
+  };
+  const ancestorCache = new Map<string, boolean>();
+  const ancestor = (a: string, b: string) => {
+    const key = `${a}\0${b}`;
+    if (!ancestorCache.has(key)) ancestorCache.set(key, isAncestor(git, repoDir, a, b));
+    return ancestorCache.get(key)!;
+  };
   for (const c of suite.cases) {
-    const headSha = gitResolve(git, repoDir, c.head) ?? c.head;
-    const fixSha = c.fixCommit !== undefined ? (gitResolve(git, repoDir, c.fixCommit) ?? c.fixCommit) : undefined;
+    const headSha = resolve(c.head) ?? c.head;
+    const fixSha = c.fixCommit !== undefined ? (resolve(c.fixCommit) ?? c.fixCommit) : undefined;
     const fixLower = fixSha?.toLowerCase();
     const casePr = c.pr !== undefined ? String(c.pr).replace(/^#/, "") : undefined;
     for (const entry of entries) {
-      for (const detail of entryLeaks(git, repoDir, entry, headSha, fixLower, casePr)) leak(c.id, detail);
+      for (const detail of entryLeaks(resolve, ancestor, entry, headSha, fixLower, casePr)) leak(c.id, detail);
     }
   }
   const leakedCaseIds = suite.cases.map((c) => c.id).filter((id) => leaked.has(id));

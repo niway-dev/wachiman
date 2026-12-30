@@ -229,7 +229,7 @@ export interface CellKey {
 
 export type ClaimCellResult =
   | { kind: "hit"; cacheId: number; row: EvalCaseCacheRow }
-  | { kind: "claimed"; cacheId: number; recovered: boolean }
+  | { kind: "claimed"; cacheId: number; recovered: boolean; claimStamp: string }
   | { kind: "busy"; cacheId: number; row: EvalCaseCacheRow };
 
 const SELECT_CELL = `SELECT * FROM eval_case_cache
@@ -264,7 +264,7 @@ export function claimCell(db: Database, key: CellKey, opts: { now?: Date; staleM
            VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
         )
         .run(key.repoKey, key.caseId, key.baseSha, key.headSha, key.armFingerprint, key.wachimanVersion, key.runIndex, nowIso, nowIso);
-      return { kind: "claimed", cacheId: Number(result.lastInsertRowid), recovered: false };
+      return { kind: "claimed", cacheId: Number(result.lastInsertRowid), recovered: false, claimStamp: nowIso };
     }
     if (existing.status === "complete" && opts.noCache !== true) {
       return { kind: "hit", cacheId: existing.id, row: existing };
@@ -282,13 +282,15 @@ export function claimCell(db: Database, key: CellKey, opts: { now?: Date; staleM
        WHERE id = ?`,
       [nowIso, existing.id],
     );
-    return { kind: "claimed", cacheId: existing.id, recovered: true };
+    return { kind: "claimed", cacheId: existing.id, recovered: true, claimStamp: nowIso };
   });
-  return tx();
+  return tx.immediate();
 }
 
 export interface CompleteCellInput {
   status: Exclude<CellStatus, "pending">;
+  /** The `updated_at` value written by the claim; guards against another process reclaiming the cell. */
+  claimStamp?: string;
   stopReason?: string | null;
   fullCoverage?: boolean;
   resultJson?: string | null;
@@ -300,29 +302,32 @@ export interface CompleteCellInput {
   now?: Date;
 }
 
-export function completeCell(db: Database, cacheId: number, input: CompleteCellInput): void {
+export function completeCell(db: Database, cacheId: number, input: CompleteCellInput): boolean {
+  const stampClause = input.claimStamp === undefined ? "" : " AND updated_at = ?";
+  const params: (string | number | null)[] = [
+    input.status,
+    input.stopReason ?? null,
+    input.fullCoverage === true ? 1 : 0,
+    input.resultJson ?? null,
+    input.findingsCount ?? 0,
+    input.blockerFixCount ?? 0,
+    input.costUsd ?? 0,
+    input.costKnown === false ? 0 : 1,
+    input.durationMs ?? 0,
+    iso(input.now),
+    cacheId,
+  ];
+  if (input.claimStamp !== undefined) params.push(input.claimStamp);
   const result = db
     .query(
       `UPDATE eval_case_cache
        SET status = ?, stop_reason = ?, full_coverage = ?, result_json = ?,
            findings_count = ?, blocker_fix_count = ?, cost_usd = ?, cost_known = ?,
            duration_ms = ?, updated_at = ?
-       WHERE id = ?`,
+       WHERE id = ? AND status = 'pending'${stampClause}`,
     )
-    .run(
-      input.status,
-      input.stopReason ?? null,
-      input.fullCoverage === true ? 1 : 0,
-      input.resultJson ?? null,
-      input.findingsCount ?? 0,
-      input.blockerFixCount ?? 0,
-      input.costUsd ?? 0,
-      input.costKnown === false ? 0 : 1,
-      input.durationMs ?? 0,
-      iso(input.now),
-      cacheId,
-    );
-  if (Number(result.changes) === 0) throw new Error(`eval cell ${cacheId} does not exist.`);
+    .run(...params);
+  return Number(result.changes) > 0;
 }
 
 export interface CreateEvalRunInput {
@@ -461,6 +466,11 @@ export function deleteAllRuns(db: Database): number {
   return Number(result.changes);
 }
 
+export function deleteAllVerdicts(db: Database): number {
+  const result = db.query("DELETE FROM eval_verdicts").run();
+  return Number(result.changes);
+}
+
 export function pruneCache(db: Database, opts: { repoKey?: string; olderThanDays?: number; all?: boolean; now?: Date } = {}): number {
   if (opts.all === true) return Number(db.query("DELETE FROM eval_case_cache").run().changes);
   const clauses: string[] = [];
@@ -473,6 +483,7 @@ export function pruneCache(db: Database, opts: { repoKey?: string; olderThanDays
     const cutoff = new Date((opts.now ?? new Date()).getTime() - opts.olderThanDays * 86_400_000).toISOString();
     clauses.push("updated_at < ?");
     values.push(cutoff);
+    clauses.push("id NOT IN (SELECT cache_id FROM eval_run_cells)");
   }
   if (clauses.length === 0) return 0;
   const result = db.query(`DELETE FROM eval_case_cache WHERE ${clauses.join(" AND ")}`).run(...values);

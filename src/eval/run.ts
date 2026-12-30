@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { UsageError } from "../config";
 import { localInstructions, localMemorySource, localRepoSettings } from "../connectors/local-git";
@@ -23,6 +23,7 @@ import {
   updateEvalRun,
   evalDatabasePath,
   type CellKey,
+  type CompleteCellInput,
 } from "./store";
 import { checkTemporalLeakage, loadEvalSuite } from "./suite";
 import { EVAL_RUN_RESULT_FORMAT, type ArmSpec, type EvalCase } from "./types";
@@ -121,15 +122,22 @@ const hashMemory = (files: Record<string, string>) =>
       .map((name) => [name, files[name]]),
   );
 
+const fsFailure = (what: string, error: unknown) =>
+  new UsageError(`Could not read ${what}: ${error instanceof Error ? error.message : String(error)}`);
+
+const isMissing = (error: unknown) => {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === "ENOENT" || code === "ENOTDIR";
+};
+
 function readWorkingTreeFile(repoDir: string, path: string): InstructionFile | null {
+  const full = resolve(repoDir, path);
   try {
-    const full = resolve(repoDir, path);
     if (!statSync(full).isFile()) return null;
     return instructionFileOf(path, readFileSync(full));
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT" || code === "ENOTDIR") return null;
-    throw error;
+    if (isMissing(error)) return null;
+    throw fsFailure(path, error);
   }
 }
 
@@ -139,18 +147,11 @@ function readWorkingTreeInstructions(repoDir: string): InstructionFile[] {
 
 function instructionsFromWorkingTree(repoDir: string): { baseSha: string; files: InstructionFile[] } {
   const files: InstructionFile[] = [];
-  const read = (path: string) => {
-    try {
-      return readWorkingTreeFile(repoDir, path);
-    } catch {
-      return null;
-    }
-  };
   for (const path of INSTRUCTION_PATHS) {
-    let found = read(path);
+    let found = readWorkingTreeFile(repoDir, path);
     if (!found && path === FOCUS_PATH) {
       for (const old of OLD_FOCUS_PATHS) {
-        found = read(old);
+        found = readWorkingTreeFile(repoDir, old);
         if (found) break;
       }
     }
@@ -161,8 +162,14 @@ function instructionsFromWorkingTree(repoDir: string): { baseSha: string; files:
 
 function readWorkingTreeSettings(repoDir: string): RepoSettings | undefined {
   const path = join(repoDir, SETTINGS_PATH);
-  if (!existsSync(path)) return undefined;
-  return parseRepoSettings(readFileSync(path, "utf8"));
+  try {
+    if (!existsSync(path)) return undefined;
+    return parseRepoSettings(readFileSync(path, "utf8"));
+  } catch (error) {
+    if (error instanceof UsageError) throw error;
+    if (isMissing(error)) return undefined;
+    throw fsFailure(path, error);
+  }
 }
 
 function workingTreeMemorySource(repoDir: string): MemorySource {
@@ -174,19 +181,19 @@ function workingTreeMemorySource(repoDir: string): MemorySource {
           .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
           .map((entry) => entry.name)
           .sort();
-      } catch {
-        return [];
+      } catch (error) {
+        if (isMissing(error)) return [];
+        throw fsFailure(dir, error);
       }
     },
     read: (name) => {
+      const full = join(dir, name);
       try {
-        const full = join(dir, name);
         if (!statSync(full).isFile()) return null;
         return instructionFileOf(name, readFileSync(full)).content;
       } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        if (code === "ENOENT" || code === "ENOTDIR") return null;
-        throw error;
+        if (isMissing(error)) return null;
+        throw fsFailure(full, error);
       }
     },
     settings: () => readWorkingTreeSettings(repoDir),
@@ -195,13 +202,23 @@ function workingTreeMemorySource(repoDir: string): MemorySource {
 
 function readMemoryFiles(source: MemorySource): Record<string, string> {
   const files: Record<string, string> = {};
-  for (const name of source.list()) {
+  let names: string[];
+  try {
+    names = source.list();
+  } catch (error) {
+    if (error instanceof UsageError) throw error;
+    if (isMissing(error)) return files;
+    throw fsFailure("repository memory", error);
+  }
+  for (const name of names) {
     if (name === ARCHIVE_FILE) continue;
     try {
       const text = source.read(name);
       if (text !== null) files[name] = text;
-    } catch {
-      // unreadable memory files are ignored by the review too
+    } catch (error) {
+      if (error instanceof UsageError) throw error;
+      if (isMissing(error)) continue;
+      throw fsFailure(`memory file ${name}`, error);
     }
   }
   return files;
@@ -320,7 +337,7 @@ function prepareOverlay(
     const path = resolve(repoDir, arm.prompt.file);
     if (!existsSync(path)) throw new UsageError(`Arm ${arm.name}: prompt file ${arm.prompt.file} was not found.`);
     const content = readFileSync(path, "utf8");
-    promptHash = sha256(content);
+    promptHash = hashValue({ runs: arm.prompt.runs, content });
     prompt = {
       runs: arm.prompt.runs,
       tempFile: `.wachiman-eval-prompt-${sha256(content).slice(0, 12)}.md`,
@@ -339,7 +356,7 @@ function prepareOverlay(
               return null;
             }
           })();
-    if (content !== null) promptHash = sha256(content);
+    if (content !== null && settings?.prompt !== undefined) promptHash = hashValue({ runs: settings.prompt.runs, content });
   }
 
   const evalMode: LocalEvalMode = { instructionsOverride, memoryOverride, settingsOverride };
@@ -582,52 +599,57 @@ async function executeLocal(
   fixture: ReturnType<typeof buildZeroLeakFixture>,
   remaining: number,
 ): Promise<LocalOutcome> {
-  let promptArg: { file: string; runs: OwnPromptRole } | undefined;
-  if (cell.prep.overlay.prompt !== undefined) {
-    const prompt = cell.prep.overlay.prompt;
-    writeFileSync(join(fixture.dir, prompt.tempFile), prompt.content);
-    promptArg = { file: prompt.tempFile, runs: prompt.runs };
-  }
-  const localArgs: LocalArgs = {
-    paths: [],
-    format: "json",
-    resultVersion: 2,
-    agentPrompt: false,
-    history: false,
-    verify: cell.arm.verify,
-    ...(fixture.baseSha !== null ? { base: fixture.baseSha } : { commit: fixture.headSha }),
-    ...(promptArg !== undefined ? { prompt: promptArg } : {}),
-  };
-  const cellEnv: Record<string, string | undefined> = {
-    ...cell.armEnv,
-    WACHIMAN_BUDGET_USD: String(Math.max(0, Math.min(remaining, ctx.opts.budget))),
-  };
+  const prompt = cell.prep.overlay.prompt;
+  const promptPath = prompt !== undefined ? join(fixture.dir, prompt.tempFile) : undefined;
   const infos: LocalResultInfo[] = [];
   let code = 1;
   let thrown: unknown;
   const started = ctx.now().getTime();
   try {
-    code = await ctx.run(
-      localArgs,
-      fixture.dir,
-      cellEnv,
-      {
-        stdout: noop,
-        stderr: (line) => ctx.io.stderr(`[${cell.arm.name} ${cell.item.id} #${cell.runIndex}] ${line}`),
-        engineVersion: ctx.version,
-      },
-      {
-        ...ctx.deps.localDeps,
-        evalMode: cell.prep.overlay.evalMode,
-        onResult: (info) => {
-          infos.push(info);
-          ctx.deps.localDeps?.onResult?.(info);
+    let promptArg: { file: string; runs: OwnPromptRole } | undefined;
+    if (prompt !== undefined && promptPath !== undefined) {
+      writeFileSync(promptPath, prompt.content);
+      promptArg = { file: prompt.tempFile, runs: prompt.runs };
+    }
+    const localArgs: LocalArgs = {
+      paths: [],
+      format: "json",
+      resultVersion: 2,
+      agentPrompt: false,
+      history: false,
+      verify: cell.arm.verify,
+      ...(fixture.baseSha !== null ? { base: fixture.baseSha } : { commit: fixture.headSha }),
+      ...(promptArg !== undefined ? { prompt: promptArg } : {}),
+    };
+    const cellEnv: Record<string, string | undefined> = {
+      ...cell.armEnv,
+      WACHIMAN_BUDGET_USD: String(Math.max(0, Math.min(remaining, ctx.opts.budget))),
+    };
+    try {
+      code = await ctx.run(
+        localArgs,
+        fixture.dir,
+        cellEnv,
+        {
+          stdout: noop,
+          stderr: (line) => ctx.io.stderr(`[${cell.arm.name} ${cell.item.id} #${cell.runIndex}] ${line}`),
+          engineVersion: ctx.version,
         },
-      },
-      { command: "eval", repoDir: ctx.repoDir },
-    );
-  } catch (error) {
-    thrown = error;
+        {
+          ...ctx.deps.localDeps,
+          evalMode: cell.prep.overlay.evalMode,
+          onResult: (info) => {
+            infos.push(info);
+            ctx.deps.localDeps?.onResult?.(info);
+          },
+        },
+        { command: "eval", repoDir: ctx.repoDir },
+      );
+    } catch (error) {
+      thrown = error;
+    }
+  } finally {
+    if (promptPath !== undefined) rmSync(promptPath, { force: true });
   }
   const finishTime = ctx.now();
   return {
@@ -639,15 +661,50 @@ async function executeLocal(
   };
 }
 
+function safeRecordCell(ctx: LiveContext, cell: ScheduledCell, armRunId: string, cacheId: number): boolean {
+  try {
+    recordCell(ctx, cell, armRunId, cacheId);
+    return true;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    ctx.io.stderr(`eval: could not record ${cell.item.id} on ${cell.arm.name} run ${cell.runIndex}: ${message}`);
+    return false;
+  }
+}
+
+function commitCellResult(
+  ctx: LiveContext,
+  cell: ScheduledCell,
+  armRunId: string,
+  cacheId: number,
+  claimStamp: string,
+  input: CompleteCellInput,
+): boolean {
+  let stored: boolean;
+  try {
+    stored = completeCell(ctx.db, cacheId, { ...input, claimStamp });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    ctx.io.stderr(`eval: could not store ${cell.item.id} on ${cell.arm.name} run ${cell.runIndex}: ${message}`);
+    return false;
+  }
+  if (!stored) {
+    ctx.io.stderr(`eval: ${cell.item.id} on ${cell.arm.name} run ${cell.runIndex} was reclaimed or deleted; result not stored.`);
+  }
+  safeRecordCell(ctx, cell, armRunId, cacheId);
+  return stored;
+}
+
 function storeInterruptedCell(
   ctx: LiveContext,
   cell: ScheduledCell,
   armRunId: string,
   cacheId: number,
+  claimStamp: string,
   result: LocalResultInfo["result"] | undefined,
   outcome: LocalOutcome,
 ): void {
-  completeCell(ctx.db, cacheId, {
+  commitCellResult(ctx, cell, armRunId, cacheId, claimStamp, {
     status: result !== undefined ? "not_measured" : "failed",
     stopReason: result?.execution.stop ?? "interrupted",
     fullCoverage: false,
@@ -659,7 +716,6 @@ function storeInterruptedCell(
     durationMs: result?.execution.durationMs ?? outcome.elapsedMs,
     now: outcome.finishTime,
   });
-  recordCell(ctx, cell, armRunId, cacheId);
   if (result !== undefined) {
     ctx.spentUsd += result.execution.costUsdEstimate ?? 0;
     ctx.summary.notMeasured++;
@@ -673,10 +729,11 @@ function storeFailedCell(
   cell: ScheduledCell,
   armRunId: string,
   cacheId: number,
+  claimStamp: string,
   outcome: LocalOutcome,
   message: string,
 ): void {
-  completeCell(ctx.db, cacheId, {
+  commitCellResult(ctx, cell, armRunId, cacheId, claimStamp, {
     status: "failed",
     stopReason: "error",
     resultJson: outcome.info !== undefined ? JSON.stringify(outcome.info.result) : null,
@@ -684,7 +741,6 @@ function storeFailedCell(
     durationMs: outcome.info?.result.execution.durationMs ?? outcome.elapsedMs,
     now: outcome.finishTime,
   });
-  recordCell(ctx, cell, armRunId, cacheId);
   ctx.summary.failed++;
   ctx.io.stderr(`eval: ${cell.item.id} on ${cell.arm.name} run ${cell.runIndex} ${message}`);
 }
@@ -694,6 +750,7 @@ function storeCompleteOrPartialCell(
   cell: ScheduledCell,
   armRunId: string,
   cacheId: number,
+  claimStamp: string,
   result: LocalResultInfo["result"],
   outcome: LocalOutcome,
 ): void {
@@ -701,7 +758,7 @@ function storeCompleteOrPartialCell(
   const full =
     result.execution.stop === "complete" && !result.coverage.partial && result.coverage.expected.every((file) => reviewed.has(file));
   const cost = result.execution.costUsdEstimate ?? 0;
-  completeCell(ctx.db, cacheId, {
+  commitCellResult(ctx, cell, armRunId, cacheId, claimStamp, {
     status: full ? "complete" : "not_measured",
     stopReason: result.execution.stop,
     fullCoverage: full,
@@ -713,7 +770,6 @@ function storeCompleteOrPartialCell(
     durationMs: result.execution.durationMs ?? outcome.elapsedMs,
     now: outcome.finishTime,
   });
-  recordCell(ctx, cell, armRunId, cacheId);
   ctx.spentUsd += cost;
   if (full) ctx.summary.complete++;
   else ctx.summary.notMeasured++;
@@ -728,25 +784,41 @@ async function runClaimedCell(
   cell: ScheduledCell,
   armRunId: string,
   cacheId: number,
+  claimStamp: string,
   remaining: number,
 ): Promise<CellAction> {
-  const fixture = ensureFixture(ctx, cell);
-  const outcome = await executeLocal(ctx, cell, fixture, remaining);
+  let outcome: LocalOutcome;
+  try {
+    const fixture = ensureFixture(ctx, cell);
+    outcome = await executeLocal(ctx, cell, fixture, remaining);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    storeFailedCell(
+      ctx,
+      cell,
+      armRunId,
+      cacheId,
+      claimStamp,
+      { code: 1, info: undefined, thrown: error, finishTime: ctx.now(), elapsedMs: 0 },
+      `failed before the review ran: ${message}`,
+    );
+    return "handled";
+  }
   if (outcome.thrown !== undefined) {
     const message = outcome.thrown instanceof Error ? outcome.thrown.message : String(outcome.thrown);
-    storeFailedCell(ctx, cell, armRunId, cacheId, outcome, `failed: ${message}`);
+    storeFailedCell(ctx, cell, armRunId, cacheId, claimStamp, outcome, `failed: ${message}`);
     return "handled";
   }
   const result = outcome.info?.result;
   if (outcome.code === 130 || outcome.info?.exitCode === 130) {
-    storeInterruptedCell(ctx, cell, armRunId, cacheId, result, outcome);
+    storeInterruptedCell(ctx, cell, armRunId, cacheId, claimStamp, result, outcome);
     return "stop_interrupted";
   }
   if (result === undefined) {
-    storeFailedCell(ctx, cell, armRunId, cacheId, outcome, `returned no review result (exit ${outcome.code}).`);
+    storeFailedCell(ctx, cell, armRunId, cacheId, claimStamp, outcome, `returned no review result (exit ${outcome.code}).`);
     return "handled";
   }
-  storeCompleteOrPartialCell(ctx, cell, armRunId, cacheId, result, outcome);
+  storeCompleteOrPartialCell(ctx, cell, armRunId, cacheId, claimStamp, result, outcome);
   return "handled";
 }
 
@@ -755,7 +827,7 @@ async function processCell(ctx: LiveContext, cell: ScheduledCell, armRunIds: str
   if (!ctx.opts.noCache) {
     const existing = findCompleteCell(ctx.db, cell.key);
     if (existing !== undefined) {
-      recordCell(ctx, cell, armRunId, existing.id);
+      safeRecordCell(ctx, cell, armRunId, existing.id);
       ctx.summary.cached++;
       ctx.summary.complete++;
       return "handled";
@@ -765,7 +837,7 @@ async function processCell(ctx: LiveContext, cell: ScheduledCell, armRunIds: str
   if (remaining <= 0) return "stop_budget";
   const claim = claimCell(ctx.db, cell.key, { now: ctx.now(), noCache: ctx.opts.noCache });
   if (claim.kind === "hit") {
-    recordCell(ctx, cell, armRunId, claim.cacheId);
+    safeRecordCell(ctx, cell, armRunId, claim.cacheId);
     ctx.summary.cached++;
     ctx.summary.complete++;
     return "handled";
@@ -775,7 +847,7 @@ async function processCell(ctx: LiveContext, cell: ScheduledCell, armRunIds: str
     ctx.summary.skipped++;
     return "handled";
   }
-  return runClaimedCell(ctx, cell, armRunId, claim.cacheId, remaining);
+  return runClaimedCell(ctx, cell, armRunId, claim.cacheId, claim.claimStamp, remaining);
 }
 
 export async function runEvalMatrix(
@@ -831,6 +903,7 @@ export async function runEvalMatrix(
   let runId: string | undefined;
   let status = opts.dryRun ? "dry_run" : "complete";
   let spentUsd = 0;
+  let liveCtx: LiveContext | undefined;
 
   if (opts.dryRun) {
     try {
@@ -876,6 +949,7 @@ export async function runEvalMatrix(
       run,
       spentUsd: 0,
     };
+    liveCtx = ctx;
     let budgetStopped = false;
     for (const cell of schedule) {
       const action = await processCell(ctx, cell, armRunIds);
@@ -898,9 +972,10 @@ export async function runEvalMatrix(
     printSummary(summary, io, opts.format);
     return exitCode;
   } catch (error) {
+    const totalSpent = liveCtx?.spentUsd ?? spentUsd;
     if (runId !== undefined && readDb !== undefined) {
       try {
-        updateEvalRun(readDb, runId, { status: "failed", totalCostUsd: spentUsd, finishedAt: now().toISOString() });
+        updateEvalRun(readDb, runId, { status: "failed", totalCostUsd: totalSpent, finishedAt: now().toISOString() });
       } catch {
         // original error matters more
       }

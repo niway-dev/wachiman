@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { EngineConfig } from "../config";
@@ -9,6 +9,7 @@ import { runLocal, type LocalArgs, type LocalDeps, type LocalResultInfo } from "
 import { entryId } from "../memory/entries";
 import { commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
 import { buildZeroLeakFixture } from "./fixture";
+import { runEvalCommand } from "./command";
 import { runEvalMatrix, type EvalRunDeps, type EvalRunOptions } from "./run";
 import { evalDatabasePath, openEvalDatabase, type EvalCaseCacheRow, type EvalRunRow } from "./store";
 import { EVAL_CASES_FORMAT, type ArmSpec } from "./types";
@@ -464,5 +465,121 @@ describe("runEvalMatrix live with a fake runner", () => {
     ).rejects.toThrow(UsageError);
     expect(calls).toBe(0);
     expect(existsSync(evalDatabasePath(join(home, ".wachiman")))).toBe(false);
+  });
+
+  test("marks a claimed cell failed when the fixture cannot be built, leaving nothing pending", async () => {
+    const repo = makeRepo();
+    const home = tempDir();
+    const env = testEnv(home);
+    const harness = makeHarness(repo);
+    let calls = 0;
+    const fake: typeof runLocal = async () => {
+      calls++;
+      return 0;
+    };
+    const code = await runEvalMatrix(options(repo, { arms: [armA] }), repo.dir, env, ioOf(harness), {
+      runLocal: fake,
+      buildFixture: () => {
+        throw new Error("fixture boom");
+      },
+      version: "2.0.0",
+    });
+    expect(code).toBe(0);
+    expect(calls).toBe(0);
+    expect(harness.io.stdout).toContain("failed 2");
+    const db = openEvalDatabase(evalDatabasePath(join(home, ".wachiman")));
+    try {
+      const cache = db.query("SELECT * FROM eval_case_cache").all() as EvalCaseCacheRow[];
+      expect(cache).toHaveLength(2);
+      expect(cache.every((row) => row.status === "failed" && row.stop_reason === "error")).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("prompt roles beside and instead get distinct cache fingerprints and the prompt file is present during the call", async () => {
+    const repo = makeRepo();
+    const home = tempDir();
+    const env = testEnv(home);
+    const harness = makeHarness(repo);
+    writeFileSync(join(repo.dir, "review-prompt.md"), "Review carefully.\n");
+    const beside: ArmSpec = {
+      name: "beside",
+      provider: "opencode-free",
+      model: "free-model",
+      verify: false,
+      prompt: { file: "review-prompt.md", runs: "beside" },
+    };
+    const instead: ArmSpec = { ...beside, name: "instead", prompt: { file: "review-prompt.md", runs: "instead" } };
+    const seenRoles: string[] = [];
+    const fake: typeof runLocal = async (args, dir, _env, _io, deps) => {
+      expect(args.prompt).toBeDefined();
+      expect(readFileSync(join(dir, args.prompt!.file), "utf8")).toBe("Review carefully.\n");
+      seenRoles.push(args.prompt!.runs);
+      deps?.onResult?.(makeResultInfo(makeResult({ cost: 0.01 })));
+      return 0;
+    };
+    const code = await runEvalMatrix(options(repo, { arms: [beside, instead] }), repo.dir, env, ioOf(harness), {
+      runLocal: fake,
+      buildFixture: harness.buildFixture,
+      version: "2.0.0",
+    });
+    expect(code).toBe(0);
+    expect(seenRoles).toEqual(["beside", "instead", "beside", "instead"]);
+    const db = openEvalDatabase(evalDatabasePath(join(home, ".wachiman")));
+    try {
+      const cache = db.query("SELECT * FROM eval_case_cache").all() as EvalCaseCacheRow[];
+      expect(cache).toHaveLength(4);
+      expect(new Set(cache.map((row) => row.arm_fingerprint)).size).toBe(2);
+      expect(cache.every((row) => row.status === "complete")).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("warns instead of aborting when the run is deleted mid-matrix", async () => {
+    const repo = makeRepo();
+    const home = tempDir();
+    const env = testEnv(home);
+    const harness = makeHarness(repo);
+    const dbPath = evalDatabasePath(join(home, ".wachiman"));
+    let deleted = false;
+    const fake: typeof runLocal = async (_args, _dir, _env, _io, deps) => {
+      if (!deleted) {
+        deleted = true;
+        const outside = openEvalDatabase(dbPath);
+        try {
+          outside.query("DELETE FROM eval_runs").run();
+        } finally {
+          outside.close();
+        }
+      }
+      deps?.onResult?.(makeResultInfo(makeResult({ cost: 0.01 })));
+      return 0;
+    };
+    const code = await runEvalMatrix(options(repo, { arms: [armA] }), repo.dir, env, ioOf(harness), {
+      runLocal: fake,
+      buildFixture: harness.buildFixture,
+      version: "2.0.0",
+    });
+    expect(code).toBe(0);
+    expect(harness.io.stderr).toContain("could not record");
+    const db = openEvalDatabase(dbPath);
+    try {
+      expect((db.query("SELECT count(*) as n FROM eval_runs").get() as { n: number }).n).toBe(0);
+      const cache = db.query("SELECT * FROM eval_case_cache").all() as EvalCaseCacheRow[];
+      expect(cache).toHaveLength(2);
+      expect(cache.every((row) => row.status === "complete")).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("rejects --older-than above 36500 days", async () => {
+    const repo = makeRepo();
+    const home = tempDir();
+    const env = testEnv(home);
+    const harness = makeHarness(repo);
+    await expect(runEvalCommand(["delete", "--older-than", "36501"], repo.dir, env, ioOf(harness))).rejects.toThrow(UsageError);
   });
 });

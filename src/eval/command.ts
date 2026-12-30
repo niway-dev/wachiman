@@ -4,7 +4,7 @@ import { wachimanHome } from "../accounts/config";
 import { UsageError } from "../config";
 import { commandHelp } from "../help";
 import { loadArmsFile, parseInlineArm } from "./arms";
-import { evalDatabasePath, deleteAllRuns, deleteRun, listRuns, openEvalDatabase, pruneCache } from "./store";
+import { evalDatabasePath, deleteAllRuns, deleteAllVerdicts, deleteRun, listRuns, openEvalDatabase, pruneCache } from "./store";
 import { defaultEvalSuitePath } from "./suite";
 import { runEvalMatrix, type EvalRunDeps, type EvalRunIo, type EvalRunOptions, type EvalSplitFilter } from "./run";
 
@@ -209,6 +209,7 @@ function runDelete(argv: string[], env: Record<string, string | undefined>, io: 
       const [value, next] = readValue(argv, i, arg, eq, name);
       i = next;
       olderThan = positiveInteger("--older-than", value);
+      if (olderThan > 36500) throw new UsageError("--older-than must be at most 36500 days.");
     } else if (name === "--run") {
       const [value, next] = readValue(argv, i, arg, eq, name);
       i = next;
@@ -227,8 +228,9 @@ function runDelete(argv: string[], env: Record<string, string | undefined>, io: 
   try {
     if (all) {
       const runs = deleteAllRuns(db);
+      const verdicts = deleteAllVerdicts(db);
       const cache = pruneCache(db, { all: true });
-      io.stdout(`Deleted ${runs} eval run(s) and ${cache} cached cell(s).\n`);
+      io.stdout(`Deleted ${runs} eval run(s), ${cache} cached cell(s) and ${verdicts} human verdict(s).\n`);
       return 0;
     }
     if (olderThan !== undefined) {
