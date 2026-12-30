@@ -128,7 +128,7 @@ function makeFixture() {
           db.query(
             `INSERT INTO eval_judgments (cache_id, bug_id, judge_fingerprint, caught, matched_severity, rationale, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          ).run(claimed.cacheId, caseInfo.bugs![0]!.id, "jfp", caught ? 1 : 0, caught ? "blocker" : null, "ok", "now");
+          ).run(claimed.cacheId, caseInfo.bugs![0]!.id, "jfp", caught ? 1 : 0, caught ? "blocker" : null, "ok", "2026-01-01T00:00:00.000Z");
         }
       }
     }
@@ -230,6 +230,11 @@ describe("eval compare judgment selection", () => {
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(row.cache_id, "b1", "stale-fingerprint", 1, 0, null, null, "newer stale", "2026-12-30T00:00:00.000Z");
+      fx.db.query("UPDATE eval_runs SET judge_provider = NULL, judge_model = NULL WHERE id = ?").run(fx.runId);
+      const unpreferred = loadCompareReport({ db: fx.db, runId: fx.runId, suite, revealHoldout: false });
+      expect(unpreferred.splits.dev.arms[0]!.recall.caughtBugs).toBe(0);
+      expect(unpreferred.warnings.some((line) => line.includes("same provider family"))).toBe(true);
+      fx.db.query("UPDATE eval_runs SET judge_provider = ?, judge_model = ? WHERE id = ?").run("antigravity", "gemini-4-neon", fx.runId);
       const report = loadCompareReport({ db: fx.db, runId: fx.runId, suite, revealHoldout: false });
       expect(report.splits.dev.arms[0]!.recall.caughtBugs).toBe(1);
       expect(report.warnings.some((line) => line.includes("same provider family"))).toBe(false);
