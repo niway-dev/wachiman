@@ -62,7 +62,7 @@ Version 2 measures every run and lets you limit by day, instead of guessing a pr
 - **Limit by day.** [`max_daily_runs`](#the-daily-run-limit) bounds how many automatic reviews a repository starts per UTC
   day. On a laptop, `WACHIMAN_LOCAL_DAILY_BUDGET_USD` bounds what `wachiman local` spends per day ([Local runs](#local-runs)).
 - **Fuse every run.** `budget_usd` (default $10), `auto_budget_usd` (default $20 for one pull request's automatic runs) and
-  `batch_budget_usd` (default $1.5 a call, or $5 when Opus reviews with the five questions) stop a runaway. They are no longer the setting you tune to control spend, and a
+  `batch_budget_usd` (default $1.5 a call, or $5 when Opus or Sonnet 5.6 reviews with the five questions) stop a runaway. They are no longer the setting you tune to control spend, and a
   normal pull request does not reach them.
 
 The default review makes more calls than a 1.x review did: the verifier, the context graph and the hunk ledger are on.
@@ -258,7 +258,7 @@ There are three settings, all in USD. Their defaults and names are in
 | Setting | Default | What it bounds |
 | --- | --- | --- |
 | `budget_usd` / `WACHIMAN_BUDGET_USD` | `10` | The total the engine allows itself across every batch and retry of one `review` run |
-| `batch_budget_usd` / `WACHIMAN_BATCH_BUDGET_USD` | `1.5`, or `5` with the [Opus one-reader default](features/patrol.md#one-reader) | The cap passed to **each provider call** |
+| `batch_budget_usd` / `WACHIMAN_BATCH_BUDGET_USD` | `1.5`, or `5` with the [one-reader default](features/patrol.md#one-reader) | The cap passed to **each provider call** |
 | `answer_budget_usd` / `WACHIMAN_ANSWER_BUDGET_USD` | `1` | The cap for the one call that answers a question |
 
 `approve_max_usd` / `WACHIMAN_APPROVE_MAX_USD` (default `20`, since 1.22.0) is not a
@@ -313,7 +313,7 @@ no batches and no retry.
 | | Claude Code (reusable workflow and CLI) | Codex (CLI only) |
 | --- | --- | --- |
 | Per-call dollar cap | `--max-budget-usd`, checked by Claude Code itself. **Soft**: a call can overshoot it | **None.** The adapter receives the cap and does not use it |
-| Turn cap | `--max-turns` (`max_turns`, default 40, or 80 with the Opus one-reader default), checked by Claude Code itself; reaching it ends the call as `turns` | Observed `command_execution` cap (`WACHIMAN_MAX_TURNS`, default 40): kills the child at the `maxTurns + 1`-th unique command and ends as `turns` with `costKnown: false`; a command-count proxy for turns |
+| Turn cap | `--max-turns` (`max_turns`, default 40, or 80 with the one-reader default), checked by Claude Code itself; reaching it ends the call as `turns` | Observed `command_execution` cap (`WACHIMAN_MAX_TURNS`, default 40): kills the child at the `maxTurns + 1`-th unique command and ends as `turns` with `costKnown: false`; a command-count proxy for turns |
 | Wall-clock limit on a call | `call_timeout_s` (default 900), then `SIGKILL`; ends the call as `timeout` | Same limit and signal |
 | Where the reported cost comes from | The cost Claude Code reports for the call (`total_cost_usd`) | Computed by the adapter from token counts times a price table in the code |
 | Available from the reusable workflow | Yes | **No.** The workflow installs Claude Code or OpenCode, never Codex, and does not pass `OPENAI_API_KEY` |

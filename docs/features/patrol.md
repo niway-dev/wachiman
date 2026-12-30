@@ -1,7 +1,7 @@
 ---
 title: Patrol
 description: The one review mode, Patrol v2 since version 2 (lean prompt, checked hunk ledger, context graph), how the mode is chosen, and the K9 units kept as an internal research hook.
-lastVerified: 2026-12-28
+lastVerified: 2026-12-30
 paths:
   - src/lenses.ts
   - src/prompt-v2.ts
@@ -48,15 +48,16 @@ lead and specialists on a risky change. The user reference is in
 
 ### One reader
 
-The one reader is the default for a Claude Opus review model on `claude-code`: with
+The one reader is the default for Claude Opus and Sonnet 5.6 on `claude-code`: with
 `WACHIMAN_EXP_ONE_READER` unset or empty and the final model a Claude Opus (such as `claude-opus-5-5`, or
-the `opus` alias), the task is `finder` (the five questions below), the limits are
+the `opus` alias) or `claude-sonnet-5-6` (`asksFiveQuestionsByDefault`, `src/config.ts`), the task is `finder` (the five questions below), the limits are
 `ONE_READER_DEFAULTS`, and the adaptive squad is off unless the operator set
 `WACHIMAN_ADAPTIVE_SQUAD` (or its older name `WACHIMAN_EXP_LEAD`). That is the pair measured in
 [the 128-pull-request report](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-12-23-validation-bench/results/finder-lean-confirm.md).
 The default engine model is Opus 5.6, so a user who never picks a model gets this. The pair was measured on
-Opus 5.5, not on 5.6. Sonnet and every other model keep the ledger and the squad, because Sonnet 5.5 did not
-pass the same trial (precision fell 7.7 points).
+Opus 5.5 and Sonnet 5.6, not on Opus 5.6. Every other model keeps the ledger and the squad. That includes
+Sonnet 5.5, which did not pass the same trial (precision fell 7.7 points), and the bare `sonnet` alias, because
+Wachiman cannot tell which Sonnet it runs.
 
 Outside that default, `WACHIMAN_EXP_ONE_READER` is off until the operator sets `1` or `true` (the
 four passes), `finder` (the five questions) or `code-first` (the five questions of the code files
@@ -85,7 +86,7 @@ and the ledger is not asked for.
    [squad](adaptive-squad.md)'s gate and lead in place of its unproven claims (`unprovenFindingsOf`,
    `src/squad/gate.ts`).
 
-With `finder` (as the value, or by default on Claude Opus), everything above stays except the task, which is
+With `finder` (as the value, or by default on Claude Opus and Sonnet 5.6), everything above stays except the task, which is
 `finderTask`: five questions, each asked over the whole change.
 
 1. Which input, state, order of events or platform makes this changed line wrong?
@@ -122,9 +123,22 @@ high effort, one pass each side, against the engine at `27d3179c` with its lead 
 | Total cost | $232.4 | $177.1 (-24%) |
 | $ per review | 1.82 | 1.38 |
 
-Sonnet 5.5 did not pass the same trial: precision fell 7.7 points, so Sonnet and every other model keep
-today's behaviour. Opus 5.6 was not measured: it gets the default as an Opus model. The default engine model
-is Opus 5.6, so a user who never picks a model gets the Opus default.
+Sonnet 5.5 did not pass the same trial: precision fell 7.7 points, so it keeps the ledger and the squad. Opus 5.6
+was not measured: it gets the default as an Opus model.
+
+Sonnet 5.6 at high effort ran on 40 of those 128 pull requests, with the same pair and one pass
+([report](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-12-23-validation-bench/results/sonnet-5-6-finder-confirm40.md)). The Opus 5.5 rows are the same 40:
+
+| On 40 pull requests | Serious bugs | All bugs | Comments | Strict precision | $ per review |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sonnet 5.6, five questions | 41 of 54 | 134 of 250 | 262 | 47.7% | 0.98 |
+| Opus 5.5, five questions | 33 of 54 | 102 of 250 | 224 | 43.8% | 1.27 |
+| Opus 5.5, lead and specialists (`27d3179c`) | 22 of 54 | 75 of 250 | 147 | 49.7% | 1.67 |
+
+It does not say how much the questions add on Sonnet 5.6: the ledger and squad it had before were not run on these pull
+requests. Sonnet 5.6 may have seen some of them in training. On [41 pull requests it has not seen](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-12-oss-benchmark/report-wachiman41-main-2026-12-28.md), two judges
+agree on 19 serious bugs with that earlier default and 21 with the five questions over the code and three other switches,
+one run each: a small gain, not a proven one.
 
 With `code-first` as the value, the reader is `finder` with its five questions asked over the code files only. **Not
 measured yet.** Tests and prose are supporting files (`src/supporting-files.ts`): context for the code, with a short
@@ -181,7 +195,7 @@ opening lines (early returns and guards) and their final lines (tail logic and c
 | --- | --- | --- | --- | --- |
 | `mode` | `patrol` | One-review command (`/wachiman review`, `/wachiman detective`, `/wachiman patrol-v2`), then the `mode` input or `WACHIMAN_MODE`, then `.wachiman.yml` at the base commit, then `patrol` | Only `patrol` exists; the retired words read as `patrol` with a notice | When no caller sends a retired word |
 | `WACHIMAN_EXP_PROMPT` | unset (`v2`) | Operator environment only. `v1` or `v2`; anything else is a usage error | `v1` is the rollback to the 1.x prompt, without the ledger; the squad still runs, without ledger claims | When Patrol v2 is measured as the stable default |
-| `WACHIMAN_EXP_ONE_READER` | `finder` for Claude Opus on `claude-code`; off otherwise | Operator environment only. Unset or empty uses the Opus default on the final model; `1`/`true`, `finder` and `code-first` behave as before for every model; `0`/`false` is the off switch, squad included; any other value leaves it off. No effect with `WACHIMAN_EXP_PROMPT=v1`; `WACHIMAN_LENSES` keeps today's behaviour | [One reader](#one-reader) replaces the batches' task and the ledger; the Opus default also raises `ONE_READER_DEFAULTS` and turns the adaptive squad off unless set | When a trial with Sonnet or the output precision says another model gets it; Opus 5.6 enters as Opus without a separate trial |
+| `WACHIMAN_EXP_ONE_READER` | `finder` for Claude Opus and Sonnet 5.6 on `claude-code`; off otherwise | Operator environment only. Unset or empty uses that default on the final model; `1`/`true`, `finder` and `code-first` behave as before for every model; `0`/`false` is the off switch, squad included; any other value leaves it off. No effect with `WACHIMAN_EXP_PROMPT=v1`; `WACHIMAN_LENSES` keeps today's behaviour | [One reader](#one-reader) replaces the batches' task and the ledger; the default also raises `ONE_READER_DEFAULTS` and turns the adaptive squad off unless set | When a trial or the output precision says another model gets it; Opus 5.6 enters as Opus without a separate trial |
 | `WACHIMAN_EXP_ENCLOSING_CODE` | off | Operator environment only; `1` or `true` turns it on. Works with every task of the review call | The prompt carries the rest of the function around each production change, right before the diff | When its trial shows more bugs found, or no gain |
 | `WACHIMAN_EXP_SECOND_LOOK` | off | Operator environment only; `1` or `true` turns it on. Model-agnostic | Runs at most one severe-focused second look on large (>= 1,000 code lines) or high-risk (>= 20 code lines + risk signal) PRs, and adds `<pr-manifest>` to multi-batch prompts | When measured on Validation Bench (Opus 5.5) and `wachiman-41` (Claude 5.6) |
 | `WACHIMAN_EXP_SECOND_LOOK_DEPS` | off | Operator environment only; `1` or `true` turns it on. Model-agnostic | Combines state-machine exits and conditional pinned-dependency source verification in the second look, deferring local read-only dependency dirs out of pass 1 | When measured on Validation Bench (Opus 5.5) and `wachiman-41` (Claude 5.6) |
@@ -215,9 +229,8 @@ opening lines (early returns and guards) and their final lines (tail logic and c
   document it then, with its own decision. History: [record](../research/2026-12-12-k9-units-record.md#history-of-the-mode-setting).
 - **Fix the primary call with a checked hunk ledger, and only three mechanisms.** The omissions happen in
   the single batch call, so the ledger, several claims per hunk, and checked `safe` citations change that
-  call instead of adding calls beside it. This remains the default for Sonnet and every other model where the
-  one reader is not the default; for Claude Opus on `claude-code` the one-reader decision below retires it for
-  that model, as that decision said would happen when it became the default. *Rejected:* mutation proof (no
+  call instead of adding calls beside it. This remains the default for every model where the
+  one reader is not; for Claude Opus and Sonnet 5.6 on `claude-code` the one-reader decision below retires it. *Rejected:* mutation proof (no
   attributed gain, certified two real bugs safe, most of a 2.4 to 3 times cost rise); the `--resume` follow-up
   loop (ran 0 times in 26 reviews); the full experiment variant; the per-site sweep; `Bash` or subagents in
   normal reviews (a read-only reviewer would run code in every consumer's CI; that needs its own decision).
@@ -233,21 +246,26 @@ opening lines (early returns and guards) and their final lines (tail logic and c
   between cost and bugs found (they have no data to choose with); Opus 5.5, the measured pair (superseded);
   Sonnet as the default. *Reopen when:* a trial on pull requests newer than the model's training shows 5.6 with
   the five questions is worse than another choice, or its cost per review is not acceptable to users.
-- **The one reader, with the five questions and no squad, is the default for Claude Opus on `claude-code`.**
+- **The one reader, with the five questions and no squad, is the default for Claude Opus and Sonnet 5.6 on `claude-code`.**
   The 128-pull-request trial
   ([report](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-12-23-validation-bench/results/finder-lean-confirm.md))
   measured `finder` with the adaptive squad off and the raised limits against the engine with its lead and
   specialists, one pass each side: serious bugs found rose from 74 to 98 of 177 (+13.6 points, 95% interval
   +6.7 to +20.2), all bugs from 223 to 316 of 777, strict precision from 45.0% to 46.1%, cost from $232.4 to
   $177.1 (-24%) and comments from 478 to 661 (+38%) on `claude-opus-5-5` at high effort. It replaces the ledger
-  for this model. Sonnet and every other model keep the ledger and today's behaviour because Sonnet 5.5 did not
-  pass the same trial (precision fell 7.7 points). Opus 5.6 gets the default as an Opus model, though it was not
-  measured.
-  *Rejected:* extending it to every model (Sonnet failed the trial); keeping it behind a switch (the owner
+  for these models. Opus 5.6 gets the default as an Opus model, though it was not measured. Sonnet 5.6 gets it from a
+  smaller trial, 40 of those pull requests with a rule written before the run (40 or more of 54 serious bugs, 45% or
+  more strict precision): it found 41 with 47.7%, for $0.98 a review
+  ([report](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-12-23-validation-bench/results/sonnet-5-6-finder-confirm40.md)).
+  That trial has no Sonnet 5.6 run with the ledger and the squad to compare with. The nearest comparison, on 41 pull
+  requests 5.6 has not seen, is 19 against 21 serious bugs ([report](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-12-oss-benchmark/report-wachiman41-main-2026-12-28.md)). Every other model keeps the ledger.
+  *Rejected:* extending it to every model (Sonnet 5.5 failed the trial: precision fell 7.7 points); giving it to the
+  bare `sonnet` alias or to Sonnets after 5.6 (the alias can be any Sonnet, and 5.5 and 5.6 gave opposite results); keeping it behind a switch (the owner
   decided it is the default, and explicit `WACHIMAN_EXP_ONE_READER=0` still turns it off); replacing the squad
   for every one-reader run (the measured pair has no squad; explicit values still win); replacing the ledger
-  everywhere (Sonnet keeps it). *Reopen when:* a newer model's trial fails or beats it, precision falls enough
-  that readers ignore comments, or a Sonnet/other-model trial shows which models should get it. Evidence:
+  everywhere (the other models keep it). *Reopen when:* a newer model's trial fails or beats it, precision falls enough
+  that readers ignore comments, Sonnet 5.6 with the ledger and the squad does better on the same pull requests, or
+  another model's trial shows it should get it. Evidence:
   [report](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-12-23-validation-bench/results/finder-lean-confirm.md).
 - **The finder asks five open questions, with no code clues and no list of shapes.** It found 4 more severe bugs
   than the four passes, for 12 points less precision. *Rejected*, each in a trial of the
@@ -288,7 +306,7 @@ opening lines (early returns and guards) and their final lines (tail logic and c
 - With `finder`, 14 of 43 batches were read twice, 17% of the cost. The prompt asked for `files_reviewed` only for files
   with nothing to flag, so files with a finding looked unread. The one reader now gets `ONE_READER_COVERAGE`
   (`src/prompt-v2.ts`), which asks for both; the saving is not measured yet, and the batches without the one reader keep the old sentence.
-- With `finder`, the squad cost 16% and was the only source of 1 of the 41 severe bugs. The Opus default turns it off, as the figures on
+- With `finder`, the squad cost 16% and was the only source of 1 of the 41 severe bugs. The default turns it off, as the figures on
   128 pull requests above are without it; `WACHIMAN_ADAPTIVE_SQUAD=0` turns it off explicitly, and an explicit `1` keeps it on with the default.
 - With `finder` the five questions are asked over test and doc files too. Those files were half of the diff on the Validation Bench, and none
   of the 130 serious bugs found was reported on one. `code-first` is the answer to that, and its trial has not run.

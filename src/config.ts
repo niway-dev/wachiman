@@ -265,7 +265,7 @@ export interface EngineConfig {
    */
   readDeps: boolean;
   /**
-   * `WACHIMAN_ADAPTIVE_SQUAD` (`1`, `true`, `0`, `false`; unset means on, except off with the Claude Opus one-reader
+   * `WACHIMAN_ADAPTIVE_SQUAD` (`1`, `true`, `0`, `false`; unset means on, except off with the one-reader
    * default), with `WACHIMAN_EXP_LEAD` read as its older name when the first is unset: risk-aware adaptive escalation
    * for `patrol`, skipped when `WACHIMAN_LENSES` selects K9 units. After the review, a deterministic gate picks a tier
    * (light, standard or exhaustive) from the change's risk to the product; only a standard or exhaustive change gets
@@ -317,18 +317,18 @@ export interface EngineConfig {
    */
   expContractTrace: boolean;
   /**
-   * `WACHIMAN_EXP_ONE_READER` (`1`, `true`, `finder`, `code-first`, `0`, `false`; unset means off, except the Claude Opus finder default in
+   * `WACHIMAN_EXP_ONE_READER` (`1`, `true`, `finder`, `code-first`, `0`, `false`; unset means off, except the finder default in
    * `resolveModelDefaults`): experimental. One call reads the whole change in four passes and reports its doubts with their confidence, in
    * place of 1,000-line batches with a hunk ledger. The squad and the verifier stay (docs/features/patrol.md). It also raises the defaults
    * in `ONE_READER_DEFAULTS`; an explicit value of any of them wins. Operator environment only; never read from `.wachiman.yml`. An
    * explicit `0` or `false` is the off switch, any other unknown value leaves it off, and so does `WACHIMAN_EXP_PROMPT=v1`.
    */
   expOneReader: boolean;
-  /** Set when `WACHIMAN_EXP_ONE_READER` was non-empty: its explicit value (including `0` or an unknown one) wins over the Opus default. */
+  /** Set when `WACHIMAN_EXP_ONE_READER` was non-empty: its explicit value (including `0` or an unknown one) wins over the model's default. */
   expOneReaderExplicit?: true;
   /**
-   * `WACHIMAN_EXP_ONE_READER=finder` (today's five questions), or the Claude Opus default: the one reader with `finderTask` (five questions,
-   * every doubt reported) in place of the four passes. It turns `expOneReader` on, with the same limits.
+   * `WACHIMAN_EXP_ONE_READER=finder` (today's five questions), or the default of the models in `asksFiveQuestionsByDefault`: the one
+   * reader with `finderTask` (five questions, every doubt reported) in place of the four passes. It turns `expOneReader` on, with the same limits.
    */
   expFinder: boolean;
   /**
@@ -432,7 +432,7 @@ export const DEFAULT_BATCH_BUDGET_USD = 1.5;
 export const DEFAULT_BATCH_LINES = 1000;
 export const DEFAULT_BATCH_CHARS = 140000;
 /**
- * The defaults `WACHIMAN_EXP_ONE_READER` raises (and the Claude Opus default raises), so that one call can hold a large change and finish it.
+ * The defaults `WACHIMAN_EXP_ONE_READER` raises (and the one-reader default raises), so that one call can hold a large change and finish it.
  * Of the 168 pull requests of the Validation Bench, 158 fit whole in these limits and 134 in the ordinary ones. The timeout stays under the
  * job's 30 minutes.
  */
@@ -478,32 +478,42 @@ const CLAUDE_OPUS_ID = /^(claude-)?opus(-|$)/i;
 /** Whether `model` is a Claude Opus model id (`claude-opus-5-5`) or the bare `opus` alias the engine accepts. */
 export const isClaudeOpusModel = (model: string) => CLAUDE_OPUS_ID.test(model.trim());
 
+const CLAUDE_SONNET_5_6_ID = /^(claude-)?sonnet-5-6(?!\d)/i;
 /**
- * Applies or removes the Claude Opus five-questions default (docs/features/patrol.md, "One reader"). Pure and idempotent; call it
+ * The Claude models that review with the five questions unless the operator says otherwise. Sonnet is named by version: 5.5 failed the
+ * trial 5.6 passed, and the bare `sonnet` alias is whichever Sonnet the installed Claude Code picks (docs/features/patrol.md, "Decisions").
+ */
+export const asksFiveQuestionsByDefault = (model: string) => isClaudeOpusModel(model) || CLAUDE_SONNET_5_6_ID.test(model.trim());
+
+/**
+ * Applies or removes the five-questions default (docs/features/patrol.md, "One reader"). Pure and idempotent; call it
  * wherever `config.model` becomes final.
  */
 export function resolveModelDefaults(config: EngineConfig): EngineConfig {
   if (config.expOneReaderExplicit) return config;
-  const opusDefault =
-    config.provider === "claude-code" && isClaudeOpusModel(config.model) && config.expPrompt !== "v1" && config.lenses === undefined;
+  const fiveQuestions =
+    config.provider === "claude-code" &&
+    asksFiveQuestionsByDefault(config.model) &&
+    config.expPrompt !== "v1" &&
+    config.lenses === undefined;
   const providerTimeoutDefault = DEFAULT_CALL_TIMEOUTS_S[config.provider as keyof typeof DEFAULT_CALL_TIMEOUTS_S] ?? DEFAULT_CALL_TIMEOUT_S;
   return {
     ...config,
-    expOneReader: opusDefault,
-    expFinder: opusDefault,
+    expOneReader: fiveQuestions,
+    expFinder: fiveQuestions,
     expCodeFirst: false,
-    adaptiveSquad: config.adaptiveSquadExplicit ? config.adaptiveSquad : !opusDefault,
-    batchLines: config.batchLinesExplicit ? config.batchLines : opusDefault ? ONE_READER_DEFAULTS.batchLines : DEFAULT_BATCH_LINES,
-    batchChars: config.batchCharsExplicit ? config.batchChars : opusDefault ? ONE_READER_DEFAULTS.batchChars : DEFAULT_BATCH_CHARS,
+    adaptiveSquad: config.adaptiveSquadExplicit ? config.adaptiveSquad : !fiveQuestions,
+    batchLines: config.batchLinesExplicit ? config.batchLines : fiveQuestions ? ONE_READER_DEFAULTS.batchLines : DEFAULT_BATCH_LINES,
+    batchChars: config.batchCharsExplicit ? config.batchChars : fiveQuestions ? ONE_READER_DEFAULTS.batchChars : DEFAULT_BATCH_CHARS,
     batchBudgetUsd: config.batchBudgetUsdExplicit
       ? config.batchBudgetUsd
-      : opusDefault
+      : fiveQuestions
         ? ONE_READER_DEFAULTS.batchBudgetUsd
         : DEFAULT_BATCH_BUDGET_USD,
-    maxTurns: config.maxTurnsExplicit ? config.maxTurns : opusDefault ? ONE_READER_DEFAULTS.maxTurns : DEFAULT_MAX_TURNS,
+    maxTurns: config.maxTurnsExplicit ? config.maxTurns : fiveQuestions ? ONE_READER_DEFAULTS.maxTurns : DEFAULT_MAX_TURNS,
     callTimeoutS: config.callTimeoutExplicit
       ? config.callTimeoutS
-      : opusDefault
+      : fiveQuestions
         ? Math.max(providerTimeoutDefault, ONE_READER_DEFAULTS.callTimeoutS)
         : providerTimeoutDefault,
   };

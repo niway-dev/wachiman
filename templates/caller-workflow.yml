@@ -95,8 +95,8 @@ env:
   # batches are listed as not reviewed.
   # A pull request edits these for its own `review` run, which the trust assumption above
   # accepts.
-  # The batch limits are left to the engine: 1000 lines and $1.5, or 5000 lines and $5 when a
-  # Claude Opus model reviews with the five questions. Uncomment one to pin it.
+  # The batch limits are left to the engine: 1000 lines and $1.5, or 5000 lines and $5 when
+  # Claude Opus or Sonnet 5.6 reviews with the five questions. Uncomment one to pin it.
   # WACHIMAN_BATCH_LINES: 1000
   # WACHIMAN_BATCH_BUDGET_USD: 1.5
   # Seconds one model call may take. Why 900: "Turn cap and call timeout" in Wachiman's docs/configuration.md.

@@ -86,7 +86,7 @@ on:
         type: number
         default: 0.25
       batch_budget_usd:
-        description: Safety fuse, in USD, for one batch (a light docs or test batch costs far less than a code batch; the estimate separates the two). 0 (the default) means not set here, so the engine picks it (1.5, or 5 when a Claude Opus model reviews with the five questions)
+        description: Safety fuse, in USD, for one batch (a light docs or test batch costs far less than a code batch; the estimate separates the two). 0 (the default) means not set here, so the engine picks it (1.5, or 5 when Claude Opus or Sonnet 5.6 reviews with the five questions)
         type: number
         default: 0
       answer_budget_usd:
@@ -109,11 +109,11 @@ on:
         type: number
         default: 3
       batch_lines:
-        description: Changed lines per batch. 0 (the default) means not set here, so the engine picks it (1000, or 5000 when a Claude Opus model reviews with the five questions)
+        description: Changed lines per batch. 0 (the default) means not set here, so the engine picks it (1000, or 5000 when Claude Opus or Sonnet 5.6 reviews with the five questions)
         type: number
         default: 0
       batch_chars:
-        description: Diff characters per batch. 0 (the default) means not set here, so the engine picks it (140000, or 400000 when a Claude Opus model reviews with the five questions)
+        description: Diff characters per batch. 0 (the default) means not set here, so the engine picks it (140000, or 400000 when Claude Opus or Sonnet 5.6 reviews with the five questions)
         type: number
         default: 0
       model:
@@ -153,7 +153,7 @@ on:
         type: string
         default: ""
       max_turns:
-        description: Most agent turns one call may take (Claude Code --max-turns); a call that reaches it is reported, and its files are retried once. 0 (the default) means not set here, so the engine picks it (40, or 80 when a Claude Opus model reviews with the five questions)
+        description: Most agent turns one call may take (Claude Code --max-turns); a call that reaches it is reported, and its files are retried once. 0 (the default) means not set here, so the engine picks it (40, or 80 when Claude Opus or Sonnet 5.6 reviews with the five questions)
         type: number
         default: 0
       call_timeout_s:

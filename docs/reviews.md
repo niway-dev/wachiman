@@ -297,7 +297,7 @@ line a batch prints starts with `batch i/n:`, so lines from batches that overlap
 2. **Order by a risk score.** Each file gets a score from its path, and modules are ordered by
    their highest-scoring file, highest first. Inside a batch, production code comes before tests,
    and tests before documentation.
-3. **Pack.** Files fill a batch until it would pass 1,000 changed lines (5,000 with the [Opus one-reader default](features/patrol.md#one-reader)) or 140,000 (400,000) characters of
+3. **Pack.** Files fill a batch until it would pass 1,000 changed lines (5,000 with the [one-reader default](features/patrol.md#one-reader)) or 140,000 (400,000) characters of
    diff (both settable). A single file over either limit gets a batch of its own; it is not
    split. A module bigger than one batch spans several.
 

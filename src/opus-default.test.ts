@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { isClaudeOpusModel, loadConfig, ONE_READER_DEFAULTS, resolveModelDefaults, type EngineConfig } from "./config";
+import {
+  asksFiveQuestionsByDefault,
+  isClaudeOpusModel,
+  loadConfig,
+  ONE_READER_DEFAULTS,
+  resolveModelDefaults,
+  type EngineConfig,
+} from "./config";
 import { estimateFor, reviewOptionsOf, type ReviewFile } from "./engine";
 import { applyRepoSettings, parseRepoSettings, withoutFileModelAndEffort } from "./repo-settings";
 
@@ -10,7 +17,32 @@ const opts = { where: "the base commit", warn: () => {} };
 const OPUS = "claude-opus-5-5";
 const SONNET = "claude-sonnet-5-5";
 
-describe("the Claude Opus five-questions default", () => {
+const SONNET_5_6 = "claude-sonnet-5-6";
+
+describe("the five-questions default", () => {
+  test("Sonnet 5.6 gets it by version; Sonnet 5.5, the bare alias and later versions do not", () => {
+    for (const model of [SONNET_5_6, "sonnet-5-6", " claude-sonnet-5-6 ", "claude-sonnet-5-6-20261101", "claude-sonnet-5-6[1m]"]) {
+      expect(asksFiveQuestionsByDefault(model)).toBe(true);
+    }
+    for (const model of [SONNET, "sonnet", "claude-sonnet-5-60", "claude-sonnet-5-7", "claude-sonnet-6", "my-claude-sonnet-5-6"]) {
+      expect(asksFiveQuestionsByDefault(model)).toBe(false);
+    }
+    expect(resolve({ WACHIMAN_MODEL: SONNET_5_6 })).toMatchObject({
+      expOneReader: true,
+      expFinder: true,
+      expCodeFirst: false,
+      adaptiveSquad: false,
+      ...ONE_READER_DEFAULTS,
+    });
+    expect(resolve({ WACHIMAN_MODEL: SONNET_5_6, WACHIMAN_EXP_ONE_READER: "0" })).toMatchObject({
+      expOneReader: false,
+      adaptiveSquad: true,
+      batchLines: 1000,
+    });
+    expect(resolve({ WACHIMAN_MODEL: SONNET_5_6, WACHIMAN_ADAPTIVE_SQUAD: "1" })).toMatchObject({ expFinder: true, adaptiveSquad: true });
+    expect(resolve({ WACHIMAN_PROVIDER: "codex", WACHIMAN_MODEL: SONNET_5_6 })).toMatchObject({ expOneReader: false, adaptiveSquad: true });
+  });
+
   test("Opus on claude-code with WACHIMAN_EXP_ONE_READER unset or empty gets finder, raised limits and no squad", () => {
     expect(isClaudeOpusModel(OPUS)).toBe(true);
     expect(isClaudeOpusModel("opus")).toBe(true);
@@ -150,7 +182,7 @@ describe("the Claude Opus five-questions default", () => {
     });
   });
 
-  test("Sonnet, haiku, codex, antigravity and opencode models are unchanged", () => {
+  test("Sonnet 5.5, haiku, codex, antigravity and opencode models are unchanged", () => {
     const cases: Array<{ env: Record<string, string>; timeout: number }> = [
       { env: { WACHIMAN_MODEL: SONNET }, timeout: 900 },
       { env: { WACHIMAN_MODEL: "claude-haiku-5-5" }, timeout: 900 },
@@ -189,7 +221,7 @@ describe("the Claude Opus five-questions default", () => {
     });
   });
 
-  test("a .wachiman.yml that picks Opus turns it on; one that picks Sonnet leaves it off", () => {
+  test("a .wachiman.yml that picks Opus turns it on; one that picks Sonnet 5.5 leaves it off", () => {
     const opus = applyRepoSettings(
       loadConfig({}, () => {}),
       parseRepoSettings(`model: ${OPUS}\n`),

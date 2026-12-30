@@ -13,10 +13,10 @@ where the change is dangerous, and picks the question from the change instead of
 every batch has run, a deterministic gate rates the whole change; a `light` change costs nothing more, and a
 `standard` or `exhaustive` one gets a lead call that names tasks and up to three specialists that check
 them. It is on by default and is not a mode: it runs inside [patrol](patrol.md). The exception is the
-[Claude Opus one-reader default](patrol.md#one-reader): on `claude-code` with a Claude Opus review model the
+[one-reader default](patrol.md#one-reader): on `claude-code` with a Claude Opus or Sonnet 5.6 review model the
 five-question one reader runs without the squad unless the operator set `WACHIMAN_ADAPTIVE_SQUAD` (or
 `WACHIMAN_EXP_LEAD`), which wins. The default engine model is Opus 5.6, so a user who never picks a model
-runs without the squad; Sonnet and every other model keep it on. Evidence and history:
+runs without the squad; every other model, Sonnet 5.5 included, keeps it on. Evidence and history:
 [record](../research/2026-12-12-adaptive-squad-record.md).
 
 ## How it works
@@ -72,7 +72,7 @@ runs without the squad; Sonnet and every other model keep it on. Evidence and hi
 
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
 | --- | --- | --- | --- | --- |
-| `WACHIMAN_ADAPTIVE_SQUAD` | on, except off with the Claude Opus one-reader default unless set | Operator environment only (`WACHIMAN_EXP_LEAD` is the older name); no `.wachiman.yml` key. The Opus default turns it off unless either name is set, and the explicit value wins. Skipped when `WACHIMAN_LENSES` selects K9 units unless `WACHIMAN_EXP_SQUAD_WITH_LENSES=1`; the `repro` unit of `--exec` does not count | The gate runs after the batches, and a risky change gets the lead and specialists. `0` or `false` turns it off | Not planned |
+| `WACHIMAN_ADAPTIVE_SQUAD` | on, except off with the one-reader default unless set | Operator environment only (`WACHIMAN_EXP_LEAD` is the older name); no `.wachiman.yml` key. The one-reader default turns it off unless either name is set, and the explicit value wins. Skipped when `WACHIMAN_LENSES` selects K9 units unless `WACHIMAN_EXP_SQUAD_WITH_LENSES=1`; the `repro` unit of `--exec` does not count | The gate runs after the batches, and a risky change gets the lead and specialists. `0` or `false` turns it off | Not planned |
 | `WACHIMAN_LEAD_MAX_TASKS` | `3` | Operator environment. A positive integer, never above 3 | Lowers the most specialists one pull request may use; a tier's own cap is never raised | Not planned |
 | `WACHIMAN_EXP_SQUAD_WITH_LENSES` | off | Operator environment; `1`/`true` keeps Adaptive Squad alongside `WACHIMAN_LENSES` K9 units | Keeps the squad running when K9 lenses are selected; the default K9-lens skip stays unchanged | When the benchmark probe retires the switch |
 | `WACHIMAN_SQUAD_SPECIALIST_PROVIDER` / `_MODEL` / `_EFFORT` | primary provider, primary model and effort | Operator environment, `wachiman local` only; below it `~/.wachiman/config.json` `roles.squadSpecialist`, never `.wachiman.yml` | Routes specialists to another local provider; see [Role routing](#role-routing) | Not planned |
@@ -124,13 +124,13 @@ and `WACHIMAN_EXP_SQUAD_WITH_LENSES` is not set.
   repositories unprotected until they find the switch). *Reopen when:* the owner rejects the exception
   (switch it off and add a settings key), or measured cost or false positives on `standard` reviews are worse
   than the tier choice justifies.
-- **Off with the Claude Opus one-reader default unless the operator sets it.** The measured pair that made
-  the [five-question one reader the default for Claude Opus](patrol.md#one-reader) ran without the squad
+- **Off with the one-reader default unless the operator sets it.** The measured pair that made
+  the [five-question one reader the default for Claude Opus and Sonnet 5.6](patrol.md#one-reader) ran without the squad
   ([report](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-12-23-validation-bench/results/finder-lean-confirm.md)).
-  The default engine model is Opus 5.6, so a user who never picks a model runs without the squad; Sonnet and
-  every other model keep it on. *Rejected:* running the squad with the default Opus reader (not the measured
-  pair); turning it off for every model (Sonnet keeps it). *Reopen when:* a trial measures the Opus one reader
-  with the squad, or the owner changes the default pair.
+  The default engine model is Opus 5.6, so a user who never picks a model runs without the squad; every
+  other model, Sonnet 5.5 included, keeps it on. *Rejected:* running the squad with the default one reader (not
+  the measured pair); turning it off for every model (the others keep it). *Reopen when:* a trial measures the
+  one reader with the squad, or the owner changes the default pair.
 - **A free gate decides before any call.** *Rejected:* always running the lead (a documentation change would
   pay for a call that answers "nothing to ask"); size as a danger signal (a large mechanical change is not
   risky). Evidence: an ungated lead escalated on 26 of 26 runs
