@@ -39,6 +39,8 @@ const ORDER: Severity[] = ["blocker", "fix", "consider", "info"];
 export const SNIPPET_LINES = 15;
 /** Diff characters, over all cited files, that the prompt holds before it says it cut them. */
 export const VERIFY_DIFF_CHARS = 60_000;
+/** Most reading turns a verifier call may take, so verification stays bounded even on large batch caps. */
+export const VERIFY_MAX_TURNS = 15;
 
 const CITATION = {
   type: "object",

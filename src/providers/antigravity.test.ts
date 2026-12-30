@@ -119,14 +119,15 @@ describe("buildAgyArgs", () => {
 describe("the session settings", () => {
   const settings = buildSettings(["/head", "/scratch"]);
 
-  test("denies the shell, writes, MCP and the network, and keeps every prompt-free path closed", () => {
-    expect(settings.permissions.deny).toEqual(["command(*)", "write_file(*)", "mcp(*)", "execute_url(*)", "read_url(*)"]);
+  test("denies the shell, writes, MCP, the network and unsandboxed mode, and keeps every prompt-free path closed", () => {
+    expect(settings.permissions.deny).toEqual(["command(*)", "write_file(*)", "mcp(*)", "execute_url(*)", "read_url(*)", "unsandboxed(*)"]);
     expect(settings.enableTerminalSandbox).toBe(true);
     expect(settings.allowNonWorkspaceAccess).toBe(false);
     expect(settings.disableSlashCommands).toBe(true);
     expect(settings.agentMode).toBe("");
     expect(settings.toolPermission).toBe("request-review");
     expect(settings.artifactReviewPolicy).toBe("always-proceed");
+    expect(settings.sharedServer).toBe("off");
   });
 
   test("allows reading only the head and the scratch folders", () => {
@@ -760,5 +761,152 @@ describe("getProvider", () => {
   test("refuses a run outside wachiman local: there is no Gemini API route in CI", () => {
     expect(() => getProvider("antigravity", { model: "gemini-4-neon", dryRun: false, effort: "low" })).toThrow(UnknownProviderError);
     expect(() => getProvider("antigravity", { model: "gemini-4-neon", dryRun: false, effort: "low" })).toThrow("only in `wachiman local`");
+  });
+});
+
+const update = (step_index: number, step_type = "tool", state = "DONE", extra: Record<string, unknown> = {}) =>
+  JSON.stringify({ event: "step_update", step_update: { step_index, step_type, state, ...extra } });
+const parallel = [
+  update(1, "agent_response"),
+  ...[2, 3, 4].map((i) => update(i, "tool", "ACTIVE")),
+  update(3),
+  update(3),
+  update(2),
+  update(4),
+].join("\n");
+
+function cappedProvider(close: string, init = '{"event":"init","conversation_id":"c1"}', firstStepExtra: Record<string, unknown> = {}) {
+  const binary = stubBinary(`input=$(cat)
+id=$(${flagValue("--conversation")})
+if [ -z "$id" ]; then
+  echo '${init}'
+  echo '${parallel}'
+  sleep 0.05
+  printf '%s' '{"event":"step_'
+  sleep 0.02
+  echo 'update","step_update":{"step_index":5,"step_type":"agent_response","state":"DONE"${
+    Object.keys(firstStepExtra).length > 0 ? `,${JSON.stringify(firstStepExtra).slice(1, -1)}` : ""
+  }}}'
+  echo '${update(6)}'
+  sleep 0.3
+  exit 1
+fi
+[ "$id" = c1 ] || exit 2
+echo "$input" | grep -q 'Your reading time is over' || exit 3
+echo "$input" | grep -q 'the prompt' && exit 4
+grep -Fq 'read_file(*)' "$(${flagValue("--settings")})" || exit 5
+${close}`);
+  return new AntigravityProvider({ model: "gemini-4-neon", effort: "high", binary });
+}
+
+const capped = {
+  ...request,
+  maxTurns: 1,
+  outputSchema: { type: "object", required: ["findings"], properties: { findings: { type: "array" } } },
+};
+
+describe("Antigravity reading turns and live budget cap", () => {
+  test("resumes after the allowed reading turn including three parallel reads, using cumulative conversation usage", async () => {
+    const result = await cappedProvider(`echo '${SUCCESS_LINE()}'`).run(capped);
+    expect(result.terminalReason).toBe("success");
+    expect(result.structuredOutput).toEqual({ findings: [] });
+    expect(result.turns).toBe(5);
+    expect(result.costKnown).toBe(true);
+    expect(result.usage?.input).toBe(10418);
+    expect(result.costUsd).toBeCloseTo(
+      costOf({ input_tokens: 10418, output_tokens: 589, cache_read_tokens: 8113 }, PRICES["gemini-4-neon"]),
+      10,
+    );
+  });
+
+  test("parallel reads at the cap keep the original answer and accounting", async () => {
+    const binary = stubBinary(`cat >/dev/null
+echo '${parallel}'
+sleep 0.05
+echo '${SUCCESS_LINE()}'`);
+    const result = await new AntigravityProvider({ model: "gemini-4-neon", effort: "high", binary }).run(capped);
+    expect(result.terminalReason).toBe("success");
+    expect(result.turns).toBe(3);
+    expect(result.costKnown).toBe(true);
+  });
+
+  test("retries one schema miss without double-counting cumulative usage", async () => {
+    const result = await cappedProvider(`if [ -f tried ]; then
+echo "$input" | grep -q 'not accepted' || exit 1
+echo '{"event":"result","result":{"status":"SUCCESS","response":"Answer {\\"findings\\":[]}","usage":{"input_tokens":12000,"output_tokens":700,"cache_read_tokens":9000}}}'
+else
+touch tried
+echo '${SUCCESS_LINE().replace('"findings":[]', '"wrong":[]')}'
+fi`).run(capped);
+    expect(result.structuredOutput).toEqual({ findings: [] });
+    expect(result.turns).toBe(6);
+    expect(result.costKnown).toBe(true);
+    expect(result.usage).toEqual({ input: 12000, output: 700, cacheRead: 9000, cacheWrite: 0 });
+  });
+
+  test("enforces maxBudgetUsd on the next reading turn and recovers the answer cleanly", async () => {
+    // 500_000 uncached input tokens at $3/MTok = $1.50, exceeding maxBudgetUsd: 1.0 when turn 2 starts.
+    const result = await cappedProvider(`echo '${SUCCESS_LINE()}'`, '{"event":"init","conversation_id":"c1"}', {
+      usage: { input_tokens: 500_000, output_tokens: 1000, cache_read_tokens: 0 },
+    }).run({ ...capped, maxTurns: 40, maxBudgetUsd: 1.0 });
+    expect(result.terminalReason).toBe("success");
+    expect(result.isError).toBe(false);
+    expect(result.structuredOutput).toEqual({ findings: [] });
+    expect(result.costKnown).toBe(true);
+  });
+
+  test("does not kill a call that reaches maxBudgetUsd if it finishes without another reading turn", async () => {
+    const binary = stubBinary(`cat >/dev/null
+echo '{"event":"init","conversation_id":"c1"}'
+echo '${update(1, "agent_response", "DONE", { usage: { input_tokens: 500_000, output_tokens: 1000, cache_read_tokens: 0 } })}'
+echo '${SUCCESS_LINE()}'`);
+    const result = await new AntigravityProvider({ model: "gemini-4-neon", effort: "high", binary }).run({
+      ...capped,
+      maxTurns: 40,
+      maxBudgetUsd: 1.0,
+    });
+    expect(result.terminalReason).toBe("success");
+    expect(result.structuredOutput).toEqual({ findings: [] });
+  });
+
+  test("reports terminalReason budget and preserves captured step usage when budget recovery fails", async () => {
+    const result = await cappedProvider("exit 1", '{"event":"init","conversation_id":"c1"}', {
+      usage: { input_tokens: 500_000, output_tokens: 1000, cache_read_tokens: 0 },
+    }).run({ ...capped, maxTurns: 40, maxBudgetUsd: 1.0 });
+    expect(result.terminalReason).toBe("budget");
+    expect(result.isError).toBe(true);
+    expect(result.costKnown).toBe(false);
+    expect(result.usage?.input).toBe(500_000);
+    expect(result.costUsd).toBeGreaterThan(1.5);
+  });
+
+  test("failed closings keep the cap", async () => {
+    for (const close of [
+      "exit 1",
+      `echo '${SUCCESS_LINE().replace('"findings":[]', '"wrong":[]')}'`,
+      `echo '${update(1)}'
+echo '${update(2, "model")}'
+echo '${update(3)}'
+sleep 0.3
+echo '${SUCCESS_LINE()}'`,
+    ]) {
+      const result = await cappedProvider(close).run(capped);
+      expect(result.terminalReason).toBe("turns");
+      expect(result.structuredOutput).toBeUndefined();
+    }
+  });
+
+  test("needs time, a schema and an id to resume", async () => {
+    for (const [req, init] of [
+      [{ ...capped, timeoutMs: 5000 }, undefined],
+      [{ ...capped, outputSchema: undefined }, undefined],
+      [capped, '{"event":"init"}'],
+    ] as const) {
+      expect((await cappedProvider("kill -TERM $$", init).run(req)).terminalReason).toBe("turns");
+    }
+  });
+
+  test("an interrupt while closing stops the review", async () => {
+    for (const signal of ["INT", "TERM"]) await expect(cappedProvider(`kill -${signal} $$`).run(capped)).rejects.toThrow(`SIG${signal}`);
   });
 });

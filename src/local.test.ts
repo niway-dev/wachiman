@@ -1116,8 +1116,18 @@ JSON
       expect(JSON.parse(out.stdout).findings.length).toBeGreaterThan(0);
     }, 60_000);
 
-    test("the effort is picked from the size of the change and logged, and the model slug carries it", () => {
+    test("defaults to high effort and carries the slug without auto-sizing", () => {
       const { out, read } = run();
+      expect(out.code).toBe(0);
+      expect(out.stderr).not.toContain("(auto:");
+      for (const call of (read("calls") ?? "").split("\n").filter(Boolean)) {
+        expect(call).toContain("--model gemini-4-neon-high");
+        expect(call).toContain("--effort high");
+      }
+    }, 60_000);
+
+    test("WACHIMAN_EFFORT=auto picks the effort from the size of the change and logs it", () => {
+      const { out, read } = run({ WACHIMAN_EFFORT: "auto" });
       expect(out.code).toBe(0);
       expect(out.stderr).toContain("effort: low (auto: small PR, 4 production lines)");
       for (const call of (read("calls") ?? "").split("\n").filter(Boolean)) {
@@ -1126,7 +1136,7 @@ JSON
       }
     }, 60_000);
 
-    test("a concrete WACHIMAN_EFFORT turns the automatic effort off", () => {
+    test("a concrete WACHIMAN_EFFORT overrides the default effort", () => {
       const { out, read } = run({ WACHIMAN_EFFORT: "xhigh" });
       expect(out.code).toBe(0);
       expect(out.stderr).not.toContain("effort: xhigh (auto");

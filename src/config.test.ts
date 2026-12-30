@@ -982,11 +982,18 @@ describe("effort: auto", () => {
     expect(warnings).toEqual([]);
   });
 
-  test("the Antigravity, OpenCode and Codex providers default to auto in a local run, and Claude Code keeps high", () => {
+  test("the OpenCode and Codex providers default to auto in a local run, and Claude Code and Antigravity keep high", () => {
     expect(local({ WACHIMAN_PROVIDER: "antigravity" }).config).toMatchObject({
-      effortAuto: true,
+      effort: "high",
+      effortSource: "default",
       model: "gemini-4-neon",
       verifierModel: "gemini-4-neon",
+    });
+    expect(local({ WACHIMAN_PROVIDER: "antigravity" }).config.effortAuto).toBeUndefined();
+    expect(local({ WACHIMAN_PROVIDER: "antigravity", WACHIMAN_EFFORT: "auto" }).config).toMatchObject({
+      effort: "medium",
+      effortSource: "env",
+      effortAuto: true,
     });
     expect(local({}).config).toMatchObject({ effort: "high", effortSource: "default" });
     expect(local({}).config.effortAuto).toBeUndefined();
@@ -998,7 +1005,7 @@ describe("effort: auto", () => {
     });
   });
 
-  test("a concrete WACHIMAN_EFFORT turns the Antigravity default off", () => {
+  test("a concrete WACHIMAN_EFFORT overrides the Antigravity default", () => {
     const { config } = local({ WACHIMAN_PROVIDER: "antigravity", WACHIMAN_EFFORT: "xhigh" });
     expect(config).toMatchObject({ effort: "xhigh", effortSource: "env" });
     expect(config.effortAuto).toBeUndefined();

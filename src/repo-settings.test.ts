@@ -1016,9 +1016,19 @@ describe("effort: auto in .wachiman.yml", () => {
     expect(config.effortAuto).toBeUndefined();
   });
 
-  test("a concrete file effort replaces an auto the Antigravity default had turned on", () => {
-    const config = applyRepoSettings(explicitConfig({ WACHIMAN_PROVIDER: "antigravity" }), { effort: "high" }, { ...opts(), local: true });
+  test("a concrete file effort replaces an auto the Codex default had turned on", () => {
+    const config = applyRepoSettings(explicitConfig({ WACHIMAN_PROVIDER: "codex" }), { effort: "high" }, { ...opts(), local: true });
     expect(config).toMatchObject({ effort: "high", effortSource: "file" });
+    expect(config.effortAuto).toBeUndefined();
+  });
+
+  test("a concrete file effort overrides the Antigravity high default", () => {
+    const config = applyRepoSettings(
+      explicitConfig({ WACHIMAN_PROVIDER: "antigravity" }),
+      { effort: "medium" },
+      { ...opts(), local: true },
+    );
+    expect(config).toMatchObject({ effort: "medium", effortSource: "file" });
     expect(config.effortAuto).toBeUndefined();
   });
 

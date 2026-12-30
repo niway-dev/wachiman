@@ -249,6 +249,7 @@ import {
   selectCandidates,
   tierWord,
   VERIFY_SCHEMA,
+  VERIFY_MAX_TURNS,
   verifySchema,
   verificationSegment,
   sectionOf,
@@ -6123,6 +6124,7 @@ async function verifyFindings(
             {
               ...options,
               model,
+              maxTurns: Math.min(options.maxTurns, VERIFY_MAX_TURNS),
               callTimeoutS: adapter === deps.provider ? options.callTimeoutS : (options.verify.callTimeoutS ?? options.callTimeoutS),
             },
             ctx.headDir,

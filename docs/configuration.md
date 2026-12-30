@@ -289,13 +289,13 @@ How values are read:
 How it is read:
 
 - The effort is always explicit. Leaving it unset does not keep a model or CLI default: the engine
-  uses `high` (and `auto` in `wachiman local` on Codex, Antigravity and OpenCode) and passes it to
+  uses `high` (and `auto` in `wachiman local` on Codex and OpenCode) and passes it to
   the provider on every call.
 - The engine checks only the five names above; each adapter may clamp the value to what its model accepts (Antigravity, OpenCode and Codex do). A value outside the list is a usage error: the run stops before any call with
   `WACHIMAN_EFFORT must be one of low, medium, high, xhigh, max, got "…".` and exit 2. There
   is no silent fallback to `high`. Case matters: `High` is rejected.
 - A set but empty variable counts as unset, so an empty `effort` input means the file's `effort`, else `high`.
-- `auto` is also accepted, by `WACHIMAN_EFFORT` and by `effort` in `.wachiman.yml`, in `wachiman local` (and `wachiman loop`) only: the effort is then picked from the size and risk of the change (`low`, `medium` or `high`, and the verifier's) and logged on stderr. Antigravity, OpenCode and Codex use it when nothing else is set. `wachiman ask` keeps `medium` silently; in CI / non-local runs `auto` falls back to `high` with a warning. See [Antigravity](providers/antigravity.md#adaptive-effort-effort-auto) and [OpenCode](providers/opencode.md#models-variants-effort-and-cost).
+- `auto` is also accepted, by `WACHIMAN_EFFORT` and by `effort` in `.wachiman.yml`, in `wachiman local` (and `wachiman loop`) only: the effort is then picked from the size and risk of the change (`low`, `medium` or `high`, and the verifier's) and logged on stderr. OpenCode and Codex use it when nothing else is set. `wachiman ask` keeps `medium` silently; in CI / non-local runs `auto` falls back to `high` with a warning. See [Antigravity](providers/antigravity.md#adaptive-effort-effort-auto) and [OpenCode](providers/opencode.md#models-variants-effort-and-cost).
 - Claude Code accepts `--effort` from version 2.1.72 (per a comment in the adapter). The workflow's
   pinned `claude_code_version` is newer; if you run the CLI yourself, use at least that version.
 

@@ -17,7 +17,7 @@ import { requestPromptText, type ProviderAdapter, type ProviderRequest, type Pro
 import { validate } from "../test/support/json-schema";
 import { loadConfig } from "./config";
 import { explicitConfig } from "./test-config";
-import { VERIFY_COMMENT_RULE } from "./verify";
+import { VERIFY_COMMENT_RULE, VERIFY_MAX_TURNS } from "./verify";
 
 // docs/features/verify.md and docs/research/2026-12-12-verify-record.md: the verifier through the review core, with a fake provider. One test per
 // verifier acceptance check in docs/research/2026-12-12-cli-and-accounts-design-record.md ("Acceptance criteria it set").
@@ -507,6 +507,18 @@ describe("the verifier through the review core", () => {
     expect(verifier.requests).toHaveLength(0);
     expect(result.verification).toMatchObject({ status: "nothing", costUsd: 0, entries: [] });
     expect(result.findings.map((f) => f.verification.status)).toEqual(["unverified", "unverified"]);
+  });
+
+  test("the verifier caps maxTurns at VERIFY_MAX_TURNS and honors a lower configured cap", async () => {
+    const provider = new FakeProvider([batch([finding({})])]);
+    const verifier = new FakeProvider([asVerifier([])]);
+    await reviewChange(branchInput(), options({ maxTurns: 40 }), deps(provider, verifier).deps);
+    expect(verifier.requests[0].maxTurns).toBe(VERIFY_MAX_TURNS);
+
+    const provider2 = new FakeProvider([batch([finding({})])]);
+    const verifier2 = new FakeProvider([asVerifier([])]);
+    await reviewChange(branchInput(), options({ maxTurns: 8 }), deps(provider2, verifier2).deps);
+    expect(verifier2.requests[0].maxTurns).toBe(8);
   });
 
   test("the config setting reaches the options, and without a graph the verifier prompt has none", async () => {

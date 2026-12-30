@@ -509,7 +509,7 @@ export function resolveModelDefaults(config: EngineConfig): EngineConfig {
   };
 }
 /** The providers whose effort is `auto` when nothing sets it. */
-export const AUTO_EFFORT_PROVIDERS: readonly string[] = ["codex", "antigravity", "opencode", "opencode-free"];
+export const AUTO_EFFORT_PROVIDERS: readonly string[] = ["codex", "opencode", "opencode-free"];
 /** Providers that need a longer default per-call wall-clock limit than `DEFAULT_CALL_TIMEOUT_S`. */
 export const DEFAULT_CALL_TIMEOUTS_S: Partial<Record<(typeof PROVIDER_NAMES)[number], number>> = {
   opencode: 1800,

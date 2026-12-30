@@ -77,7 +77,7 @@ describe("applyAdaptiveEffort", () => {
     return { provider, seen };
   };
   const autoConfig = (env: Record<string, string> = {}) =>
-    loadConfig({ WACHIMAN_PROVIDER: "antigravity", ...env }, () => {}, { local: true });
+    loadConfig({ WACHIMAN_PROVIDER: "antigravity", WACHIMAN_EFFORT: "auto", ...env }, () => {}, { local: true });
 
   test("leaves a config that did not ask for auto untouched and logs nothing", () => {
     const config = loadConfig({}, () => {}, { local: true });

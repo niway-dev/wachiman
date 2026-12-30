@@ -11,9 +11,10 @@ Antigravity CLI (`agy`) once per batch, so a Gemini model reads the change. Defa
 > Gemini API provider is a separate, later adapter; that is why this one is named for the CLI and
 > not for the vendor.
 
-> **Verified against `agy` 1.5.32 on Linux.** `agy models` slug format (`gemini-4-neon-low`, etc.),
+> **Verified against `agy` 1.6.4 on Linux.** `agy models` slug format (`gemini-4-neon-low`, etc.),
 > headless `stream-json` input/output, session `--settings` read permissions, `structured_output`,
-> `hunk_ledger`, token/cache accounting, and `effort: auto` were exercised end-to-end on a signed-in
+> `hunk_ledger`, reading-turn cap with `SIGKILL` + `--conversation` resume, and cumulative
+> `result.usage` accounting on resumed conversations were exercised end-to-end on a signed-in
 > `agy` session.
 
 Requirements: the `agy` binary on the `PATH` and a signed-in session (`agy` once, interactively).
@@ -54,19 +55,43 @@ and bare `RESOURCE_EXHAUSTED` get one retry after a backoff. Synthetic tests als
 `RESOURCE_EXHAUSTED` with a quota reset in hours or days, which counts as `billing`.
 These errors were not captured live.
 
+## Reading turns and live budget cap
+
+When a request sets `maxTurns`, Wachiman counts one reading turn for each group of tool steps
+between completed `agent_response` or `model` steps. Three parallel reads count as one turn
+toward the cap and three tool steps in the usage report. A failed read counts too. The cap is
+reached when the model starts one more reading turn than `maxTurns`, so a call that answers
+after its last allowed reading turn finishes as usual. The adaptive squad passes 10 (lead) or
+18 (specialist) turns, and the verifier passes at most 15 turns (`VERIFY_MAX_TURNS`).
+
+Wachiman also accumulates the per-step `usage` reported on `step_update` events (`agent_response`
+`DONE`). When the call's estimated API-equivalent cost reaches `maxBudgetUsd` and the model
+starts another reading turn, Wachiman stops the call (`EBUDGETLIMIT`) through the same recovery
+path; a call that finishes without starting another read completes normally.
+
+At either cap Wachiman kills the child. With a schema, an `init` conversation ID and more than
+20 seconds left, it asks for the answer through `--conversation <id>`. The closing prompt does
+not repeat the diff, and the settings deny `read_file(*)`. A successful reply that misses the
+schema gets one more attempt if time permits. Each attempt stops at its second reading turn, and
+all processes share the original deadline. Verified live on `agy` 1.6.4: `result.usage` on a
+resumed conversation is cumulative across the whole conversation, so Wachiman replaces (never
+adds) the recorded usage on each resume and keeps `costKnown: true`. If recovery fails, the
+captured per-step usage from the killed process is retained with `costKnown: false` and
+`terminalReason` `"turns"` or `"budget"`. An interrupt at any point stops the review.
+
 ## Why it is hardened differently
 
 Like Codex, `agy` has no read-only tool list; the model reads and the settings file closes the rest.
 
 | Measure | How | What it stops |
 | --- | --- | --- |
-| Session settings | A per-call `--settings` file denies `command(*)`, `write_file(*)`, `mcp(*)`, `execute_url(*)` and `read_url(*)`, and allows `read_file` only for the head and the extra directories | Shell, writes, MCP tools and the network |
+| Session settings | A per-call `--settings` file sets `sharedServer: "off"`, denies `command(*)`, `write_file(*)`, `mcp(*)`, `execute_url(*)`, `read_url(*)` and `unsandboxed(*)`, and allows `read_file` only for the head and the extra directories | Shell, writes, MCP tools, URL fetches, unsandboxed mode and shared-server attachment |
 | Sandbox | `--sandbox`, `--disable-slash-commands` | Terminal escapes; user slash commands |
 | Start outside the head | The working directory is a fresh empty scratch directory; the prompt names the head's absolute path | Project config, skills and `AGENTS.md` loading from the reviewed branch |
 | Allowlisted environment | `PATH`, `HOME`, `TMPDIR`, `TERM`, `LANG`, `LC_*`, `CI`, `GITHUB_ACTIONS`, the `XDG_*` base/runtime directories, `DBUS_SESSION_BUS_ADDRESS`, `SSH_CONNECTION`/`SSH_CLIENT`/`SSH_TTY`, and the Windows basics on Windows | `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GH_TOKEN`, `SSH_AUTH_SOCK`, proxies, `NODE_OPTIONS` |
 | No web fetch | A request for `webfetch` is refused before the call, as in Codex | Network |
 | Key in output | `leaksSecret`: any `AIza…` key shape, and the exact `GEMINI_API_KEY` and `GOOGLE_API_KEY` values (and their obfuscated forms) | Posting a key |
-| Time limit | `WACHIMAN_CALL_TIMEOUT_S` per call, then `SIGKILL`; `--print-timeout` is set to five seconds more | A call that never ends; there is no turn cap or dollar cap |
+| Turn, budget and time limits | Live reading-turn cap (`WACHIMAN_MAX_TURNS`), live per-call budget cap (`maxBudgetUsd`), and `WACHIMAN_CALL_TIMEOUT_S` (`SIGKILL`; `--print-timeout` +5s) | Runaway reading loops or calls that never end |
 
 The `XDG_*` variables and `DBUS_SESSION_BUS_ADDRESS` are passed because `agy` uses them to reach its
 config and desktop keyring on Linux; `SSH_CONNECTION`/`SSH_CLIENT`/`SSH_TTY` preserve `agy`'s SSH
@@ -104,9 +129,10 @@ reports an unknown cost.
 
 ## Adaptive effort (`effort: auto`)
 
-On the Antigravity provider the effort is chosen from the change when you set none. The same rule
-works for every provider: `WACHIMAN_EFFORT=auto`, or `effort: auto` in `.wachiman.yml`, in
-`wachiman local`. The rule is deterministic (`src/adaptive-effort.ts`) and reads only the changed
+Antigravity defaults to `high` (verifier `medium`), matching Claude Code: short production diffs
+often change flags or cross-file contracts where `low` effort misses High-severity bugs. You can
+still opt into size-based effort with `WACHIMAN_EFFORT=auto`, or `effort: auto` in `.wachiman.yml`,
+in `wachiman local`. The rule is deterministic (`src/adaptive-effort.ts`) and reads only the changed
 files:
 
 | Tier | When | Review effort | Verifier effort |
@@ -139,7 +165,8 @@ Limits:
 ## What is not covered
 
 - The footer's estimate note still reads "Claude subscription"; the wording is shared with Codex.
-- `agy` may have more tools than the ones the settings name. The deny list closes the ones known
-  today; a new tool kind needs a new entry.
+- `agy`'s `settings.json` permission grammar (`command`, `read_file`, `write_file`, `read_url`,
+  `execute_url`, `mcp`, `unsandboxed`) does not cover `search_web` or `invoke_subagent` in
+  `agy` 1.6.4 (verified live: rules with other names are ignored by the CLI).
 - `wachiman doctor` still checks the Claude profile even when `WACHIMAN_PROVIDER=antigravity` is set
   (settings prints the Antigravity model/effort default, while `profile`/`auth` check `claude`).
