@@ -23,7 +23,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { wachimanHome } from "../accounts/config";
 import { UsageError } from "../config";
 
-export const SKILL_NAMES = ["wachiman-review", "wachiman-loop", "wachiman-audit"] as const;
+export const SKILL_NAMES = ["wachiman-review", "wachiman-loop", "wachiman-audit", "wachiman-eval"] as const;
 export const MARKER_FILE = ".wachiman-skill.json";
 
 export interface SkillsOptions {
@@ -45,7 +45,7 @@ interface SkillInstallMarker {
 
 export interface SkillsDeps {
   userHome?: string;
-  /** The directory that holds `wachiman-review/`, `wachiman-loop/` and `wachiman-audit/`. */
+  /** The directory that holds `wachiman-review/`, `wachiman-loop/`, `wachiman-audit/` and `wachiman-eval/`. */
   sourceDir?: string;
   version?: string;
   now?: () => Date;

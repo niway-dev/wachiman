@@ -87,6 +87,7 @@ describe.skipIf(!npm)("npm pack --json", () => {
     expect(files.some((f) => f.startsWith("skills/wachiman-review/"))).toBe(true);
     expect(files.some((f) => f.startsWith("skills/wachiman-loop/"))).toBe(true);
     expect(files.some((f) => f.startsWith("skills/wachiman-audit/"))).toBe(true);
+    expect(files.some((f) => f.startsWith("skills/wachiman-eval/"))).toBe(true);
     expect(files).toContain("templates/wachiman-review-caller.yml");
     expect(files).toContain("templates/wachiman-pr-template-caller.yml");
   });

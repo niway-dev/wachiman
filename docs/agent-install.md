@@ -207,7 +207,7 @@ from the `init` commands (and keep the other). In local mode there is no workflo
 - **Agent pointer** (drop `--no-agent-pointer`): two lines between `<!-- wachiman:begin -->` and
   `<!-- wachiman:end -->` in `AGENTS.md` or `CLAUDE.md` (a new `AGENTS.md` if neither exists). It
   tells agents that reviews use the `wachiman-loop` skill, so **also run `wachiman skills install`**
-  when you write it. That command copies three skills into `~/.agents/skills` and each Claude Code
+  when you write it. That command copies four skills into `~/.agents/skills` and each Claude Code
   config directory, outside the repository; say so in the plan.
 - **PR description template** (replace `--no-pr-template` with `--pr-template`): installs
   `.github/pull_request_template.md` and can adopt an existing one, with a backup.

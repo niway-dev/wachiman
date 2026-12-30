@@ -880,7 +880,7 @@ const SKILLS_ENV: readonly Row[] = [HOME_ENV, ["CLAUDE_CONFIG_DIR", "Its skills 
 const skillsPage: Page = {
   usage: skillsUsage,
   summary:
-    "Copy the wachiman-review, wachiman-loop and wachiman-audit agent skills into ~/.agents/skills and each Claude Code config directory, or remove the copies it marked. Never touches ~/.wachiman.",
+    "Copy the wachiman-review, wachiman-loop, wachiman-audit and wachiman-eval agent skills into ~/.agents/skills and each Claude Code config directory, or remove the copies it marked. Never touches ~/.wachiman.",
   options: [
     ["--dir <path>", "Add a skills directory of your own; may repeat"],
     ["--json", "install only: print wachiman.skills/1"],
@@ -1190,7 +1190,7 @@ const memoryPage: Page = {
   },
 };
 
-const evalDocs = `${DOCS}/cli.md`;
+const evalDocs = `${DOCS}/cli.md#eval`;
 const evalExit: readonly Row[] = [
   ["0", "Done, including --dry-run, --help, or a budget-stopped run"],
   ["1", "A run, provider or database error"],

@@ -189,21 +189,21 @@ To go back to stable 1.x, run `npm i -g wachiman@latest` (or `bun add -g wachima
 
 ### From a clone (unreleased source, and the agent skills)
 
-Install the global `wachiman` command, and the `wachiman-review`, `wachiman-loop` and `wachiman-audit` agent
-skills, once from your clone (not from a temporary worktree):
+Install the global `wachiman` command, and the `wachiman-review`, `wachiman-loop`, `wachiman-audit` and
+`wachiman-eval` agent skills, once from your clone (not from a temporary worktree):
 
 ```sh
-scripts/install-local.sh              # links ~/.local/bin/wachiman and the three skills; --uninstall removes them
+scripts/install-local.sh              # links ~/.local/bin/wachiman and the four skills; --uninstall removes them
 ```
 
-It links `bin/wachiman` into `~/.local/bin` (put that on your `PATH`) and the three skills into
+It links `bin/wachiman` into `~/.local/bin` (put that on your `PATH`) and the four skills into
 `~/.agents/skills` and every Claude Code config directory (`~/.claude`, `~/.claude-*`,
 `$CLAUDE_CONFIG_DIR`). It never touches `~/.wachiman`, replaces only its own symlinks, and moves
 any other file it finds to `~/.local/state/wachiman-install/backup/<timestamp>/`.
 
 That script is for contributors: the links point into your clone. Whoever runs Wachiman from a
 package runs `wachiman skills install` instead. From a clone, run `bun src/cli.ts skills install`,
-which is the same command. It copies the three skills (`wachiman-review`, `wachiman-loop`, `wachiman-audit`) into the same directories (it does not install
+which is the same command. It copies the four skills (`wachiman-review`, `wachiman-loop`, `wachiman-audit`, `wachiman-eval`) into the same directories (it does not install
 the command), refuses anything under `~/.wachiman`, marks every copy it makes, leaves any copy
 without that marker (or with edits) in place with a warning, and `wachiman skills uninstall` removes
 only the marked copies. See [`skills`](cli.md#skills).
@@ -515,8 +515,12 @@ uses the GitHub modes and never reviews the code itself. Its sibling
 reports, or judges a finding wrong with a reason, and calls the next round (never to make it converge). A third skill,
 [`skills/wachiman-audit`](../skills/wachiman-audit/SKILL.md), compares Wachiman's posted findings with
 CodeRabbit's or Pullfrog's on the same commits, through `scripts/pair.ts` in
-[wachiman-benchmarks](https://github.com/niway-dev/wachiman-benchmarks). `wachiman skills install`
-copies all three (see section 3). To link them by hand from a clone instead, link each folder into your
+[wachiman-benchmarks](https://github.com/niway-dev/wachiman-benchmarks). A fourth,
+[`skills/wachiman-eval`](../skills/wachiman-eval/SKILL.md), builds and runs a multi-model eval on past
+repository bugs: it mines cases, previews cost with `eval run --dry-run`, compares models and rules
+on `dev`, tunes `.github/wachiman.md`, `.wachiman/memory/` and `.wachiman.yml` against cached cells,
+and keeps the holdout blind. `wachiman skills install`
+copies all four (see section 3). To link them by hand from a clone instead, link each folder into your
 agent's skills directory and set `WACHIMAN_DIR` to this clone:
 
 ```sh
