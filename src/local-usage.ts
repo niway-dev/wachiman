@@ -6,10 +6,7 @@ import type { ProviderAdapter } from "./providers/types";
 import { GIT_BASE_ARGS, gitEnv, spawnGit, type GitResult, type GitRunner } from "./evidence.ts";
 import type { RunEnd, RunStart, UsageStore } from "./usage/types.ts";
 
-export interface UsageContext {
-  command: "loop";
-  round: number;
-}
+export type UsageContext = { command: "loop"; round: number } | { command: "eval"; repoDir?: string };
 
 // Usage log record, "How a run is recorded", step 1.
 const STORE = "./usage/store.ts";

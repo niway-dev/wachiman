@@ -69,6 +69,7 @@ import {
   reviewOptionsOf,
   splitUnreviewable,
   type CallLimits,
+  type InstructionFile,
   type ReviewFile,
   type ReviewInput,
   type ReviewResult,
@@ -78,6 +79,7 @@ import type { ReviewEstimate } from "./estimate";
 import { spawnGit } from "./evidence";
 import { checkExecConsent, EXEC_ALLOWED_BASH_PATTERNS } from "./exec/sandbox";
 import { personalSourceFor } from "./memory/personal";
+import type { MemorySource } from "./memory/load";
 import { assertReviewInputFormat, NO_V1_DISTRIBUTED, REVIEW_INPUT_V2 } from "./formats";
 import {
   applyRepoSettings,
@@ -586,12 +588,31 @@ const short = (sha: string) => sha.slice(0, 7);
 /** The start line of the `commit` and `from` modes: "the empty tree (a root commit)" or the short sha. */
 const startText = (refs: LocalRefs) => (refs.baseRef === EMPTY_TREE_LABEL ? `${EMPTY_TREE_LABEL} (a root commit)` : short(refs.mergeBase));
 
+/** Eval seams: overlay instructions, memory, settings, and opt out of failover, history and telemetry. */
+export interface LocalEvalMode {
+  instructionsOverride?: "none" | "base" | { files: InstructionFile[] };
+  memoryOverride?: "off" | "base" | MemorySource;
+  settingsOverride?: "base" | { settings: RepoSettings };
+}
+
+/** What the final review attempt produced, reported once through `LocalDeps.onResult`. */
+export interface LocalResultInfo {
+  result: ReviewResult;
+  resolvedConfig: EngineConfig;
+  actualProviders: { primary: string; verifier?: string; squadSpecialist?: string; k9?: Record<string, string> };
+  exitCode: number;
+}
+
 /** Seams for tests: the `claude` probes of the confirmation, and the provider factory. */
 export interface LocalDeps {
   spawn?: SpawnFn;
   getProvider?: typeof defaultGetProvider;
   /** What the usage log says was spent today (UTC), for `WACHIMAN_LOCAL_DAILY_BUDGET_USD`; undefined when unreadable. Tests pass their own. */
   spentToday?: (env: Record<string, string | undefined>) => Promise<number | undefined>;
+  /** Set by the eval runner: no stored roles or fallback, no telemetry, no history, no personal memory. */
+  evalMode?: LocalEvalMode;
+  /** Called once for the final attempt whenever a `ReviewResult` was produced. */
+  onResult?: (info: LocalResultInfo) => void;
 }
 
 /** What a local command settles before any call: the settings, the account and the providers. */
@@ -623,8 +644,16 @@ export function withLocalSettings(
   scope: SettingsScope,
   stderr: (line: string) => void,
   resolved?: ResolvedRefs,
+  settingsOverride?: RepoSettings,
 ): EngineConfig {
   if (!wantsRepoSettings(config)) return resolveModelDefaults(config);
+  if (settingsOverride !== undefined) {
+    const where = "the eval settings override";
+    const next = applyRepoSettings(config, settingsOverride, { where, warn: stderr, local: true });
+    const note = fileSettingsNote(next, where);
+    if (note) stderr(`settings: ${note}`);
+    return next;
+  }
   const sha = localSettingsCommit(repoDir, scope, undefined, resolved);
   if (sha === undefined) return resolveModelDefaults(config);
   const where = `${scope.inputBase !== undefined ? "the input's base" : scope.workingTree ? "HEAD" : "the merge-base"} ${short(sha)}`;
@@ -947,6 +976,7 @@ export function openLocalSession(p: {
 }): LocalSession {
   const { env, repoDir, deps } = p;
   const reviewRoles = p.reviewRoles === true;
+  const evalMode = deps.evalMode !== undefined;
   // Non-review sessions tolerate a bad config home; see docs/features/accounts.md ("Gotchas").
   const storedConfig = (() => {
     try {
@@ -989,13 +1019,14 @@ export function openLocalSession(p: {
       ? fallbackEnv
       : { ...fallbackEnv, WACHIMAN_PROVIDER: fallbackRun.provider, WACHIMAN_MODEL: fallbackRun.model, WACHIMAN_EFFORT: fallbackRun.effort };
   const warnings: string[] = [];
-  const verifierFromConfig = reviewRoles && !verifierRoleInEnv(loadEnv) && storedConfig?.roles?.verifier !== undefined;
+  const verifierFromConfig = !evalMode && reviewRoles && !verifierRoleInEnv(loadEnv) && storedConfig?.roles?.verifier !== undefined;
   const fromEnv = loadConfig(loadEnv, (line) => warnings.push(line), {
     local: true,
     ...(verifierFromConfig ? { verifierFromConfig: true } : {}),
   });
-  const rolesStoredConfig =
-    fallbackRun !== undefined && fallbackRun.previousProvider !== fallbackRun.provider && storedConfig !== undefined
+  const rolesStoredConfig = evalMode
+    ? undefined
+    : fallbackRun !== undefined && fallbackRun.previousProvider !== fallbackRun.provider && storedConfig !== undefined
       ? { ...storedConfig, providers: [...new Set([...(storedConfig.providers ?? []), fallbackRun.previousProvider])] }
       : storedConfig;
   const resolvedRoles: ResolvedLocalRoles = reviewRoles
@@ -1005,15 +1036,20 @@ export function openLocalSession(p: {
     if (resolvedRoles.config.verify && line.startsWith("Verification stays off:")) continue;
     p.stderr(line);
   }
-  const fallback = fallbackRun === undefined ? resolvedRoles.fallback : undefined;
+  const fallback = evalMode || fallbackRun !== undefined ? undefined : resolvedRoles.fallback;
   // `--verify` / `--no-verify` before the file is read: the file's `verifier_model` is read only for a run that verifies.
-  const baseConfig: EngineConfig = p.verify === undefined ? resolvedRoles.config : { ...resolvedRoles.config, verify: p.verify };
+  const resolvedBase: EngineConfig = p.verify === undefined ? resolvedRoles.config : { ...resolvedRoles.config, verify: p.verify };
+  const baseConfig: EngineConfig = evalMode ? { ...resolvedBase, onProviderUnavailable: "fail" } : resolvedBase;
+  const settingsOverride =
+    deps.evalMode?.settingsOverride !== undefined && deps.evalMode.settingsOverride !== "base"
+      ? deps.evalMode.settingsOverride.settings
+      : undefined;
   const roleProviders = roleProvidersOf(baseConfig, reviewRoles);
   const profileFlag =
     fallbackRun !== undefined && fallbackRun.provider !== "claude-code" && !roleProviders.includes("claude-code") ? undefined : p.profile;
   const kind = localProviderAllowed(baseConfig.provider, env, { ...p, profile: profileFlag, roleProviders });
   const loaded = withRankerFlag(
-    withLocalSettings(withContextGraphFlag(baseConfig, p.contextGraph), repoDir, p.scope ?? {}, p.stderr, p.resolved),
+    withLocalSettings(withContextGraphFlag(baseConfig, p.contextGraph), repoDir, p.scope ?? {}, p.stderr, p.resolved, settingsOverride),
     p.ranker,
   );
   // A person ran it: no automatic ceiling (decision 14).
@@ -1024,6 +1060,7 @@ export function openLocalSession(p: {
   };
   // The model is final here (docs/features/patrol.md, "One reader").
   config = resolveModelDefaults(config);
+  if (evalMode) config = { ...config, onProviderUnavailable: "fail" };
   const primaryProvider = config.provider as ProviderName;
   const verifierRoleProvider: ProviderName | undefined = config.verify
     ? ((config.verifierProvider ?? config.provider) as ProviderName)
@@ -1298,6 +1335,8 @@ export function localScopeInput(p: {
   /** True for `wachiman ask`: it is not a review, so a missing `.wachiman.yml` gets no notice. */
   quietMissingSettings?: boolean;
   prompt?: OwnPromptSetting;
+  instructionsOverride?: "none" | { files: InstructionFile[] };
+  settingsOverride?: RepoSettings;
 }): { input: ReviewInput; release: () => void } {
   if (p.workingTree) {
     const built = workingTreeInput({
@@ -1327,6 +1366,8 @@ export function localScopeInput(p: {
     refs: p.refs,
     quietMissingSettings: p.quietMissingSettings,
     prompt: p.prompt,
+    ...(p.instructionsOverride !== undefined ? { instructionsOverride: p.instructionsOverride } : {}),
+    ...(p.settingsOverride !== undefined ? { settingsOverride: p.settingsOverride } : {}),
   });
   const { refs } = built;
   const commits = `${refs.depth} commit${refs.depth === 1 ? "" : "s"}`;
@@ -1375,6 +1416,8 @@ interface LocalAttemptOutcome {
   effort?: Effort;
   /** Set once the attempt wrote its report (stdout or --output). */
   reportWritten?: true;
+  /** The attempt's final review result, when one was produced. */
+  resultInfo?: LocalResultInfo;
 }
 
 async function runLocalAttempt(
@@ -1400,13 +1443,14 @@ async function runLocalAttempt(
   }
   // Off unless asked for (docs/features/history.md): without this, nothing below touches ~/.wachiman/history.
   // A bad WACHIMAN_HISTORY_DAYS stops here, before any call is paid for.
-  const history = historySettings(env, args.history);
+  const evalMode = deps.evalMode !== undefined;
+  const history = evalMode ? { ...historySettings({}, false), enabled: false } : historySettings(env, args.history);
   const home = wachimanHome(env);
   // The mode is decided before anything is built or paid for, so its exit-2 rules (a --sibling with no mode, a flag
   // with no workspace, a --sibling that is not a member) stop the run here. Without the flag and without a per-user
   // default of `on` this reads at most the per-user file: no manifest and no sibling.
   const distributed = decideDistributed({
-    flag: args.distributedRepo,
+    flag: evalMode && args.distributedRepo !== true ? false : args.distributedRepo,
     siblings: args.siblings ?? [],
     repoDir,
     home,
@@ -1479,7 +1523,8 @@ async function runLocalAttempt(
   }
 
   // Spec, "How a run is recorded", step 1, "Off the start-up path".
-  const usageOpening = openUsageRun(env, io.stderr, undefined, repoDir);
+  const usageRepoDir = context?.command === "eval" && context.repoDir ? context.repoDir : repoDir;
+  const usageOpening = openUsageRun(env, io.stderr, undefined, usageRepoDir);
   let release: (() => void) | undefined;
   // The sibling snapshots of a distributed-repo run; removed with the head snapshot, on every way out.
   let releaseSiblings: (() => void) | undefined;
@@ -1492,6 +1537,14 @@ async function runLocalAttempt(
   try {
     let input: ReviewInput;
     if (args.input === undefined) {
+      const instructionsOverride =
+        deps.evalMode?.instructionsOverride !== undefined && deps.evalMode.instructionsOverride !== "base"
+          ? deps.evalMode.instructionsOverride
+          : undefined;
+      const settingsOverride =
+        deps.evalMode?.settingsOverride !== undefined && deps.evalMode.settingsOverride !== "base"
+          ? deps.evalMode.settingsOverride.settings
+          : undefined;
       const scope = localScopeInput({
         repoDir,
         workingTree: args.workingTree,
@@ -1504,6 +1557,8 @@ async function runLocalAttempt(
         warn: io.stderr,
         refs: resolved.refs,
         prompt: args.prompt,
+        ...(instructionsOverride !== undefined ? { instructionsOverride } : {}),
+        ...(settingsOverride !== undefined ? { settingsOverride } : {}),
       });
       input = scope.input;
       release = scope.release;
@@ -1594,18 +1649,22 @@ async function runLocalAttempt(
       for (const line of distributedLines(prepared.context)) io.stderr(line);
     }
 
+    const memoryOverride = deps.evalMode?.memoryOverride;
     if (args.noMemory) io.stderr("memory: off (--no-memory)");
+    else if (memoryOverride === "off") io.stderr("memory: off (eval)");
     // The developer's personal memory for this repository (keyed by `origin`) is loaded after it, on the laptop only.
-    const memory = args.noMemory
-      ? undefined
-      : localMemory(
-          repoDir,
-          input.change.base.sha,
-          reviewable.map((f) => f.filename),
-          io.stderr,
-          spawnGit,
-          personalSourceFor(home, repoDir, spawnGit, io.stderr),
-        );
+    const memory =
+      args.noMemory || memoryOverride === "off"
+        ? undefined
+        : localMemory(
+            repoDir,
+            input.change.base.sha,
+            reviewable.map((f) => f.filename),
+            io.stderr,
+            spawnGit,
+            evalMode ? undefined : personalSourceFor(home, repoDir, spawnGit, io.stderr),
+            typeof memoryOverride === "object" ? memoryOverride : undefined,
+          );
     // The room is what `reviewChange` gives the batches: the budget less the verifier and memory-match reserves.
     const room = batchRoom(
       config.budgetUsd,
@@ -1619,11 +1678,12 @@ async function runLocalAttempt(
     const warning = sizeWarning(estimateFor(kept, config, input.pathRules, input.ownPrompt), config.budgetUsd, config.model, room);
     if (warning) io.stderr(warning);
     const usage = await usageOpening;
+    const round = context?.command === "loop" ? context.round : undefined;
     const recorder = usage.begin(
       runStartOf({
         command: context?.command ?? "local",
-        round: context?.round,
-        repoDir,
+        ...(round !== undefined ? { round } : {}),
+        repoDir: usageRepoDir,
         input,
         refs: resolved.refs,
         config,
@@ -1684,6 +1744,20 @@ async function runLocalAttempt(
       },
     );
     if (!state.interrupted) outcome.stop = result.execution.stop;
+    const actualProviders: LocalResultInfo["actualProviders"] = {
+      primary: provider.name,
+      ...(verifier ? { verifier: verifier.name } : {}),
+      ...(squadSpecialist ? { squadSpecialist: squadSpecialist.provider.name } : {}),
+      ...(k9Providers && k9Providers.size > 0
+        ? { k9: Object.fromEntries([...k9Providers].map(([unit, entry]) => [unit, entry.provider.name])) }
+        : {}),
+    };
+    outcome.resultInfo = {
+      result,
+      resolvedConfig: config,
+      actualProviders,
+      exitCode: state.interrupted ? 130 : exitCodeOf(result),
+    };
     usage.end(state.interrupted ? { state: "failed", stop: "interrupted" } : runEndOf(result, input, exitCodeOf(result)));
     if (state.interrupted) {
       io.stderr("Interrupted: the review stopped and its snapshot was removed.");
@@ -1761,7 +1835,7 @@ async function runLocalAttempt(
     outcome.reportWritten = true;
     // Only with a stored yes (src/telemetry/), never for an interrupted run; sent in `finally`, after the report is
     // written, so it can neither change it nor the exit code.
-    if (!state.interrupted) report = () => runOfReview(result, kept);
+    if (!state.interrupted && !evalMode) report = () => runOfReview(result, kept);
     return exitCodeOf(result);
   } finally {
     process.off("SIGINT", onSigint);
@@ -1804,7 +1878,11 @@ export async function runLocal(
   const fallback = outcome.fallback;
   const primary = outcome.primaryProvider;
   const effort = fallback?.effort ?? outcome.effort;
+  const fireResult = (info: LocalResultInfo | undefined) => {
+    if (info !== undefined) deps.onResult?.(info);
+  };
   if (
+    deps.evalMode === undefined &&
     outcome.stop === "quota" &&
     fallback !== undefined &&
     primary !== undefined &&
@@ -1833,16 +1911,19 @@ export async function runLocal(
         );
         for (const text of buffered) io.stdout(text);
       }
+      fireResult(rerunOutcome.resultInfo ?? outcome.resultInfo);
       return rerunCode;
     } catch (error) {
       io.stderr(
         `warning: the fallback ${fallback.provider} could not run (${error instanceof Error ? error.message : String(error)}); returning the partial ${primary} review instead.`,
       );
       for (const text of buffered) io.stdout(text);
+      fireResult(outcome.resultInfo);
       return code;
     }
   }
   for (const text of buffered) io.stdout(text);
+  fireResult(outcome.resultInfo);
   return code;
 }
 

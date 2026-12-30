@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { UsageError } from "../config";
 import { MAX_INSTRUCTION_BYTES } from "../engine";
-import { missingSettingsNotice, POLICY_EDIT_RULE } from "../repo-settings";
+import { missingSettingsNotice, parseRepoSettings, POLICY_EDIT_RULE } from "../repo-settings";
 import { spawnGit, type GitRunner } from "../evidence";
 import { validate } from "../../test/support/json-schema";
 import { withPrivateTmp } from "../../test/support/private-tmp";
@@ -1062,5 +1062,60 @@ describe("the own prompt in buildLocalInput (AC10)", () => {
   test("a flag whose file is missing stops the run with a usage error", () => {
     const { dir } = repoWith({});
     expect(() => build(dir, "nope.md")).toThrow("nope.md was not found in the working tree");
+  });
+});
+
+describe("eval seams in buildLocalInput and localMemory", () => {
+  test("instructionsOverride replaces the base-commit instructions and keeps baseSha", () => {
+    const r = branchRepo();
+    const none = buildLocalInput({ repoDir: r.dir, paths: [], log: () => {}, warn: () => {}, instructionsOverride: "none" });
+    snapshots.push(none.snapshotDir);
+    expect(none.input.instructions).toEqual({ baseSha: r.mergeBase, files: [] });
+
+    const custom = buildLocalInput({
+      repoDir: r.dir,
+      paths: [],
+      log: () => {},
+      warn: () => {},
+      instructionsOverride: { files: [{ path: "CLAUDE.md", content: "EVAL RULE\n", truncated: false }] },
+    });
+    snapshots.push(custom.snapshotDir);
+    expect(custom.input.instructions).toEqual({
+      baseSha: r.mergeBase,
+      files: [{ path: "CLAUDE.md", content: "EVAL RULE\n", truncated: false }],
+    });
+  });
+
+  test("settingsOverride applies the given RepoSettings as the base policy instead of the merge-base file", () => {
+    const dir = emptyRepo();
+    commit(
+      dir,
+      { ".wachiman.yml": 'paths:\n  - match: "src/**"\n    severity: medium\n    reason: BASE_RULE\n', "src/a.ts": "a\n" },
+      "base",
+    );
+    git(dir, "switch", "-q", "-c", "feat/x");
+    commit(dir, { "src/a.ts": "b\n" }, "change");
+    const settings = parseRepoSettings('paths:\n  - match: "src/**"\n    severity: high\n    reason: OVERRIDE_RULE\n');
+    const overridden = buildLocalInput({ repoDir: dir, paths: [], log: () => {}, warn: () => {}, settingsOverride: settings });
+    snapshots.push(overridden.snapshotDir);
+    expect(overridden.input.pathRules).toEqual(settings.paths);
+    const original = buildLocalInput({ repoDir: dir, paths: [], log: () => {}, warn: () => {} });
+    snapshots.push(original.snapshotDir);
+    expect(original.input.pathRules?.[0]?.reason).toBe("BASE_RULE");
+  });
+
+  test("localMemory loads an explicit repoSource instead of the repository's base commit", () => {
+    const r = branchRepo();
+    const source = {
+      list: () => ["index.md"],
+      read: (name: string) =>
+        name === "index.md"
+          ? "# Memory\n\n### 4c1e9a2 Custom rule\n\n- kind: convention\n- scope: src/**\n- rule: Custom rule.\n- why: because\n- evidence:\n  - 2026-11-18 operator instruction, branch x\n- added: 2026-11-18\n"
+          : null,
+      settings: () => undefined,
+    };
+    const load = localMemory(r.dir, r.mergeBase, ["src/a.ts"], () => {}, undefined, undefined, source);
+    expect(load?.entries.map((entry) => entry.rule)).toEqual(["Custom rule."]);
+    expect(load?.files[0]?.path).toBe(".wachiman/memory/index.md");
   });
 });

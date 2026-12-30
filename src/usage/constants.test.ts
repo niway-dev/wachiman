@@ -5,7 +5,7 @@ import { CREDENTIALS, RUN_STATES, TARGET_KINDS } from "./constants.ts";
 
 describe("the names the usage log stores", () => {
   test("operations are the engine's, in one list", () => {
-    expect([...OPERATIONS]).toEqual(["review", "re-review", "reply", "on-demand", "verify", "rank"]);
+    expect([...OPERATIONS]).toEqual(["review", "re-review", "reply", "on-demand", "verify", "rank", "judge"]);
   });
 
   test("a credential is a provider auth or unknown", () => {
