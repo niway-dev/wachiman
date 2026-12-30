@@ -56,3 +56,12 @@ export interface ArmList {
 }
 
 export type CellStatus = "pending" | "complete" | "not_measured" | "failed";
+
+export interface EvalFinding {
+  path: string;
+  line: number;
+  severity: string;
+  topic: string;
+  title: string;
+  body: string;
+}

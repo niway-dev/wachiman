@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { UsageError } from "../config";
+import { UsageError, type ProviderName } from "../config";
 import { localInstructions, localMemorySource, localRepoSettings } from "../connectors/local-git";
 import { FOCUS_PATH, INSTRUCTION_PATHS, OLD_FOCUS_PATHS, instructionFileOf, type InstructionFile } from "../engine";
 import { spawnGit, type GitRunner } from "../evidence";
@@ -10,8 +10,12 @@ import { runLocal, type LocalArgs, type LocalDeps, type LocalEvalMode, type Loca
 import { ARCHIVE_FILE, type MemorySource } from "../memory/load";
 import type { OwnPromptRole } from "../own-prompt";
 import { parseRepoSettings, SETTINGS_PATH, type RepoSettings } from "../repo-settings";
+import { getProvider as defaultGetProvider } from "../providers";
 import { buildArmEnv, declaredArmFingerprint, resolveArmConfig } from "./arms";
+import { compareRun } from "./compare";
 import { buildZeroLeakFixture, resolveCaseCommits } from "./fixture";
+import { judgeCaseFindings, parseJudgeSpec, resolveJudgeProvider, type JudgeSelection } from "./judge";
+import { parseResultFindings } from "./score";
 import {
   claimCell,
   completeCell,
@@ -44,6 +48,7 @@ export interface EvalRunOptions {
   dryRun: boolean;
   noCache: boolean;
   noJudge: boolean;
+  judge?: string;
   format: "terminal" | "json";
 }
 
@@ -60,6 +65,9 @@ export interface EvalRunDeps {
   version?: string;
   databasePath?: string;
   git?: GitRunner;
+  judgeProbe?: (provider: ProviderName, model: string) => boolean;
+  judgeGetProvider?: typeof defaultGetProvider;
+  judgeCase?: typeof judgeCaseFindings;
 }
 
 export interface EvalRunSummary {
@@ -846,6 +854,109 @@ async function processCell(ctx: LiveContext, cell: ScheduledCell, armRunIds: str
   return runClaimedCell(ctx, cell, armRunId, claim.cacheId, claim.claimStamp, remaining);
 }
 
+interface JudgeCellRow {
+  cache_id: number;
+  case_id: string;
+  run_index: number;
+  status: string;
+  result_json: string | null;
+  base_sha: string;
+  head_sha: string;
+  arm_order: number;
+  arm_name: string;
+}
+
+interface JudgePhaseParams {
+  db: ReturnType<typeof openEvalDatabase>;
+  runId: string;
+  repoDir: string;
+  env: Record<string, string | undefined>;
+  opts: EvalRunOptions;
+  selected: EvalCase[];
+  resolved: Map<string, { baseSha: string | null; headSha: string }>;
+  fixtureMap: Map<string, ReturnType<typeof buildZeroLeakFixture>>;
+  buildFixture: typeof buildZeroLeakFixture;
+  git: GitRunner;
+  judgeSelections: Map<ProviderName, JudgeSelection>;
+  io: EvalRunIo;
+  ctx: LiveContext;
+  now: () => Date;
+  version: string;
+  deps: EvalRunDeps;
+}
+
+async function judgeRunCells(p: JudgePhaseParams): Promise<void> {
+  const { db, runId, opts, ctx, io } = p;
+  const judgeRows = db
+    .query(
+      `SELECT c.id AS cache_id, rc.case_id AS case_id, rc.run_index AS run_index, c.status AS status,
+              c.result_json AS result_json, c.base_sha AS base_sha, c.head_sha AS head_sha,
+              ar.arm_order AS arm_order, ar.arm_name AS arm_name
+       FROM eval_run_cells rc
+       JOIN eval_arm_runs ar ON ar.id = rc.arm_run_id
+       JOIN eval_case_cache c ON c.id = rc.cache_id
+       WHERE rc.eval_run_id = ?
+       ORDER BY ar.arm_order, rc.case_id, rc.run_index`,
+    )
+    .all(runId) as JudgeCellRow[];
+  let budgetHit = false;
+  let judgedCells = 0;
+  let cachedJudgments = 0;
+  let judgeCost = 0;
+  for (const row of judgeRows) {
+    if (row.status !== "complete") continue;
+    const caseInfo = p.selected.find((item) => item.id === row.case_id);
+    if (caseInfo === undefined || caseInfo.kind !== "bug" || !caseInfo.bugs?.length) continue;
+    const arm = opts.arms[row.arm_order];
+    if (arm === undefined) continue;
+    const judge = p.judgeSelections.get(arm.provider);
+    if (judge === undefined) continue;
+    const remaining = opts.budget - ctx.spentUsd;
+    if (remaining <= 0) {
+      budgetHit = true;
+      break;
+    }
+    const commits = p.resolved.get(caseInfo.id);
+    const fixture =
+      p.fixtureMap.get(caseInfo.id) ??
+      (commits !== undefined ? p.buildFixture(p.repoDir, commits.baseSha, commits.headSha, p.git) : undefined);
+    if (fixture === undefined) continue;
+    p.fixtureMap.set(caseInfo.id, fixture);
+    const judgeCase = p.deps.judgeCase ?? judgeCaseFindings;
+    const outcome = await judgeCase({
+      db,
+      cacheId: row.cache_id,
+      caseInfo,
+      findings: parseResultFindings(row.result_json),
+      headSnapshotDir: fixture.dir,
+      repoDir: p.repoDir,
+      judge,
+      env: p.env,
+      budgetRemainingUsd: remaining,
+      warn: (line) => io.stderr(line),
+      log: noop,
+      ...(p.deps.judgeGetProvider !== undefined ? { getProvider: p.deps.judgeGetProvider } : {}),
+      now: p.now,
+      baseSha: row.base_sha,
+      headSha: row.head_sha,
+      wachimanVersion: p.version,
+    });
+    ctx.spentUsd += outcome.costUsd;
+    judgeCost += outcome.costUsd;
+    cachedJudgments += outcome.cached;
+    if (outcome.error !== undefined) {
+      io.stderr(`eval: judge ${caseInfo.id} on ${row.arm_name} run ${row.run_index}: ${outcome.error}`);
+    }
+    judgedCells++;
+    if (outcome.budgetSkipped) {
+      budgetHit = true;
+      break;
+    }
+  }
+  if (budgetHit) io.stderr("eval: budget cap reached during judging; remaining unjudged cases were skipped.");
+  if (judgedCells > 0) io.stderr(`eval: judged ${judgedCells} cell(s), ${cachedJudgments} cached, $${judgeCost.toFixed(4)}`);
+}
+
 export async function runEvalMatrix(
   opts: EvalRunOptions,
   repoDir: string,
@@ -902,6 +1013,7 @@ export async function runEvalMatrix(
   let liveCtx: LiveContext | undefined;
 
   if (opts.dryRun) {
+    if (opts.judge !== undefined) parseJudgeSpec(opts.judge);
     try {
       let cached = 0;
       for (const cell of schedule) {
@@ -913,6 +1025,19 @@ export async function runEvalMatrix(
       return 0;
     } finally {
       readDb?.close();
+    }
+  }
+
+  const judgeSelections = new Map<ProviderName, JudgeSelection>();
+  let primaryJudge: JudgeSelection | undefined;
+  if (!opts.noJudge) {
+    if (opts.judge !== undefined) parseJudgeSpec(opts.judge);
+    for (const arm of opts.arms) {
+      if (judgeSelections.has(arm.provider)) continue;
+      const selection = resolveJudgeProvider(arm.provider, opts.judge, env, deps.judgeProbe);
+      judgeSelections.set(arm.provider, selection);
+      primaryJudge ??= selection;
+      if (selection.warning !== undefined) io.stderr(selection.warning);
     }
   }
 
@@ -946,6 +1071,24 @@ export async function runEvalMatrix(
       spentUsd: 0,
     };
     liveCtx = ctx;
+    const judgePhase: JudgePhaseParams = {
+      db,
+      runId,
+      repoDir,
+      env,
+      opts,
+      selected,
+      resolved,
+      fixtureMap,
+      buildFixture,
+      git,
+      judgeSelections,
+      io,
+      ctx,
+      now,
+      version,
+      deps,
+    };
     let budgetStopped = false;
     for (const cell of schedule) {
       const action = await processCell(ctx, cell, armRunIds);
@@ -961,11 +1104,25 @@ export async function runEvalMatrix(
       }
     }
     if (budgetStopped) io.stderr(`eval: budget cap reached ($${opts.budget.toFixed(2)}); stopping before the next cell.`);
+    if (!opts.noJudge && exitCode !== 130) await judgeRunCells(judgePhase);
     spentUsd = ctx.spentUsd;
     summary.status = status;
     summary.spentUsd = spentUsd;
-    updateEvalRun(db, runId, { status, totalCostUsd: spentUsd, finishedAt: now().toISOString() });
+    updateEvalRun(db, runId, {
+      status,
+      totalCostUsd: spentUsd,
+      finishedAt: now().toISOString(),
+      ...(primaryJudge !== undefined ? { judgeProvider: primaryJudge.provider, judgeModel: primaryJudge.model } : {}),
+    });
     printSummary(summary, io, opts.format);
+    if (opts.format === "terminal" && exitCode !== 130) {
+      try {
+        const { output } = compareRun({ db, runId, suite, format: "terminal", now });
+        io.stdout(`\n${output}`);
+      } catch (error) {
+        io.stderr(`eval: could not summarize comparison: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
     return exitCode;
   } catch (error) {
     const totalSpent = liveCtx?.spentUsd ?? spentUsd;

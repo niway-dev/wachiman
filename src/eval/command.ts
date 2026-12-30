@@ -4,16 +4,30 @@ import { wachimanHome } from "../accounts/config";
 import { UsageError } from "../config";
 import { commandHelp } from "../help";
 import { loadArmsFile, parseInlineArm } from "./arms";
-import { evalDatabasePath, deleteAllRuns, deleteAllVerdicts, deleteRun, listRuns, openEvalDatabase, pruneCache } from "./store";
+import { compareRun } from "./compare";
+import { parseJudgeSpec } from "./judge";
+import {
+  deleteAllRuns,
+  deleteAllVerdicts,
+  deleteRun,
+  evalDatabasePath,
+  listRuns,
+  openEvalDatabase,
+  pruneCache,
+  upsertVerdict,
+} from "./store";
 import { defaultEvalSuitePath } from "./suite";
 import { runEvalMatrix, type EvalRunDeps, type EvalRunIo, type EvalRunOptions, type EvalSplitFilter } from "./run";
+import { repositoryKey } from "../history/store";
 
 export const evalUsage = `wachiman eval run [--suite <file>] [--arms <file>] [--arm <spec>]… [--split dev|holdout|all] [--runs <n>]
-                  [--budget <usd>] [--dry-run] [--no-cache] [--no-judge] [--format terminal|json] [--repo-dir <dir>]
+                  [--budget <usd>] [--dry-run] [--no-cache] [--judge <provider[:model]> | --no-judge] [--format terminal|json] [--repo-dir <dir>]
+wachiman eval compare [--run <id> | --latest] [--suite <file>] [--format terminal|json] [--reveal-holdout] [--repo-dir <dir>]
+wachiman eval verdict <case-id> (--bug <bug-id> caught|missed | --finding <fingerprint> real-bug|noise) [--reason <text>] [--repo-dir <dir>]
 wachiman eval list [--json] [--limit <n>] [--repo-dir <dir>]
 wachiman eval delete (<run-id> | --all | --older-than <days>) [--repo-dir <dir>]`;
 
-export const EVAL_SUBCOMMANDS = ["run", "list", "delete"] as const;
+export const EVAL_SUBCOMMANDS = ["run", "compare", "verdict", "list", "delete"] as const;
 
 const defaultArmsPath = (repoDir: string) => join(repoDir, ".wachiman", "eval", "arms.json");
 
@@ -54,6 +68,7 @@ export function parseEvalRunArgs(argv: string[], repoDir: string): EvalRunOption
   let dryRun = false;
   let noCache = false;
   let noJudge = false;
+  let judge: string | undefined;
   let format: "terminal" | "json" = "terminal";
   const seen = new Set<string>();
   for (let i = 0; i < argv.length; i++) {
@@ -76,7 +91,7 @@ export function parseEvalRunArgs(argv: string[], repoDir: string): EvalRunOption
       armSpecs.push(value);
       continue;
     }
-    const valueOptions = ["--suite", "--arms", "--split", "--runs", "--budget", "--format"];
+    const valueOptions = ["--suite", "--arms", "--split", "--runs", "--budget", "--format", "--judge"];
     if (!valueOptions.includes(name)) throw new UsageError(`Unknown option ${name} for eval run.`);
     const [value, next] = readValue(argv, i, arg, eq, name);
     i = next;
@@ -93,8 +108,10 @@ export function parseEvalRunArgs(argv: string[], repoDir: string): EvalRunOption
     else if (name === "--format") {
       if (value !== "terminal" && value !== "json") throw new UsageError(`--format must be terminal or json, got "${value}".`);
       format = value;
-    }
+    } else if (name === "--judge") judge = value;
   }
+  if (judge !== undefined && noJudge) throw new UsageError("--judge and --no-judge cannot be used together.");
+  if (judge !== undefined) parseJudgeSpec(judge);
   const suite = suitePath ?? defaultEvalSuitePath(repoDir);
   const armsFile = armsPath ?? defaultArmsPath(repoDir);
   const fileArms = loadArmsFile(armsFile);
@@ -111,6 +128,7 @@ export function parseEvalRunArgs(argv: string[], repoDir: string): EvalRunOption
     dryRun,
     noCache,
     noJudge,
+    ...(judge !== undefined ? { judge } : {}),
     format,
   };
 }
@@ -142,6 +160,8 @@ export async function runEvalCommand(
     const options = parseEvalRunArgs(rest, repoDir);
     return runEvalMatrix(options, repoDir, env, io, deps);
   }
+  if (first === "compare") return runCompare(rest, repoDir, env, io, deps.now ?? (() => new Date()));
+  if (first === "verdict") return runVerdict(rest, repoDir, env, io);
   if (first === "list") return runList(rest, env, io);
   return runDelete(rest, env, io, deps.now ?? (() => new Date()));
 }
@@ -242,6 +262,177 @@ function runDelete(argv: string[], env: Record<string, string | undefined>, io: 
     }
     if (!deleteRun(db, runId!)) throw new UsageError(`Eval run "${runId}" was not found.`);
     io.stdout(`Deleted eval run ${runId}.\n`);
+    return 0;
+  } finally {
+    db.close();
+  }
+}
+
+interface ParsedCompare {
+  runId?: string;
+  latest: boolean;
+  suitePath?: string;
+  format: "terminal" | "json";
+  revealHoldout: boolean;
+}
+
+function parseCompareArgs(argv: string[]): ParsedCompare {
+  let runId: string | undefined;
+  let latest = false;
+  let suitePath: string | undefined;
+  let format: "terminal" | "json" = "terminal";
+  let revealHoldout = false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (!arg.startsWith("--")) throw new UsageError(`eval compare takes no positional argument, got "${arg}".`);
+    const { name, eq } = splitOption(argv, i);
+    if (name === "--latest") {
+      if (eq !== -1) throw new UsageError("--latest takes no value.");
+      latest = true;
+      continue;
+    }
+    if (name === "--reveal-holdout") {
+      if (eq !== -1) throw new UsageError("--reveal-holdout takes no value.");
+      revealHoldout = true;
+      continue;
+    }
+    if (name === "--run" || name === "--suite" || name === "--format") {
+      const [value, next] = readValue(argv, i, arg, eq, name);
+      i = next;
+      if (name === "--run") {
+        if (runId !== undefined) throw new UsageError("--run was given twice.");
+        runId = value;
+      } else if (name === "--suite") {
+        if (suitePath !== undefined) throw new UsageError("--suite was given twice.");
+        suitePath = value;
+      } else {
+        if (value !== "terminal" && value !== "json") throw new UsageError(`--format must be terminal or json, got "${value}".`);
+        format = value;
+      }
+      continue;
+    }
+    throw new UsageError(`Unknown option ${name} for eval compare.`);
+  }
+  if (runId !== undefined && latest) throw new UsageError("eval compare takes --run <id> or --latest, not both.");
+  return {
+    ...(runId !== undefined ? { runId } : {}),
+    latest: runId === undefined ? true : latest,
+    ...(suitePath !== undefined ? { suitePath } : {}),
+    format,
+    revealHoldout,
+  };
+}
+
+function runCompare(argv: string[], repoDir: string, env: Record<string, string | undefined>, io: EvalRunIo, now: () => Date): number {
+  const parsed = parseCompareArgs(argv);
+  const dbPath = evalDatabasePath(wachimanHome(env));
+  if (!existsSync(dbPath)) throw new UsageError("No eval runs found. Run `wachiman eval run` first.");
+  const db = openEvalDatabase(dbPath);
+  try {
+    const repoKey = parsed.runId === undefined ? repositoryKey(repoDir).key : undefined;
+    const { output } = compareRun({
+      db,
+      ...(parsed.runId !== undefined ? { runId: parsed.runId } : { latest: true }),
+      ...(repoKey !== undefined ? { repoKey } : {}),
+      ...(parsed.suitePath !== undefined ? { suitePath: parsed.suitePath } : {}),
+      format: parsed.format,
+      revealHoldout: parsed.revealHoldout,
+      now,
+      revealReason: "eval compare --reveal-holdout",
+    });
+    io.stdout(output);
+    return 0;
+  } finally {
+    db.close();
+  }
+}
+
+interface ParsedVerdict {
+  caseId: string;
+  targetKind: "bug" | "healthy-finding";
+  targetKey: string;
+  verdict: string;
+  reason?: string;
+}
+
+function parseVerdictArgs(argv: string[]): ParsedVerdict {
+  let caseId: string | undefined;
+  let bug: { id: string; verdict: string } | undefined;
+  let finding: { fingerprint: string; verdict: string } | undefined;
+  let reason: string | undefined;
+  const takeAfterFlag = (argv: string[], i: number, name: string, eq: number, arg: string) => {
+    if (eq !== -1) return { first: arg.slice(eq + 1), next: i };
+    const value = argv[i + 1];
+    if (value === undefined || value === "" || value.startsWith("--")) throw new UsageError(`${name} needs a value.`);
+    return { first: value, next: i + 1 };
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (!arg.startsWith("--")) {
+      if (caseId !== undefined) throw new UsageError(`eval verdict takes one case id, got "${arg}" too.`);
+      caseId = arg;
+      continue;
+    }
+    const { name, eq } = splitOption(argv, i);
+    if (name === "--bug" || name === "--finding") {
+      const { first, next } = takeAfterFlag(argv, i, name, eq, arg);
+      const word = argv[next + 1];
+      if (first.trim() === "") throw new UsageError(`${name} needs a value.`);
+      if (word === undefined || word.startsWith("--")) throw new UsageError(`${name} needs a verdict after its target.`);
+      i = next + 1;
+      if (name === "--bug") {
+        if (bug !== undefined || finding !== undefined) throw new UsageError("eval verdict takes exactly one of --bug or --finding.");
+        if (word !== "caught" && word !== "missed") throw new UsageError(`--bug verdict must be caught or missed, got "${word}".`);
+        bug = { id: first.trim(), verdict: word };
+      } else {
+        if (bug !== undefined || finding !== undefined) throw new UsageError("eval verdict takes exactly one of --bug or --finding.");
+        if (word !== "real-bug" && word !== "noise") throw new UsageError(`--finding verdict must be real-bug or noise, got "${word}".`);
+        finding = { fingerprint: first.trim(), verdict: word };
+      }
+      continue;
+    }
+    if (name === "--reason") {
+      if (reason !== undefined) throw new UsageError("--reason was given twice.");
+      if (eq !== -1) {
+        reason = arg.slice(eq + 1);
+        if (reason === "") throw new UsageError("--reason needs a value.");
+      } else {
+        const value = argv[++i];
+        if (value === undefined || value === "") throw new UsageError("--reason needs a value.");
+        reason = value;
+      }
+      continue;
+    }
+    throw new UsageError(`Unknown option ${name} for eval verdict.`);
+  }
+  if (caseId === undefined) throw new UsageError("eval verdict needs a case id.");
+  const chosen = [bug, finding].filter((entry) => entry !== undefined).length;
+  if (chosen !== 1)
+    throw new UsageError("eval verdict needs exactly one of --bug <bug-id> caught|missed or --finding <fingerprint> real-bug|noise.");
+  return {
+    caseId,
+    targetKind: bug !== undefined ? "bug" : "healthy-finding",
+    targetKey: bug !== undefined ? bug.id : finding!.fingerprint,
+    verdict: bug !== undefined ? bug.verdict : finding!.verdict,
+    ...(reason !== undefined ? { reason } : {}),
+  };
+}
+
+function runVerdict(argv: string[], repoDir: string, env: Record<string, string | undefined>, io: EvalRunIo): number {
+  const parsed = parseVerdictArgs(argv);
+  const dbPath = evalDatabasePath(wachimanHome(env));
+  const db = openEvalDatabase(dbPath);
+  try {
+    const repoKey = repositoryKey(repoDir).key;
+    upsertVerdict(db, {
+      repoKey,
+      caseId: parsed.caseId,
+      targetKind: parsed.targetKind,
+      targetKey: parsed.targetKey,
+      verdict: parsed.verdict,
+      ...(parsed.reason !== undefined ? { reason: parsed.reason } : {}),
+    });
+    io.stdout(`Recorded verdict for ${parsed.caseId}: ${parsed.targetKind} ${parsed.targetKey} = ${parsed.verdict}\n`);
     return 0;
   } finally {
     db.close();

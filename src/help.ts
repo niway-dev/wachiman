@@ -1200,11 +1200,13 @@ const evalExit: readonly Row[] = [
 
 const evalPage: Page = {
   usage: `wachiman eval run [--suite <file>] [--arms <file>] [--arm <spec>]… [--split dev|holdout|all] [--runs <n>]
-                  [--budget <usd>] [--dry-run] [--no-cache] [--no-judge] [--format terminal|json] [--repo-dir <dir>]
+                  [--budget <usd>] [--dry-run] [--no-cache] [--judge <provider[:model]> | --no-judge] [--format terminal|json] [--repo-dir <dir>]
+wachiman eval compare [--run <id> | --latest] [--suite <file>] [--format terminal|json] [--reveal-holdout] [--repo-dir <dir>]
+wachiman eval verdict <case-id> (--bug <bug-id> caught|missed | --finding <fingerprint> real-bug|noise) [--reason <text>] [--repo-dir <dir>]
 wachiman eval list [--json] [--limit <n>] [--repo-dir <dir>]
 wachiman eval delete (<run-id> | --all | --older-than <days>) [--repo-dir <dir>]`,
   summary:
-    "Benchmark models and rules on past repository bugs. Reads .wachiman/eval/cases.json and arms.json, runs interleaved cached reviews in isolated zero-leak fixtures, and stores results in ~/.wachiman/eval.sqlite. Nothing leaves your machine except the provider calls of each arm.",
+    "Benchmark models and rules on past repository bugs. Reads .wachiman/eval/cases.json and arms.json, runs interleaved cached reviews in isolated zero-leak fixtures, judges findings against the head snapshot, and stores results in ~/.wachiman/eval.sqlite. Nothing leaves your machine except the provider calls of each arm and judge.",
   options: [
     REPO_DIR,
     ["--suite <file>", "The eval suite. Default: <repo>/.wachiman/eval/cases.json (format wachiman.eval-cases/1)"],
@@ -1212,11 +1214,18 @@ wachiman eval delete (<run-id> | --all | --older-than <days>) [--repo-dir <dir>]
     ["--arm <spec>", "An inline or named arm, repeatable: provider[:model][@effort], or a name in arms.json"],
     ["--split dev|holdout|all", "Which case split to run. Default: dev"],
     ["--runs <n>", "How many runs per case and arm. Default: 1"],
-    ["--budget <usd>", "Total spend ceiling for this eval run, enforced before each uncached cell. Default: 10"],
+    ["--budget <usd>", "Total spend ceiling for this eval run, enforced before uncached cells and judge calls. Default: 10"],
     ["--dry-run", "Print the matrix with cache hits, pending cells and the budget ceiling; make no provider call and write no run"],
     ["--no-cache", "Ignore cached complete cells and rerun every cell"],
-    ["--no-judge", "Accepted; judging is off in this version"],
+    [
+      "--judge <provider[:model]>",
+      "Judge provider and model. Default: a cross-family signed-in provider (antigravity or claude-code, never codex)",
+    ],
+    ["--no-judge", "Skip automatic judging after the review matrix"],
     ["--format terminal|json", "Terminal summary or wachiman.eval-run/1. Default: terminal"],
+    ["--run <id>", "compare: the eval run to compare. Default: the latest run for this repository"],
+    ["--latest", "compare: compare the latest run for this repository"],
+    ["--reveal-holdout", "compare: show holdout per-case details and record the reveal in eval_reveals"],
     ["--limit <n>", "list: the most runs to print. Default: 50"],
     ["--json", "list: print the runs as a JSON array"],
     ["--all", "delete: remove every run and cached cell"],
@@ -1227,6 +1236,8 @@ wachiman eval delete (<run-id> | --all | --older-than <days>) [--repo-dir <dir>]
   examples: [
     "wachiman eval run --dry-run",
     "wachiman eval run --arm opencode-free --runs 1 --budget 2",
+    "wachiman eval compare --latest",
+    "wachiman eval verdict bug-1 --bug bug-a missed --reason false-positive",
     "wachiman eval list --limit 10",
     "wachiman eval delete --all",
   ],
@@ -1234,9 +1245,9 @@ wachiman eval delete (<run-id> | --all | --older-than <days>) [--repo-dir <dir>]
   subs: {
     run: {
       usage: `wachiman eval run [--suite <file>] [--arms <file>] [--arm <spec>]… [--split dev|holdout|all] [--runs <n>]
-                  [--budget <usd>] [--dry-run] [--no-cache] [--no-judge] [--format terminal|json] [--repo-dir <dir>]`,
+                  [--budget <usd>] [--dry-run] [--no-cache] [--judge <provider[:model]> | --no-judge] [--format terminal|json] [--repo-dir <dir>]`,
       summary:
-        "Run the cached, budget-capped eval matrix over the selected cases and arms. Interleaves runs, reuses one zero-leak fixture per case, skips complete cache hits, and records partial or quota runs as not_measured so they are never counted as misses. Ctrl-C stops at exit 130.",
+        "Run the cached, budget-capped eval matrix over the selected cases and arms. Interleaves runs, reuses one zero-leak fixture per case, skips complete cache hits, judges bug cases against the head snapshot, prints the compare summary, and records partial or quota runs as not_measured so they are never counted as misses. Ctrl-C stops at exit 130.",
       options: [
         ["--suite <file>", "The eval suite. Default: <repo>/.wachiman/eval/cases.json"],
         ["--arms <file>", "The arms file. Default: <repo>/.wachiman/eval/arms.json"],
@@ -1246,13 +1257,55 @@ wachiman eval delete (<run-id> | --all | --older-than <days>) [--repo-dir <dir>]
         ["--budget <usd>", "Total spend ceiling for this eval run. Default: 10"],
         ["--dry-run", "Print the matrix with cache hits, pending cells and the budget ceiling; make no provider call"],
         ["--no-cache", "Ignore cached complete cells and rerun every cell"],
-        ["--no-judge", "Accepted; judging is off in this version"],
+        [
+          "--judge <provider[:model]>",
+          "Judge provider and model. Default: a cross-family signed-in provider (antigravity or claude-code, never codex)",
+        ],
+        ["--no-judge", "Skip automatic judging after the review matrix"],
         ["--format terminal|json", "Terminal summary or wachiman.eval-run/1. Default: terminal"],
         REPO_DIR,
       ],
       env: [HOME_ENV, ["WACHIMAN_BUDGET_USD", "Set per cell to the remaining eval budget"]],
       exit: evalExit,
       examples: ["wachiman eval run --dry-run", "wachiman eval run --arm opencode-free --budget 2"],
+      docs: evalDocs,
+    },
+    compare: {
+      usage:
+        "wachiman eval compare [--run <id> | --latest] [--suite <file>] [--format terminal|json] [--reveal-holdout] [--repo-dir <dir>]",
+      summary:
+        "Compare arms of a stored eval run: Recall (majority > measured_runs / 2), Noise on healthy controls (minus real-bug verdicts, an upper bound), Guardrail bugs lost vs baseline, spread significance, and Cost/PR. Holdout stays blinded unless --reveal-holdout is passed, which writes an audit row to eval_reveals. No model is called.",
+      options: [
+        ["--run <id>", "The eval run to compare. Default: the latest run for this repository"],
+        ["--latest", "Compare the latest run for this repository"],
+        ["--suite <file>", "Override the suite file recorded on the run"],
+        ["--format terminal|json", "Aligned terminal tables or wachiman.eval-compare/1 JSON. Default: terminal"],
+        ["--reveal-holdout", "Show holdout per-case details and record the reveal in eval_reveals"],
+        REPO_DIR,
+      ],
+      env: [HOME_ENV],
+      exit: evalExit,
+      examples: ["wachiman eval compare --latest", "wachiman eval compare --run run_… --format json"],
+      docs: evalDocs,
+    },
+    verdict: {
+      usage:
+        "wachiman eval verdict <case-id> (--bug <bug-id> caught|missed | --finding <fingerprint> real-bug|noise) [--reason <text>] [--repo-dir <dir>]",
+      summary:
+        "Record a human verdict in ~/.wachiman/eval.sqlite: override a judge call on a bug (caught|missed) or mark a healthy-PR finding as real-bug (removing it from noise) or noise. No model is called.",
+      options: [
+        ["<case-id>", "The eval case id"],
+        ["--bug <bug-id>", "Override a bug case's judgment with caught or missed"],
+        ["--finding <fingerprint>", "Mark a healthy finding fingerprint as real-bug or noise"],
+        ["--reason <text>", "Optional reason stored with the verdict"],
+        REPO_DIR,
+      ],
+      env: [HOME_ENV],
+      exit: evalExit,
+      examples: [
+        "wachiman eval verdict bug-1 --bug bug-a caught",
+        "wachiman eval verdict healthy-1 --finding 0123456789abcdef --reason real regression",
+      ],
       docs: evalDocs,
     },
     list: {

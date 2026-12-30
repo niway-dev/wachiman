@@ -217,6 +217,123 @@ export interface EvalRunCellRow {
   cache_id: number;
 }
 
+export interface EvalJudgmentRow {
+  id: number;
+  cache_id: number;
+  bug_id: string;
+  judge_fingerprint: string;
+  same_family: number;
+  caught: number;
+  matched_finding_index: number | null;
+  matched_severity: string | null;
+  rationale: string;
+  judge_cost_usd: number;
+  judge_cost_known: number;
+  created_at: string;
+}
+
+export interface EvalVerdictRow {
+  id: number;
+  repo_key: string;
+  case_id: string;
+  target_kind: string;
+  target_key: string;
+  verdict: string;
+  reason: string;
+  created_at: string;
+}
+
+export interface SaveJudgmentInput {
+  cacheId: number;
+  bugId: string;
+  judgeFingerprint: string;
+  sameFamily: boolean;
+  caught: boolean;
+  matchedFindingIndex: number | null;
+  matchedSeverity: string | null;
+  rationale: string;
+  judgeCostUsd: number;
+  judgeCostKnown: boolean;
+  createdAt?: string;
+}
+
+export function listCellJudgments(db: Database, cacheId: number, judgeFingerprint: string): EvalJudgmentRow[] {
+  return db
+    .query("SELECT * FROM eval_judgments WHERE cache_id = ? AND judge_fingerprint = ? ORDER BY bug_id")
+    .all(cacheId, judgeFingerprint) as EvalJudgmentRow[];
+}
+
+export function saveJudgment(db: Database, input: SaveJudgmentInput): void {
+  db.query(
+    `INSERT INTO eval_judgments
+       (cache_id, bug_id, judge_fingerprint, same_family, caught, matched_finding_index, matched_severity,
+        rationale, judge_cost_usd, judge_cost_known, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(cache_id, bug_id, judge_fingerprint) DO UPDATE SET
+       same_family = excluded.same_family,
+       caught = excluded.caught,
+       matched_finding_index = excluded.matched_finding_index,
+       matched_severity = excluded.matched_severity,
+       rationale = excluded.rationale,
+       judge_cost_usd = excluded.judge_cost_usd,
+       judge_cost_known = excluded.judge_cost_known,
+       created_at = excluded.created_at`,
+  ).run(
+    input.cacheId,
+    input.bugId,
+    input.judgeFingerprint,
+    input.sameFamily ? 1 : 0,
+    input.caught ? 1 : 0,
+    input.matchedFindingIndex,
+    input.matchedSeverity,
+    input.rationale,
+    input.judgeCostUsd,
+    input.judgeCostKnown ? 1 : 0,
+    input.createdAt ?? new Date().toISOString(),
+  );
+}
+
+export interface UpsertVerdictInput {
+  repoKey: string;
+  caseId: string;
+  targetKind: string;
+  targetKey: string;
+  verdict: string;
+  reason?: string;
+  createdAt?: string;
+}
+
+export function upsertVerdict(db: Database, input: UpsertVerdictInput): void {
+  db.query(
+    `INSERT INTO eval_verdicts (repo_key, case_id, target_kind, target_key, verdict, reason, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(repo_key, case_id, target_kind, target_key) DO UPDATE SET
+       verdict = excluded.verdict,
+       reason = excluded.reason,
+       created_at = excluded.created_at`,
+  ).run(
+    input.repoKey,
+    input.caseId,
+    input.targetKind,
+    input.targetKey,
+    input.verdict,
+    input.reason ?? "",
+    input.createdAt ?? new Date().toISOString(),
+  );
+}
+
+export function listVerdicts(db: Database, repoKey: string): EvalVerdictRow[] {
+  return db.query("SELECT * FROM eval_verdicts WHERE repo_key = ? ORDER BY id").all(repoKey) as EvalVerdictRow[];
+}
+
+export function recordReveal(db: Database, input: { evalRunId: string; reason?: string; revealedAt?: string }): void {
+  db.query("INSERT INTO eval_reveals (eval_run_id, revealed_at, reason) VALUES (?, ?, ?)").run(
+    input.evalRunId,
+    input.revealedAt ?? new Date().toISOString(),
+    input.reason ?? "",
+  );
+}
+
 export interface CellKey {
   repoKey: string;
   caseId: string;
