@@ -345,18 +345,8 @@ function prepareOverlay(
     };
   } else if (settings?.prompt !== undefined) {
     const promptFile = settings.prompt.file;
-    const content =
-      settingsMode === "base" && caseInfo.baseSha !== null
-        ? readCommitFileText(repoDir, caseInfo.baseSha, promptFile, git)
-        : (() => {
-            try {
-              const path = resolve(repoDir, promptFile);
-              return existsSync(path) ? readFileSync(path, "utf8") : null;
-            } catch {
-              return null;
-            }
-          })();
-    if (content !== null && settings?.prompt !== undefined) promptHash = hashValue({ runs: settings.prompt.runs, content });
+    const content = caseInfo.baseSha !== null ? readCommitFileText(repoDir, caseInfo.baseSha, promptFile, git) : null;
+    if (content !== null) promptHash = hashValue({ runs: settings.prompt.runs, content });
   }
 
   const evalMode: LocalEvalMode = { instructionsOverride, memoryOverride, settingsOverride };
@@ -690,9 +680,10 @@ function commitCellResult(
   }
   if (!stored) {
     ctx.io.stderr(`eval: ${cell.item.id} on ${cell.arm.name} run ${cell.runIndex} was reclaimed or deleted; result not stored.`);
+    return false;
   }
   safeRecordCell(ctx, cell, armRunId, cacheId);
-  return stored;
+  return true;
 }
 
 function storeInterruptedCell(
@@ -704,7 +695,7 @@ function storeInterruptedCell(
   result: LocalResultInfo["result"] | undefined,
   outcome: LocalOutcome,
 ): void {
-  commitCellResult(ctx, cell, armRunId, cacheId, claimStamp, {
+  const stored = commitCellResult(ctx, cell, armRunId, cacheId, claimStamp, {
     status: result !== undefined ? "not_measured" : "failed",
     stopReason: result?.execution.stop ?? "interrupted",
     fullCoverage: false,
@@ -716,8 +707,10 @@ function storeInterruptedCell(
     durationMs: result?.execution.durationMs ?? outcome.elapsedMs,
     now: outcome.finishTime,
   });
-  if (result !== undefined) {
-    ctx.spentUsd += result.execution.costUsdEstimate ?? 0;
+  if (result !== undefined) ctx.spentUsd += result.execution.costUsdEstimate ?? 0;
+  if (!stored) {
+    ctx.summary.skipped++;
+  } else if (result !== undefined) {
     ctx.summary.notMeasured++;
   } else {
     ctx.summary.failed++;
@@ -733,7 +726,7 @@ function storeFailedCell(
   outcome: LocalOutcome,
   message: string,
 ): void {
-  commitCellResult(ctx, cell, armRunId, cacheId, claimStamp, {
+  const stored = commitCellResult(ctx, cell, armRunId, cacheId, claimStamp, {
     status: "failed",
     stopReason: "error",
     resultJson: outcome.info !== undefined ? JSON.stringify(outcome.info.result) : null,
@@ -741,7 +734,9 @@ function storeFailedCell(
     durationMs: outcome.info?.result.execution.durationMs ?? outcome.elapsedMs,
     now: outcome.finishTime,
   });
-  ctx.summary.failed++;
+  ctx.spentUsd += outcome.info?.result.execution.costUsdEstimate ?? 0;
+  if (stored) ctx.summary.failed++;
+  else ctx.summary.skipped++;
   ctx.io.stderr(`eval: ${cell.item.id} on ${cell.arm.name} run ${cell.runIndex} ${message}`);
 }
 
@@ -758,7 +753,7 @@ function storeCompleteOrPartialCell(
   const full =
     result.execution.stop === "complete" && !result.coverage.partial && result.coverage.expected.every((file) => reviewed.has(file));
   const cost = result.execution.costUsdEstimate ?? 0;
-  commitCellResult(ctx, cell, armRunId, cacheId, claimStamp, {
+  const stored = commitCellResult(ctx, cell, armRunId, cacheId, claimStamp, {
     status: full ? "complete" : "not_measured",
     stopReason: result.execution.stop,
     fullCoverage: full,
@@ -771,7 +766,8 @@ function storeCompleteOrPartialCell(
     now: outcome.finishTime,
   });
   ctx.spentUsd += cost;
-  if (full) ctx.summary.complete++;
+  if (!stored) ctx.summary.skipped++;
+  else if (full) ctx.summary.complete++;
   else ctx.summary.notMeasured++;
   const label = full ? "complete" : `not_measured (${result.execution.stop})`;
   ctx.io.stderr(

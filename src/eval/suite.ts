@@ -17,8 +17,7 @@ const nonEmptyString = (value: unknown): value is string => typeof value === "st
 
 function validPr(value: unknown): value is string | number {
   if (typeof value === "number") return Number.isInteger(value) && value > 0;
-  if (typeof value !== "string" || !/^#?\d+$/.test(value)) return false;
-  return Number(value.replace(/^#/, "")) > 0;
+  return typeof value === "string" && /^#?[1-9]\d*$/.test(value);
 }
 
 function parseBug(raw: unknown, where: string, seen: Set<string>): EvalBug {
@@ -189,7 +188,7 @@ export function checkTemporalLeakage(repoDir: string, suite: EvalSuite, memoryDi
     const headSha = resolve(c.head) ?? c.head;
     const fixSha = c.fixCommit !== undefined ? (resolve(c.fixCommit) ?? c.fixCommit) : undefined;
     const fixLower = fixSha?.toLowerCase();
-    const casePr = c.pr !== undefined ? String(c.pr).replace(/^#/, "") : undefined;
+    const casePr = c.pr !== undefined ? String(Number(String(c.pr).replace(/^#/, ""))) : undefined;
     for (const entry of entries) {
       for (const detail of entryLeaks(resolve, ancestor, entry, headSha, fixLower, casePr)) leak(c.id, detail);
     }

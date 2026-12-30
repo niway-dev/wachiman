@@ -575,6 +575,201 @@ describe("runEvalMatrix live with a fake runner", () => {
     }
   });
 
+  test("hashes a settings prompt from the case base commit rather than the working tree", async () => {
+    const dir = emptyRepo();
+    const base = commit(
+      dir,
+      {
+        "src/a.ts": "export const a = 1;\n",
+        ".wachiman.yml": "prompt:\n  file: review.md\n  runs: instead\n",
+        "review.md": "Base prompt.\n",
+      },
+      "base",
+    );
+    git(dir, "switch", "-q", "-c", "case-one");
+    const head = commit(dir, { "src/a.ts": "export const a = 2;\n" }, "head");
+    git(dir, "switch", "-q", "main");
+    writeFileSync(join(dir, ".wachiman.yml"), "prompt:\n  file: review.md\n  runs: instead\n");
+    writeFileSync(join(dir, "review.md"), "Working tree prompt.\n");
+    const evalDir = join(dir, ".wachiman", "eval");
+    mkdirSync(evalDir, { recursive: true });
+    const suitePath = join(evalDir, "cases.json");
+    writeFileSync(
+      suitePath,
+      JSON.stringify({ format: EVAL_CASES_FORMAT, cases: [{ id: "case-one", kind: "healthy", head, base, split: "dev" }] }),
+    );
+    const fake: typeof runLocal = async (_args, _dir, _env, _io, deps) => {
+      deps?.onResult?.(makeResultInfo(makeResult({ cost: 0.01 })));
+      return 0;
+    };
+    const arm: ArmSpec = { ...armA, settings: "working-tree" };
+    const fingerprintFor = async (workingTreePrompt: string) => {
+      writeFileSync(join(dir, "review.md"), workingTreePrompt);
+      const home = tempDir();
+      const harness: Harness = {
+        io: { stdout: "", stderr: "" },
+        fixtureCalls: [],
+        fixtureCase: new Map(),
+        buildFixture: (repoDir, baseSha, headSha, gitRunner) => buildZeroLeakFixture(repoDir, baseSha, headSha, gitRunner),
+      };
+      const code = await runEvalMatrix(
+        options({ dir, base, head1: head, head2: head, suitePath }, { arms: [arm] }),
+        dir,
+        testEnv(home),
+        ioOf(harness),
+        {
+          runLocal: fake,
+          buildFixture: harness.buildFixture,
+          version: "2.0.0",
+        },
+      );
+      expect(code).toBe(0);
+      const db = openEvalDatabase(evalDatabasePath(join(home, ".wachiman")));
+      try {
+        const cache = db.query("SELECT * FROM eval_case_cache").all() as EvalCaseCacheRow[];
+        expect(cache).toHaveLength(1);
+        return cache[0]!.arm_fingerprint;
+      } finally {
+        db.close();
+      }
+    };
+    expect(await fingerprintFor("Working tree prompt A.\n")).toBe(await fingerprintFor("Working tree prompt B.\n"));
+  });
+
+  test("skips a reclaimed cell without linking it to the run and still counts its cost", async () => {
+    const repo = makeRepo();
+    const home = tempDir();
+    const env = testEnv(home);
+    const harness = makeHarness(repo);
+    const dbPath = evalDatabasePath(join(home, ".wachiman"));
+    let mutated = false;
+    const fake: typeof runLocal = async (_args, _dir, _env, _io, deps) => {
+      if (!mutated) {
+        mutated = true;
+        const outside = openEvalDatabase(dbPath);
+        try {
+          outside.query("UPDATE eval_case_cache SET updated_at = 'reclaimed' WHERE status = 'pending'").run();
+        } finally {
+          outside.close();
+        }
+      }
+      deps?.onResult?.(makeResultInfo(makeResult({ cost: 0.02 })));
+      return 0;
+    };
+    const code = await runEvalMatrix(options(repo, { arms: [armA] }), repo.dir, env, ioOf(harness), {
+      runLocal: fake,
+      buildFixture: harness.buildFixture,
+      version: "2.0.0",
+    });
+    expect(code).toBe(0);
+    expect(harness.io.stderr).toContain("was reclaimed or deleted; result not stored");
+    expect(harness.io.stdout).toContain("complete 1, not_measured 0, failed 0, cached 0, skipped 1");
+    expect(harness.io.stdout).toContain("spent: $0.0400 of $10.00");
+    const db = openEvalDatabase(dbPath);
+    try {
+      expect((db.query("SELECT count(*) as n FROM eval_run_cells").get() as { n: number }).n).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("counts the cost of a failed cell that produced a result toward the budget", async () => {
+    const repo = makeRepo();
+    const home = tempDir();
+    const env = testEnv(home);
+    const harness = makeHarness(repo);
+    const fake: typeof runLocal = async (_args, _dir, _env, _io, deps) => {
+      deps?.onResult?.(makeResultInfo(makeResult({ cost: 0.05 })));
+      throw new Error("runner boom");
+    };
+    const code = await runEvalMatrix(options(repo, { arms: [armA] }), repo.dir, env, ioOf(harness), {
+      runLocal: fake,
+      buildFixture: harness.buildFixture,
+      version: "2.0.0",
+    });
+    expect(code).toBe(0);
+    expect(harness.io.stdout).toContain("complete 0, not_measured 0, failed 2, cached 0, skipped 0");
+    expect(harness.io.stdout).toContain("spent: $0.1000 of $10.00");
+    const db = openEvalDatabase(evalDatabasePath(join(home, ".wachiman")));
+    try {
+      const run = db.query("SELECT * FROM eval_runs").get() as EvalRunRow;
+      expect(run.total_cost_usd).toBeCloseTo(0.1);
+      const cache = db.query("SELECT * FROM eval_case_cache").all() as EvalCaseCacheRow[];
+      expect(cache).toHaveLength(2);
+      expect(cache.every((row) => row.status === "failed" && row.cost_usd === 0.05)).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("skips a failed cell whose claim was lost and still counts its cost", async () => {
+    const repo = makeRepo();
+    const home = tempDir();
+    const env = testEnv(home);
+    const harness = makeHarness(repo);
+    const dbPath = evalDatabasePath(join(home, ".wachiman"));
+    let mutated = false;
+    const fake: typeof runLocal = async (_args, _dir, _env, _io, deps) => {
+      if (!mutated) {
+        mutated = true;
+        const outside = openEvalDatabase(dbPath);
+        try {
+          outside.query("UPDATE eval_case_cache SET updated_at = 'reclaimed' WHERE status = 'pending'").run();
+        } finally {
+          outside.close();
+        }
+      }
+      deps?.onResult?.(makeResultInfo(makeResult({ cost: 0.03 })));
+      throw new Error("runner boom");
+    };
+    const code = await runEvalMatrix(options(repo, { arms: [armA] }), repo.dir, env, ioOf(harness), {
+      runLocal: fake,
+      buildFixture: harness.buildFixture,
+      version: "2.0.0",
+    });
+    expect(code).toBe(0);
+    expect(harness.io.stdout).toContain("complete 0, not_measured 0, failed 1, cached 0, skipped 1");
+    expect(harness.io.stdout).toContain("spent: $0.0600 of $10.00");
+    const db = openEvalDatabase(dbPath);
+    try {
+      expect((db.query("SELECT count(*) as n FROM eval_run_cells").get() as { n: number }).n).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("skips an interrupted cell whose claim was lost and still counts its cost", async () => {
+    const repo = makeRepo();
+    const home = tempDir();
+    const env = testEnv(home);
+    const harness = makeHarness(repo);
+    const dbPath = evalDatabasePath(join(home, ".wachiman"));
+    const fake: typeof runLocal = async (_args, _dir, _env, _io, deps) => {
+      const outside = openEvalDatabase(dbPath);
+      try {
+        outside.query("UPDATE eval_case_cache SET updated_at = 'reclaimed' WHERE status = 'pending'").run();
+      } finally {
+        outside.close();
+      }
+      deps?.onResult?.(makeResultInfo(makeResult({ cost: 0.04 }), 130));
+      return 130;
+    };
+    const code = await runEvalMatrix(options(repo, { arms: [armA] }), repo.dir, env, ioOf(harness), {
+      runLocal: fake,
+      buildFixture: harness.buildFixture,
+      version: "2.0.0",
+    });
+    expect(code).toBe(130);
+    expect(harness.io.stdout).toContain("complete 0, not_measured 0, failed 0, cached 0, skipped 1");
+    expect(harness.io.stdout).toContain("spent: $0.0400 of $10.00");
+    const db = openEvalDatabase(dbPath);
+    try {
+      expect((db.query("SELECT count(*) as n FROM eval_run_cells").get() as { n: number }).n).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+
   test("rejects --older-than above 36500 days", async () => {
     const repo = makeRepo();
     const home = tempDir();

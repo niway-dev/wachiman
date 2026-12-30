@@ -74,6 +74,13 @@ describe("loadEvalSuite", () => {
     }
   });
 
+  test("rejects pull request references with leading zeros", () => {
+    for (const pr of ["0", "#0", "00", "042", "#042"]) {
+      const content = { format: EVAL_CASES_FORMAT, cases: [{ id: "h", kind: "healthy", head: "a", pr }] };
+      expect(() => loadEvalSuite(writeSuite(content))).toThrow(UsageError);
+    }
+  });
+
   test("keeps holdout split and rejects bad structure with UsageError", () => {
     const path = writeSuite({
       ...validSuite,
@@ -192,6 +199,18 @@ describe("checkTemporalLeakage", () => {
       };
       expect(checkTemporalLeakage(dir, suite, memoryDir).leakedCaseIds).toEqual(["c1"]);
     }
+  });
+
+  test("matches zero-padded pull request references after normalizing", () => {
+    const { dir, base, head } = repoWithHistory();
+    const memoryDir = scratch();
+    const id = entryId({ kind: "convention", scope: "src/**", rule: "r", why: "because" });
+    writeFileSync(join(memoryDir, "index.md"), memoryEntry("r", "fixed in pull request 42", id));
+    const suite: EvalSuite = {
+      format: EVAL_CASES_FORMAT,
+      cases: [{ id: "c1", kind: "healthy", head, base, pr: "042", split: "dev" }],
+    };
+    expect(checkTemporalLeakage(dir, suite, memoryDir).leakedCaseIds).toEqual(["c1"]);
   });
 
   test("returns no leaks when the memory directory is absent", () => {
