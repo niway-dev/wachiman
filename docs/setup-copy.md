@@ -212,7 +212,7 @@ covers):
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `CLAUDE_CODE_VERSION` | `2.1.304` | Pinned Claude Code; bump by hand and run a review |
+| `CLAUDE_CODE_VERSION` | `2.1.358` | Pinned Claude Code; bump by hand and run a review |
 | `WACHIMAN_BATCH_LINES` | not set | Changed lines per batch; the engine uses `1000`, or `5000` when a Claude Opus model reviews with the [five questions](features/patrol.md#one-reader) |
 | `WACHIMAN_BATCH_BUDGET_USD` | not set | Limit for one batch call; retries count against the total. The engine uses `1.5`, or `5` in the same case |
 | `WACHIMAN_BUDGET_USD` | `10` | Total for all batches (and retries) of one review |

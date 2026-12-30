@@ -276,7 +276,7 @@ describe("settings row: the repository's .wachiman.yml", () => {
       detail: {
         file: null,
         valid: true,
-        effectiveModel: "claude-sonnet-5-5",
+        effectiveModel: "claude-opus-5-6",
         modelFrom: "default",
         effectiveEffort: "high",
         effortFrom: "default",
@@ -315,7 +315,7 @@ describe("settings row: the repository's .wachiman.yml", () => {
     git(repo, "add", ".wachiman.yml");
     git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "settings");
     const committed = settingsRow(machine(), repo);
-    expect(committed.evidence).toContain("a run here would use model claude-sonnet-5-5 (default), effort medium (from .wachiman.yml)");
+    expect(committed.evidence).toContain("a run here would use model claude-opus-5-6 (default), effort medium (from .wachiman.yml)");
     expect(committed.detail).toMatchObject({ uncommitted: false });
   });
 

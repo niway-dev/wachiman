@@ -32,7 +32,7 @@ describe("loadConfig", () => {
       batchChars: 140000,
       dryRun: false,
       fullReview: false,
-      model: "claude-sonnet-5-5",
+      model: "claude-opus-5-6",
       modelSource: "default",
       provider: "claude-code",
       effort: "high",

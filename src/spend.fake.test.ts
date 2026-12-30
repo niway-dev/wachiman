@@ -240,7 +240,7 @@ function setup(opts: Opts = {}) {
   const deps: Deps = {
     gh: guarded,
     provider,
-    config: explicitConfig({ WACHIMAN_OPERATOR: "owner", ...opts.env }),
+    config: explicitConfig({ WACHIMAN_MODEL: "claude-sonnet-5-5", WACHIMAN_OPERATOR: "owner", ...opts.env }),
     repoDir: dir,
     curl: fake.curl,
     ledgerEnv: TOKEN_ENV,

@@ -33,18 +33,14 @@ describe("the Claude Opus five-questions default", () => {
     }
   });
 
-  test("the default model is Sonnet 5.5, so a user who never picks a model sees no change", () => {
+  test("the default model is Opus 5.6, so a user who never picks a model gets the five questions", () => {
     expect(resolve({})).toMatchObject({
-      model: SONNET,
-      expOneReader: false,
-      expFinder: false,
+      model: "claude-opus-5-6",
+      expOneReader: true,
+      expFinder: true,
       expCodeFirst: false,
-      adaptiveSquad: true,
-      batchLines: 1000,
-      batchChars: 140000,
-      batchBudgetUsd: 1.5,
-      maxTurns: 40,
-      callTimeoutS: 900,
+      adaptiveSquad: false,
+      ...ONE_READER_DEFAULTS,
     });
   });
 
@@ -228,25 +224,15 @@ describe("the Claude Opus five-questions default", () => {
 
   test("the resolution follows the final model in both directions, including a reverted file model", () => {
     const routed = loadConfig({}, () => {});
-    const applied = applyRepoSettings(routed, parseRepoSettings(`model: ${OPUS}\n`), opts);
-    expect(applied).toMatchObject({ model: OPUS, expOneReader: true, adaptiveSquad: false });
+    const applied = applyRepoSettings(routed, parseRepoSettings(`model: ${SONNET}\n`), opts);
+    expect(applied).toMatchObject({ model: SONNET, expOneReader: false, adaptiveSquad: true });
     const reverted = withoutFileModelAndEffort(resolveModelDefaults(routed), applied);
     expect(reverted).toMatchObject({
-      model: SONNET,
-      expOneReader: false,
-      expFinder: false,
-      adaptiveSquad: true,
-      batchLines: 1000,
-      batchChars: 140000,
-      batchBudgetUsd: 1.5,
-      maxTurns: 40,
-      callTimeoutS: 900,
-    });
-    expect(resolveModelDefaults({ ...applied, model: SONNET })).toMatchObject({
-      model: SONNET,
-      expOneReader: false,
-      adaptiveSquad: true,
-      batchLines: 1000,
+      model: "claude-opus-5-6",
+      expOneReader: true,
+      expFinder: true,
+      adaptiveSquad: false,
+      ...ONE_READER_DEFAULTS,
     });
   });
 

@@ -1171,7 +1171,7 @@ describe("selection", () => {
     expect(PROVIDER_NAMES).toContain("codex");
     expect(getProvider("codex", { model: "gpt-6.1-sol", dryRun: false, effort: "high" }).name).toBe("codex");
     expect(explicitConfig({ WACHIMAN_PROVIDER: "codex" }).model).toBe(DEFAULT_MODELS.codex);
-    expect(explicitConfig({}).model).toBe("claude-sonnet-5-5");
+    expect(explicitConfig({}).model).toBe("claude-opus-5-6");
     expect(explicitConfig({ WACHIMAN_PROVIDER: "codex", WACHIMAN_MODEL: "gpt-6-sol" }).model).toBe("gpt-6-sol");
   });
 });

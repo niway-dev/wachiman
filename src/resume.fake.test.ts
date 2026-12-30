@@ -178,6 +178,7 @@ async function run(world: World, provider: Provider, env: Record<string, string>
     gh: world.gh,
     provider,
     config: explicitConfig({
+      WACHIMAN_MODEL: "claude-sonnet-5-5",
       WACHIMAN_VERIFY: "0",
       WACHIMAN_TRIGGER: "synchronize",
       WACHIMAN_BATCH_LINES: "20",

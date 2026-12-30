@@ -45,7 +45,7 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
   `--restricted`, `--strict-mcp-config`, `--tools Read,Glob,Grep` and the adapter's own settings
   file (which denies `Bash` and `/proc` reads; see
   [docs/providers/claude-code.md](docs/providers/claude-code.md)). With the default pinned
-  version (2.1.304) and the tested configurations, that leaves it no shell, starts no MCP server, ignores
+  version (2.1.358) and the tested configurations, that leaves it no shell, starts no MCP server, ignores
   the user, project and local settings of the branch under review, and gives it no GitHub token in
   its environment. **Managed Claude Code settings on the runner still apply**, so a self-hosted
   runner with managed settings is unsupported until it is tested, and the claims stop
@@ -238,11 +238,10 @@ flags, but the reusable workflow is the preferred install.
 - The new workflow layout has not been exercised in a full paid run.
 - What TypeSafe does with the code it receives (retention, training): not found in its public documentation on 2026-12-04.
 
-- Whether `/proc` reads are denied on the pinned 2.1.304 binary specifically: the opt-in Linux
-  harness (`test/provider-isolation.test.ts`, `denies Read of /proc on Linux` and the split-request
-  read-boundary test) verified `/proc/self/environ` is denied on Claude Code 2.1.336, not on 2.1.304.
-- That the head's instruction files stay unloaded on a Claude Code version other than 2.1.304
-  (checked), 2.1.314 (a `--restricted` probe only), and 2.1.336 (checked with `test/provider-isolation.test.ts`). The opt-in harness
+- Whether the `/proc` denial and the unloaded instruction files hold on a platform or version other than the
+  ones checked. The opt-in Linux harness (`test/provider-isolation.test.ts`) passed on the pinned 2.1.358
+  (Linux x64 only) and on 2.1.336; the instruction files were also checked on 2.1.304 and, by a `--restricted`
+  probe only, on 2.1.314. The opt-in harness
   `test/provider-isolation.test.ts` re-checks any binary; the child environment must never carry
   `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD`, which makes `--add-dir` directories load.
 - The hardening flags have been checked to be accepted by the CLI, but they have not been

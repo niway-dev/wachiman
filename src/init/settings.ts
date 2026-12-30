@@ -50,7 +50,7 @@ export const settingsContent = (kind: ProjectKind, prompt?: PromptChoice) =>
     `kind: ${kind}`,
     "",
     "# Optional. Wachiman's defaults are what its benchmarks measure; change them knowing that.",
-    "# model: claude-sonnet-5-5",
+    "# model: claude-opus-5-6",
     "# effort: high",
     "",
     "# Optional. Path rules: files a rule matches are read first, the review quotes your reason, and for",

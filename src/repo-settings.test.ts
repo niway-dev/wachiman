@@ -282,10 +282,10 @@ describe("an unknown model on Claude Code", () => {
 
   test.each(["my-sonnet-proxy", "gpt-6.1-sol", "llama-3"])("%p is skipped with a warning and the default stays", (model) => {
     const config = applyRepoSettings(explicitConfig({}), { model, effort: "low" }, opts());
-    expect(config).toMatchObject({ model: "claude-sonnet-5-5", modelSource: "default", effort: "low", effortSource: "file" });
+    expect(config).toMatchObject({ model: "claude-opus-5-6", modelSource: "default", effort: "low", effortSource: "file" });
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain(`ignored model "${model}" from .wachiman.yml at the base commit bbbbbbb`);
-    expect(warnings[0]).toContain("using claude-sonnet-5-5");
+    expect(warnings[0]).toContain("using claude-opus-5-6");
   });
 
   test("an explicit model is untouched and nothing is warned", () => {
@@ -301,7 +301,7 @@ describe("an unknown model on Claude Code", () => {
   });
 
   test("doctor reports the default, with the reason, for the same skipped model", () => {
-    expect(effectiveSettings({}, { model: "my-sonnet-proxy" }).model).toMatchObject({ value: "claude-sonnet-5-5", source: "default" });
+    expect(effectiveSettings({}, { model: "my-sonnet-proxy" }).model).toMatchObject({ value: "claude-opus-5-6", source: "default" });
     expect(effectiveSettings({}, { model: "my-sonnet-proxy" }).model.skipped).toContain("not a Claude model");
     expect(effectiveSettings({}, { model: "claude-opus-5-5" }).model).toEqual({ value: "claude-opus-5-5", source: "file" });
     expect(effectiveSettings({ WACHIMAN_PROVIDER: "codex" }, { model: "gpt-x" }).model).toEqual({ value: "gpt-x", source: "file" });
@@ -337,13 +337,13 @@ describe("precedence: an explicit value beats the file, the file beats the defau
 
   test("an empty workflow input counts as not set, so the file applies", () => {
     const loaded = explicitConfig({ WACHIMAN_MODEL: "", WACHIMAN_EFFORT: "" });
-    expect(loaded).toMatchObject({ modelSource: "default", effortSource: "default", model: "claude-sonnet-5-5", effort: "high" });
+    expect(loaded).toMatchObject({ modelSource: "default", effortSource: "default", model: "claude-opus-5-6", effort: "high" });
     expect(applyRepoSettings(loaded, file, opts())).toMatchObject({ model: "claude-opus-5-5", effort: "low" });
   });
 
   test("a file with no model or effort leaves the defaults, marked as defaults", () => {
     expect(applyRepoSettings(explicitConfig({}), { kind: "single" }, opts())).toMatchObject({
-      model: "claude-sonnet-5-5",
+      model: "claude-opus-5-6",
       modelSource: "default",
       effort: "high",
       effortSource: "default",
@@ -387,7 +387,7 @@ describe("precedence: an explicit value beats the file, the file beats the defau
       effort: { value: "max", source: "env" },
     });
     expect(effectiveSettings({ WACHIMAN_MODEL: "" }, undefined)).toEqual({
-      model: { value: "claude-sonnet-5-5", source: "default" },
+      model: { value: "claude-opus-5-6", source: "default" },
       effort: { value: "high", source: "default" },
     });
     expect(effectiveSettings({ WACHIMAN_PROVIDER: "codex" }, undefined).model).toEqual({ value: "gpt-6.1-sol", source: "default" });
@@ -422,7 +422,7 @@ describe("verifier_model (ADR 0049: env, then the base commit's file, then the d
 
   test("the file supplies it where nothing explicit did, and the note names it", () => {
     const config = applyRepoSettings(loadConfig({ WACHIMAN_VERIFY: "1" }), { verifierModel: "claude-sonnet-5-5" }, opts());
-    expect(config).toMatchObject({ verifierModel: "claude-sonnet-5-5", verifierModelSource: "file", model: "claude-sonnet-5-5" });
+    expect(config).toMatchObject({ verifierModel: "claude-sonnet-5-5", verifierModelSource: "file", model: "claude-opus-5-6" });
     expect(fileSettingsNote(config, "the base commit bbbbbbb")).toBe(
       "verifier_model claude-sonnet-5-5 from .wachiman.yml at the base commit bbbbbbb",
     );
@@ -561,7 +561,7 @@ describe("the Actions read: the base commit, never the head", () => {
     const { gh, refs } = fakeGh({ head: "effort: max\n" });
     const logs: string[] = [];
     const config = withBaseSettings(explicitConfig({}), gh, "o/r", 5, (l) => logs.push(l));
-    expect(config).toMatchObject({ effort: "high", effortSource: "default", model: "claude-sonnet-5-5", modelSource: "default" });
+    expect(config).toMatchObject({ effort: "high", effortSource: "default", model: "claude-opus-5-6", modelSource: "default" });
     expect(refs).toEqual([BASE]);
     expect(logs).toEqual([]);
   });

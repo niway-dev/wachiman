@@ -117,7 +117,7 @@ function run(count: number, provider: TimedProvider, env: Record<string, string>
   const deps: Deps = {
     gh: fakeGh(filesOf(count), posted),
     provider,
-    config: explicitConfig({ ...ONE_FILE_EACH, ...env }),
+    config: explicitConfig({ WACHIMAN_MODEL: "claude-sonnet-5-5", ...ONE_FILE_EACH, ...env }),
     log: (line) => {
       onLog?.(line);
       logs.push(line);

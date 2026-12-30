@@ -117,6 +117,10 @@ batch count alone:
 The figure is never above `batch_budget_usd`. No model is called: the estimate is a function of the
 diff alone.
 
+The default model, Opus 5.6, is estimated with the Opus figure. That figure was measured on Opus 5.5 with
+batches of up to 1,000 lines. With the [five questions](features/patrol.md#one-reader) a batch holds up to
+5,000 lines, so expect the estimate to be low for a large change; no figure has been measured for that pair.
+
 Where the figures come from (all in the `wachiman-benchmarks` repository):
 
 - Sonnet: the coverage tables of `2026-11-02-e1-sonnet/raw/round7..9-*-reviews.md`. Batches held

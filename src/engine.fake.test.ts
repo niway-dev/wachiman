@@ -177,6 +177,7 @@ describe("the batch loop against a fake provider", () => {
       gh: fakeGh(posted),
       provider,
       config: explicitConfig({
+        WACHIMAN_MODEL: "claude-sonnet-5-5",
         WACHIMAN_BATCH_LINES: "10",
         WACHIMAN_BATCH_BUDGET_USD: "0.5",
         WACHIMAN_BUDGET_USD: "0.8",
@@ -282,7 +283,7 @@ describe("the turn cap and the wall-clock kill", () => {
     const deps: Deps = {
       gh: fakeGh(posted),
       provider,
-      config: explicitConfig({ WACHIMAN_MAX_TURNS: "12", WACHIMAN_CALL_TIMEOUT_S: "60", ...env }),
+      config: explicitConfig({ WACHIMAN_MODEL: "claude-sonnet-5-5", WACHIMAN_MAX_TURNS: "12", WACHIMAN_CALL_TIMEOUT_S: "60", ...env }),
       log: () => {},
       warn: (line) => warnings.push(line),
     };

@@ -129,7 +129,7 @@ on:
         type: number
         default: 0
       model:
-        description: Model the agent uses. Empty (the default) means not set here, so `model` in .wachiman.yml at the pull request's base commit applies, else claude-sonnet-5-5. A value set here always wins
+        description: Model the agent uses. Empty (the default) means not set here, so `model` in .wachiman.yml at the pull request's base commit applies, else claude-opus-5-6. A value set here always wins
         type: string
         default: ""
       effort:
@@ -185,7 +185,7 @@ on:
       claude_code_version:
         description: Pinned Claude Code version
         type: string
-        default: 2.1.304
+        default: 2.1.358
       claude_code_sha256:
         description: >-
           Optional SHA-256 of the Claude Code binary for the runner's platform (linux-x64 on

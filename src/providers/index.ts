@@ -21,7 +21,7 @@ export const DEFAULT_PROVIDER = "claude-code";
 
 /** The model each provider uses when `WACHIMAN_MODEL` is not set. */
 export const DEFAULT_MODELS: Record<(typeof PROVIDER_NAMES)[number], string> = {
-  "claude-code": "claude-sonnet-5-5",
+  "claude-code": "claude-opus-5-6",
   codex: "gpt-6.1-sol",
   antigravity: "gemini-4-neon",
   opencode: "opencode-go/deepseek-v4.1-flash",

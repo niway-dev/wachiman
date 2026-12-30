@@ -132,7 +132,7 @@ describe("wachiman local reads .wachiman.yml at the merge-base", () => {
     const r = local(repoWith({ base: "effort: low\n", head: "effort: max\nmodel: claude-opus-5-5\n" }));
     expect(r.code).toBe(0);
     expect(r.claude.flag("--effort")).toBe("low");
-    expect(r.claude.flag("--model")).toBe("claude-sonnet-5-5");
+    expect(r.claude.flag("--model")).toBe("claude-opus-5-6");
   });
 
   test("a file that exists only on the branch changes nothing", () => {
@@ -176,14 +176,14 @@ describe("wachiman local reads .wachiman.yml at the merge-base", () => {
     expect(r.stderr).not.toContain("ignored .wachiman.yml");
     expect(r.stderr).not.toContain("settings:");
     expect(r.claude.flag("--effort")).toBe("high");
-    expect(r.claude.flag("--model")).toBe("claude-sonnet-5-5");
+    expect(r.claude.flag("--model")).toBe("claude-opus-5-6");
   });
 
   test("a model the file names that Wachiman does not know is ignored with a warning, and the review runs on the default model", () => {
     const r = local(repoWith({ base: "model: claude-sonet-5-5\neffort: low\n" }));
     expect(r.code).toBe(0);
     expect(r.stderr).toContain('ignored model "claude-sonet-5-5" from .wachiman.yml at the merge-base');
-    expect(r.claude.flag("--model")).toBe("claude-sonnet-5-5");
+    expect(r.claude.flag("--model")).toBe("claude-opus-5-6");
     expect(r.claude.flag("--effort")).toBe("low");
   });
 

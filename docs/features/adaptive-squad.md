@@ -15,8 +15,8 @@ every batch has run, a deterministic gate rates the whole change; a `light` chan
 them. It is on by default and is not a mode: it runs inside [patrol](patrol.md). The exception is the
 [Claude Opus one-reader default](patrol.md#one-reader): on `claude-code` with a Claude Opus review model the
 five-question one reader runs without the squad unless the operator set `WACHIMAN_ADAPTIVE_SQUAD` (or
-`WACHIMAN_EXP_LEAD`), which wins. The default engine model is Sonnet 5.5, so a user who never picks a model
-sees no change, and Sonnet and every other model keep the squad on. Evidence and history:
+`WACHIMAN_EXP_LEAD`), which wins. The default engine model is Opus 5.6, so a user who never picks a model
+runs without the squad; Sonnet and every other model keep it on. Evidence and history:
 [record](../research/2026-12-12-adaptive-squad-record.md).
 
 ## How it works
@@ -127,8 +127,8 @@ and `WACHIMAN_EXP_SQUAD_WITH_LENSES` is not set.
 - **Off with the Claude Opus one-reader default unless the operator sets it.** The measured pair that made
   the [five-question one reader the default for Claude Opus](patrol.md#one-reader) ran without the squad
   ([report](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-12-23-validation-bench/results/finder-lean-confirm.md)).
-  The default engine model is Sonnet 5.5, so a user who never picks a model sees no change; Sonnet and every
-  other model keep the squad on. *Rejected:* running the squad with the default Opus reader (not the measured
+  The default engine model is Opus 5.6, so a user who never picks a model runs without the squad; Sonnet and
+  every other model keep it on. *Rejected:* running the squad with the default Opus reader (not the measured
   pair); turning it off for every model (Sonnet keeps it). *Reopen when:* a trial measures the Opus one reader
   with the squad, or the owner changes the default pair.
 - **A free gate decides before any call.** *Rejected:* always running the lead (a documentation change would
