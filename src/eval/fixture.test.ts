@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UsageError } from "../config";
 import { spawnGit } from "../evidence";
@@ -51,10 +52,8 @@ describe("buildZeroLeakFixture", () => {
       expect(a.headSha).toBe(b.headSha);
       expect(a.baseSha!).not.toBe(base);
       expect(a.headSha).not.toBe(head);
-      // Isolated repository: no alternates pointing back to the real clone, and no remotes.
       expect(existsSync(join(a.dir, ".git", "objects", "info", "alternates"))).toBe(false);
       expect(git(a.dir, "remote").trim()).toBe("");
-      // Commit 2 is a child of Commit 1; HEAD is detached, so no branch name leaks.
       expect(git(a.dir, "rev-parse", "HEAD^").trim()).toBe(a.baseSha!);
       expect(git(a.dir, "rev-parse", "--abbrev-ref", "HEAD").trim()).toBe("HEAD");
       expect(git(a.dir, "show", `${a.baseSha}:src/a.ts`)).toBe("export const a = 1;\n");
@@ -73,7 +72,6 @@ describe("buildZeroLeakFixture", () => {
     const base = commit(dir, { "keep.txt": "base\n", "gone.txt": "delete me\n" }, "base");
     commit(dir, { "middle.txt": "middle\n" }, "middle");
     const head = commit(dir, { "keep.txt": "head\n", "new.txt": "new\n", "gone.txt": "" }, "head");
-    // Remove gone.txt in the head commit (the helper above wrote an empty file).
     git(dir, "rm", "-q", "gone.txt");
     git(dir, "commit", "-q", "--amend", "--no-edit");
     const amendedHead = git(dir, "rev-parse", "HEAD").trim();
@@ -239,6 +237,12 @@ describe("buildZeroLeakFixture", () => {
   test("cleans up when archiving an invalid head fails", () => {
     const dir = emptyRepo();
     commit(dir, { "a.txt": "a\n" }, "root");
+    const fixtureDirs = () =>
+      readdirSync(tmpdir())
+        .filter((name) => name.startsWith("wachiman-eval-fixture-"))
+        .sort();
+    const before = fixtureDirs();
     expect(() => buildZeroLeakFixture(dir, null, "missing-ref")).toThrow();
+    expect(fixtureDirs()).toEqual(before);
   });
 });

@@ -1,11 +1,5 @@
-/**
- * Zero-leak git fixtures for eval arms: a small, isolated repository holding only two commits
- * (`baseSha -> headSha`) built from the original clone's trees by `git archive`. It has no
- * alternates pointing back to the clone, no remotes, no tags and no branch name; every eval arm
- * sees the same deterministic commit bytes. `.wachiman/eval/` is stripped before committing.
- */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UsageError } from "../config";
@@ -15,17 +9,38 @@ import { GIT_BASE_ARGS, gitEnv, spawnGit, type GitRunner } from "../evidence";
 const GIT_TIMEOUT_MS = 120_000;
 const IDENTITY_NAME = "Wachiman Eval";
 const IDENTITY_EMAIL = "eval@wachiman.invalid";
-/** Fixed author and committer dates, so identical trees produce identical fixture commits. */
 const FIXED_DATE = "946684800 +0000";
 const EVAL_DIR = ".wachiman/eval";
+const FIXTURE_GIT_FLAGS = [
+  "-c",
+  "core.hooksPath=/dev/null",
+  "-c",
+  "core.attributesFile=/dev/null",
+  "-c",
+  "core.autocrlf=false",
+  "-c",
+  "core.eol=lf",
+];
 
-function gitProof(git: GitRunner, cwd: string, args: string[], what: string): string {
-  const out = git(args, { cwd, timeoutMs: GIT_TIMEOUT_MS });
-  if (out.status !== 0 || out.error || out.outputCut) {
-    const why = out.outputCut ? "output too large" : (out.error ?? out.stderr?.trim() ?? `status ${out.status}`);
-    throw new Error(`${what}: \`git ${args.join(" ")}\` failed in ${cwd}: ${why}`);
+function runFixtureGit(cwd: string, args: string[], env: Record<string, string> = {}): string {
+  const out = spawnSync("git", [...GIT_BASE_ARGS, ...FIXTURE_GIT_FLAGS, ...args], {
+    cwd,
+    encoding: "utf8",
+    timeout: GIT_TIMEOUT_MS,
+    env: {
+      ...gitEnv(),
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_NO_REPLACE_OBJECTS: "1",
+      GIT_NO_LAZY_FETCH: "1",
+      ...env,
+    },
+  });
+  if (out.status !== 0) {
+    const why = out.stderr?.toString().trim() || out.error?.message || `status ${out.status}`;
+    throw new Error(`eval fixture git ${args.join(" ")} failed in ${cwd}: ${why}`);
   }
-  return out.stdout;
+  return out.stdout ?? "";
 }
 
 function commitOf(git: GitRunner, repoDir: string, rev: string, label: string): string {
@@ -36,11 +51,6 @@ function commitOf(git: GitRunner, repoDir: string, rev: string, label: string): 
   return sha;
 }
 
-/**
- * Resolve the pair of commits a case reviews. `head` must be a commit; `base`, when given, must
- * be a commit and an ancestor of `head`. Without `base`, the head's parent is used, or null for
- * a root commit.
- */
 export function resolveCaseCommits(
   repoDir: string,
   head: string,
@@ -61,24 +71,17 @@ export function resolveCaseCommits(
   return { baseSha, headSha };
 }
 
-function commitFixture(dir: string, git: GitRunner, message: string): string {
-  gitProof(git, dir, ["add", "-A", "-f"], "eval fixture stage");
-  const out = spawnSync("git", [...GIT_BASE_ARGS, "commit", "-q", "--allow-empty", "-m", message], {
-    cwd: dir,
-    encoding: "utf8",
-    timeout: GIT_TIMEOUT_MS,
-    env: {
-      ...gitEnv(),
-      GIT_AUTHOR_NAME: IDENTITY_NAME,
-      GIT_AUTHOR_EMAIL: IDENTITY_EMAIL,
-      GIT_COMMITTER_NAME: IDENTITY_NAME,
-      GIT_COMMITTER_EMAIL: IDENTITY_EMAIL,
-      GIT_AUTHOR_DATE: FIXED_DATE,
-      GIT_COMMITTER_DATE: FIXED_DATE,
-    },
+function commitFixture(dir: string, message: string): string {
+  runFixtureGit(dir, ["add", "-A", "-f"]);
+  runFixtureGit(dir, ["commit", "-q", "--allow-empty", "-m", message], {
+    GIT_AUTHOR_NAME: IDENTITY_NAME,
+    GIT_AUTHOR_EMAIL: IDENTITY_EMAIL,
+    GIT_COMMITTER_NAME: IDENTITY_NAME,
+    GIT_COMMITTER_EMAIL: IDENTITY_EMAIL,
+    GIT_AUTHOR_DATE: FIXED_DATE,
+    GIT_COMMITTER_DATE: FIXED_DATE,
   });
-  if (out.status !== 0) throw new Error(`eval fixture commit failed in ${dir}: ${out.stderr || out.error}`);
-  return gitProof(git, dir, ["rev-parse", "HEAD"], "eval fixture rev-parse").trim();
+  return runFixtureGit(dir, ["rev-parse", "HEAD"]).trim();
 }
 
 function clearWorkingTree(dir: string): void {
@@ -88,51 +91,43 @@ function clearWorkingTree(dir: string): void {
   }
 }
 
-function extractTree(repoDir: string, sha: string, dir: string, tar: string, git: GitRunner): void {
+function extractTree(repoDir: string, sha: string, dir: string, tar: string): void {
   rmSync(tar, { force: true });
-  gitProof(
-    git,
-    repoDir,
-    ["-c", "core.autocrlf=false", "-c", "core.eol=lf", "archive", "--format=tar", `--output=${tar}`, sha],
-    "eval fixture archive",
-  );
+  runFixtureGit(repoDir, ["archive", "--format=tar", `--output=${tar}`, sha]);
   const untar = spawnSync(tarCommand(), ["-xf", tar], { cwd: dir, timeout: GIT_TIMEOUT_MS });
   if (untar.status !== 0) throw new Error(`eval fixture extraction failed in ${dir}: ${untar.stderr?.toString() || untar.error}`);
   rmSync(tar, { force: true });
   rmSync(join(dir, EVAL_DIR), { recursive: true, force: true });
 }
 
-/**
- * Build an isolated 2-commit repository (`fixtureBase -> fixtureHead`) from `repoDir`'s trees.
- * No alternates, no remotes; fixed identities and dates make the commits deterministic. `release`
- * removes the temporary directory.
- */
 export function buildZeroLeakFixture(
   repoDir: string,
   baseSha: string | null,
   headSha: string,
-  git: GitRunner = spawnGit,
+  _git: GitRunner = spawnGit,
 ): { dir: string; baseSha: string | null; headSha: string; release: () => void } {
-  const dir = mkdtempSync(join(tmpdir(), "wachiman-eval-fixture-"));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "wachiman-eval-fixture-")));
   const tar = `${dir}.tar`;
   const release = () => {
     rmSync(tar, { force: true });
     rmSync(dir, { recursive: true, force: true });
   };
   try {
-    gitProof(git, dir, ["init", "-q", "--template="], "eval fixture init");
-    gitProof(git, dir, ["config", "user.name", IDENTITY_NAME], "eval fixture user.name");
-    gitProof(git, dir, ["config", "user.email", IDENTITY_EMAIL], "eval fixture user.email");
-    gitProof(git, dir, ["config", "commit.gpgsign", "false"], "eval fixture gpgsign");
+    runFixtureGit(dir, ["init", "-q", "--template="]);
+    runFixtureGit(dir, ["config", "user.name", IDENTITY_NAME]);
+    runFixtureGit(dir, ["config", "user.email", IDENTITY_EMAIL]);
+    runFixtureGit(dir, ["config", "commit.gpgsign", "false"]);
+    mkdirSync(join(dir, ".git", "info"), { recursive: true });
+    writeFileSync(join(dir, ".git", "info", "attributes"), "* -filter\n");
     let fixtureBase: string | null = null;
     if (baseSha !== null) {
-      extractTree(repoDir, baseSha, dir, tar, git);
-      fixtureBase = commitFixture(dir, git, "fixture base");
+      extractTree(repoDir, baseSha, dir, tar);
+      fixtureBase = commitFixture(dir, "fixture base");
       clearWorkingTree(dir);
     }
-    extractTree(repoDir, headSha, dir, tar, git);
-    const fixtureHead = commitFixture(dir, git, "fixture head");
-    gitProof(git, dir, ["checkout", "-q", "--detach", fixtureHead], "eval fixture detach");
+    extractTree(repoDir, headSha, dir, tar);
+    const fixtureHead = commitFixture(dir, "fixture head");
+    runFixtureGit(dir, ["checkout", "-q", "--detach", fixtureHead]);
     return { dir, baseSha: fixtureBase, headSha: fixtureHead, release };
   } catch (error) {
     release();

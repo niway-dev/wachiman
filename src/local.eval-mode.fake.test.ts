@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { ReviewOutput } from "./engine";
 import { parseLocalArgs, runLocal, type LocalDeps, type LocalEvalMode, type LocalResultInfo } from "./local";
 import type { UsageContext } from "./local-usage";
+import { entryId } from "./memory/entries";
 import { personalMemoryDir } from "./memory/personal";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 import { parseRepoSettings } from "./repo-settings";
@@ -189,8 +190,9 @@ function repoWithBase(baseFiles: Record<string, string>, headFiles: Record<strin
   return repo;
 }
 
-const memoryIndex = (rule: string) =>
-  `# Memory\n\n### 4c1e9a2 ${rule}\n\n- kind: convention\n- scope: src/**\n- rule: ${rule}\n- why: because\n- evidence:\n  - 2026-11-18 operator instruction, branch x\n- added: 2026-11-18\n`;
+const memoryId = (rule: string) => entryId({ kind: "convention", scope: "src/**", rule, why: "because" });
+const memoryIndex = (id: string, rule: string) =>
+  `# Memory\n\n### ${id} ${rule}\n\n- kind: convention\n- scope: src/**\n- rule: ${rule}\n- why: because\n- evidence:\n  - 2026-11-18 operator instruction, branch x\n- added: 2026-11-18\n`;
 
 describe("evalMode seams with a fake provider", () => {
   test("invokes onResult exactly once with result, resolvedConfig, actualProviders and exitCode", async () => {
@@ -374,12 +376,20 @@ describe("evalMode seams with a fake provider", () => {
   });
 
   test("applies memoryOverride off, base (skipping personal memory), and a custom MemorySource", async () => {
-    const repo = repoWithBase({ ".wachiman/memory/index.md": memoryIndex("BASE_REPO_MEMORY_RULE") });
+    const baseId = memoryId("BASE_REPO_MEMORY_RULE");
+    const personalId = memoryId("PERSONAL_MEMORY_RULE");
+    const repo = repoWithBase({ ".wachiman/memory/index.md": memoryIndex(baseId, "BASE_REPO_MEMORY_RULE") });
     git(repo.dir, "remote", "add", "origin", "https://github.com/acme/eval-memory.git");
     const whome = temp("wachiman-eval-memory-");
     const folder = personalMemoryDir(whome, repo.dir)!;
     mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, "index.md"), memoryIndex("PERSONAL_MEMORY_RULE"));
+    writeFileSync(join(folder, "index.md"), memoryIndex(personalId, "PERSONAL_MEMORY_RULE"));
+
+    const control = await run({ repo, whome, args: ["--format", "json"] });
+    expect(control.error).toBeUndefined();
+    expect(control.code).toBe(0);
+    expect(control.prompts[0]).toContain("PERSONAL_MEMORY_RULE");
+    expect(JSON.parse(control.stdout).memory.personalEntries).toEqual([personalId]);
 
     const off = await run({ repo, whome, evalMode: { memoryOverride: "off" }, args: ["--format", "json"] });
     expect(off.error).toBeUndefined();
@@ -398,7 +408,8 @@ describe("evalMode seams with a fake provider", () => {
 
     const source = {
       list: () => ["index.md"],
-      read: (name: string) => (name === "index.md" ? memoryIndex("CUSTOM_SOURCE_MEMORY_RULE") : null),
+      read: (name: string) =>
+        name === "index.md" ? memoryIndex(memoryId("CUSTOM_SOURCE_MEMORY_RULE"), "CUSTOM_SOURCE_MEMORY_RULE") : null,
       settings: () => undefined,
     };
     const custom = await run({ repo, whome, evalMode: { memoryOverride: source }, args: ["--format", "json"] });
@@ -434,6 +445,31 @@ describe("evalMode seams with a fake provider", () => {
       expect(rows[0]!.command).toBe("eval");
       expect(rows[0]!.repo_key).toBe(repositoryKey(realRepo.dir).key);
       expect(rows[0]!.repo_key).not.toBe(repositoryKey(fixtureRepo.dir).key);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("records eval command without context and propagates resolved refs with settingsOverride", async () => {
+    const repo = branchRepo();
+    const whome = temp("wachiman-eval-refs-");
+    const settings = parseRepoSettings("effort: low\n");
+    const r = await run({
+      repo,
+      whome,
+      evalMode: { settingsOverride: { settings } },
+      args: ["--commit", repo.head, "--format", "json"],
+    });
+    expect(r.error).toBeUndefined();
+    expect(r.code).toBe(0);
+    const db = new Database(join(whome, "usage.sqlite"), { readonly: true });
+    try {
+      const row = db.query("select command, target_kind as targetKind, commits from runs").get() as {
+        command: string;
+        targetKind: string;
+        commits: number;
+      };
+      expect(row).toEqual({ command: "eval", targetKind: "commit", commits: 1 });
     } finally {
       db.close();
     }

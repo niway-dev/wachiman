@@ -820,9 +820,7 @@ export function buildLocalInput(p: {
   /** True where the run is not a review (`wachiman ask`): no notice for a missing `.wachiman.yml`. */
   quietMissingSettings?: boolean;
   prompt?: OwnPromptSetting;
-  /** Eval seam: replace the base-commit instructions with none or these files, preserving `baseSha`. */
   instructionsOverride?: "none" | { files: InstructionFile[] };
-  /** Eval seam: apply these settings as the base policy instead of reading `.wachiman.yml` from the merge-base. */
   settingsOverride?: RepoSettings;
 }): { input: ReviewInput; snapshotDir: string; refs: LocalRefs } {
   const git = p.git ?? spawnGit;

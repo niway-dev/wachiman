@@ -588,14 +588,12 @@ const short = (sha: string) => sha.slice(0, 7);
 /** The start line of the `commit` and `from` modes: "the empty tree (a root commit)" or the short sha. */
 const startText = (refs: LocalRefs) => (refs.baseRef === EMPTY_TREE_LABEL ? `${EMPTY_TREE_LABEL} (a root commit)` : short(refs.mergeBase));
 
-/** Eval seams: overlay instructions, memory, settings, and opt out of failover, history and telemetry. */
 export interface LocalEvalMode {
   instructionsOverride?: "none" | "base" | { files: InstructionFile[] };
   memoryOverride?: "off" | "base" | MemorySource;
   settingsOverride?: "base" | { settings: RepoSettings };
 }
 
-/** What the final review attempt produced, reported once through `LocalDeps.onResult`. */
 export interface LocalResultInfo {
   result: ReviewResult;
   resolvedConfig: EngineConfig;
@@ -609,9 +607,7 @@ export interface LocalDeps {
   getProvider?: typeof defaultGetProvider;
   /** What the usage log says was spent today (UTC), for `WACHIMAN_LOCAL_DAILY_BUDGET_USD`; undefined when unreadable. Tests pass their own. */
   spentToday?: (env: Record<string, string | undefined>) => Promise<number | undefined>;
-  /** Set by the eval runner: no stored roles or fallback, no telemetry, no history, no personal memory. */
   evalMode?: LocalEvalMode;
-  /** Called once for the final attempt whenever a `ReviewResult` was produced. */
   onResult?: (info: LocalResultInfo) => void;
 }
 
@@ -1337,7 +1333,7 @@ export function localScopeInput(p: {
   prompt?: OwnPromptSetting;
   instructionsOverride?: "none" | { files: InstructionFile[] };
   settingsOverride?: RepoSettings;
-}): { input: ReviewInput; release: () => void } {
+}): { input: ReviewInput; release: () => void; refs?: LocalRefs } {
   if (p.workingTree) {
     const built = workingTreeInput({
       repoDir: p.repoDir,
@@ -1388,7 +1384,7 @@ export function localScopeInput(p: {
     p.log(`depth: ${commits} ${max}`);
     p.log(`head: ${refs.headRef} (${short(refs.headSha)})`);
   }
-  return { input: built.input, release: () => removeSnapshot(built.snapshotDir) };
+  return { input: built.input, release: () => removeSnapshot(built.snapshotDir), refs };
 }
 
 /**
@@ -1416,7 +1412,6 @@ interface LocalAttemptOutcome {
   effort?: Effort;
   /** Set once the attempt wrote its report (stdout or --output). */
   reportWritten?: true;
-  /** The attempt's final review result, when one was produced. */
   resultInfo?: LocalResultInfo;
 }
 
@@ -1562,6 +1557,7 @@ async function runLocalAttempt(
       });
       input = scope.input;
       release = scope.release;
+      if (scope.refs !== undefined) resolved.refs = scope.refs;
     } else {
       const fromFile = fileInput!;
       const head = fromFile.change.head.sha;
@@ -1681,7 +1677,7 @@ async function runLocalAttempt(
     const round = context?.command === "loop" ? context.round : undefined;
     const recorder = usage.begin(
       runStartOf({
-        command: context?.command ?? "local",
+        command: deps.evalMode ? "eval" : (context?.command ?? "local"),
         ...(round !== undefined ? { round } : {}),
         repoDir: usageRepoDir,
         input,
