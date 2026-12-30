@@ -13,11 +13,12 @@ const run = (args: string[], env: Record<string, string> = {}) => {
 describe("root help", () => {
   test("is short, names every public command and hides the CI commands and --setup-profile", () => {
     const text = rootHelp();
-    expect(text.trimEnd().split("\n").length).toBeLessThanOrEqual(32);
+    expect(text.trimEnd().split("\n").length).toBeLessThanOrEqual(33);
     for (const name of [
       "local",
       "loop",
       "ask",
+      "eval",
       "history",
       "status",
       "dashboard",
@@ -122,6 +123,9 @@ describe("a page per command", () => {
       ["skills", "install"],
       ["skills", "uninstall"],
       ["ledger", "pull"],
+      ["eval", "run"],
+      ["eval", "list"],
+      ["eval", "delete"],
       ["memory", "check"],
       ["memory", "archive"],
       ["memory", "candidates"],
