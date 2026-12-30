@@ -63,7 +63,8 @@ Everything is local except the provider calls of each arm and of the judge. Resu
    antigravity, else claude-code; it never auto-picks codex. If none passes preflight it falls back
    to the arm's own provider with a `same-family` warning; `--judge provider[:model]` overrides and
    is marked same-family when it matches. A claude-code judge with no model named runs on the
-   verifier's default (Sonnet 5.5), not the review's default. The prompt is blinded (no arm, provider or model name) and
+   verifier's default (Sonnet 5.5), not the review's default: judging is a secondary role like
+   verification, so eval cost and scores do not move when the review's default changes. The prompt is blinded (no arm, provider or model name) and
    gives the judge read-only access to the head snapshot so it checks the cited code. Output is
    validated against a strict schema per bug; a match only counts when the matched finding meets the
    bug's `minSeverity`. Judgments are cached per `(cache_id, bug_id, judge_fingerprint)` and judge
