@@ -1,11 +1,13 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { wachimanHome } from "../accounts/config";
 import { UsageError } from "../config";
+import { spawnGit } from "../evidence";
 import { commandHelp } from "../help";
 import { loadArmsFile, parseInlineArm } from "./arms";
 import { compareRun } from "./compare";
 import { parseJudgeSpec } from "./judge";
+import { ensureEvalSuiteWritable, formatMineTerminal, mineEvalCandidates, writeEvalSuiteFile, type EvalMineResult } from "./mine";
 import {
   deleteAllRuns,
   deleteAllVerdicts,
@@ -22,12 +24,13 @@ import { repositoryKey } from "../history/store";
 
 export const evalUsage = `wachiman eval run [--suite <file>] [--arms <file>] [--arm <spec>]… [--split dev|holdout|all] [--runs <n>]
                   [--budget <usd>] [--dry-run] [--no-cache] [--judge <provider[:model]> | --no-judge] [--format terminal|json] [--repo-dir <dir>]
+wachiman eval mine [--since <ref>] [--limit <n>] [--max-healthy <n>] [--write] [--force] [--out <file>] [--format terminal|json]
 wachiman eval compare [--run <id> | --latest] [--suite <file>] [--format terminal|json] [--reveal-holdout] [--repo-dir <dir>]
 wachiman eval verdict <case-id> (--bug <bug-id> caught|missed | --finding <fingerprint> real-bug|noise) [--reason <text>] [--repo-dir <dir>]
 wachiman eval list [--json] [--limit <n>] [--repo-dir <dir>]
 wachiman eval delete (<run-id> | --all | --older-than <days>) [--repo-dir <dir>]`;
 
-export const EVAL_SUBCOMMANDS = ["run", "compare", "verdict", "list", "delete"] as const;
+export const EVAL_SUBCOMMANDS = ["run", "mine", "compare", "verdict", "list", "delete"] as const;
 
 const defaultArmsPath = (repoDir: string) => join(repoDir, ".wachiman", "eval", "arms.json");
 
@@ -160,10 +163,92 @@ export async function runEvalCommand(
     const options = parseEvalRunArgs(rest, repoDir);
     return runEvalMatrix(options, repoDir, env, io, deps);
   }
+  if (first === "mine") return runMine(rest, repoDir, io, deps);
   if (first === "compare") return runCompare(rest, repoDir, env, io, deps.now ?? (() => new Date()));
   if (first === "verdict") return runVerdict(rest, repoDir, env, io);
   if (first === "list") return runList(rest, env, io);
   return runDelete(rest, env, io, deps.now ?? (() => new Date()));
+}
+
+interface ParsedEvalMine {
+  since?: string;
+  limit: number;
+  maxHealthy?: number;
+  write: boolean;
+  force: boolean;
+  out?: string;
+  format: "terminal" | "json";
+}
+
+function parseEvalMineArgs(argv: string[]): ParsedEvalMine {
+  let since: string | undefined;
+  let limit = 20;
+  let maxHealthy: number | undefined;
+  let write = false;
+  let force = false;
+  let out: string | undefined;
+  let format: "terminal" | "json" = "terminal";
+  const seen = new Set<string>();
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (!arg.startsWith("--")) throw new UsageError(`eval mine takes no positional argument, got "${arg}".`);
+    const { name, eq } = splitOption(argv, i);
+    if (name === "--write" || name === "--force") {
+      if (eq !== -1) throw new UsageError(`${name} takes no value.`);
+      if (seen.has(name)) throw new UsageError(`${name} was given twice.`);
+      seen.add(name);
+      if (name === "--write") write = true;
+      else force = true;
+      continue;
+    }
+    if (name !== "--since" && name !== "--limit" && name !== "--max-healthy" && name !== "--out" && name !== "--format") {
+      throw new UsageError(`Unknown option ${name} for eval mine.`);
+    }
+    const [value, next] = readValue(argv, i, arg, eq, name);
+    i = next;
+    if (seen.has(name)) throw new UsageError(`${name} was given twice.`);
+    seen.add(name);
+    if (name === "--since") since = value;
+    else if (name === "--limit") limit = positiveInteger("--limit", value);
+    else if (name === "--max-healthy") {
+      if (!/^(0|[1-9]\d*)$/.test(value) || !Number.isSafeInteger(Number(value)))
+        throw new UsageError(`--max-healthy must be a non-negative integer, got "${value}".`);
+      maxHealthy = Number(value);
+    } else if (name === "--out") out = value;
+    else {
+      if (value !== "terminal" && value !== "json") throw new UsageError(`--format must be terminal or json, got "${value}".`);
+      format = value;
+    }
+  }
+  return {
+    ...(since !== undefined ? { since } : {}),
+    limit,
+    ...(maxHealthy !== undefined ? { maxHealthy } : {}),
+    write,
+    force,
+    ...(out !== undefined ? { out } : {}),
+    format,
+  };
+}
+
+function runMine(argv: string[], repoDir: string, io: EvalRunIo, deps: EvalCommandDeps): number {
+  const parsed = parseEvalMineArgs(argv);
+  const outPath =
+    parsed.out === undefined ? defaultEvalSuitePath(repoDir) : isAbsolute(parsed.out) ? parsed.out : join(repoDir, parsed.out);
+  if (parsed.write) ensureEvalSuiteWritable(outPath, parsed.force);
+  const result: EvalMineResult = mineEvalCandidates(
+    repoDir,
+    {
+      ...(parsed.since !== undefined ? { since: parsed.since } : {}),
+      limit: parsed.limit,
+      ...(parsed.maxHealthy !== undefined ? { maxHealthy: parsed.maxHealthy } : {}),
+    },
+    deps.git ?? spawnGit,
+  );
+  if (parsed.write) writeEvalSuiteFile(outPath, result.suite, parsed.force);
+  if (parsed.format === "json") io.stdout(`${JSON.stringify(result, null, 2)}\n`);
+  else io.stdout(formatMineTerminal(result, parsed.write ? outPath : undefined));
+  return 0;
 }
 
 function runList(argv: string[], env: Record<string, string | undefined>, io: EvalRunIo): number {

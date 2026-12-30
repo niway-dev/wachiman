@@ -1201,6 +1201,7 @@ const evalExit: readonly Row[] = [
 const evalPage: Page = {
   usage: `wachiman eval run [--suite <file>] [--arms <file>] [--arm <spec>]… [--split dev|holdout|all] [--runs <n>]
                   [--budget <usd>] [--dry-run] [--no-cache] [--judge <provider[:model]> | --no-judge] [--format terminal|json] [--repo-dir <dir>]
+wachiman eval mine [--since <ref>] [--limit <n>] [--max-healthy <n>] [--write] [--force] [--out <file>] [--format terminal|json]
 wachiman eval compare [--run <id> | --latest] [--suite <file>] [--format terminal|json] [--reveal-holdout] [--repo-dir <dir>]
 wachiman eval verdict <case-id> (--bug <bug-id> caught|missed | --finding <fingerprint> real-bug|noise) [--reason <text>] [--repo-dir <dir>]
 wachiman eval list [--json] [--limit <n>] [--repo-dir <dir>]
@@ -1226,7 +1227,12 @@ wachiman eval delete (<run-id> | --all | --older-than <days>) [--repo-dir <dir>]
     ["--run <id>", "compare: the eval run to compare. Default: the latest run for this repository"],
     ["--latest", "compare: compare the latest run for this repository"],
     ["--reveal-holdout", "compare: show holdout per-case details and record the reveal in eval_reveals"],
-    ["--limit <n>", "list: the most runs to print. Default: 50"],
+    ["--since <ref>", "mine: only scan commits newer than this ref, or since this date"],
+    ["--max-healthy <n>", "mine: size-matched healthy control commits to add. Default: the number of bug cases"],
+    ["--write", "mine: write .wachiman/eval/cases.json (or --out); refuses to overwrite without --force"],
+    ["--force", "mine: with --write, overwrite an existing suite file"],
+    ["--out <file>", "mine: with --write, write the suite to this file instead"],
+    ["--limit <n>", "list: the most runs to print (default 50); mine: the most bug cases (default 20)"],
     ["--json", "list: print the runs as a JSON array"],
     ["--all", "delete: remove every run and cached cell"],
     ["--older-than <days>", "delete: remove runs and cached cells older than this many days"],
@@ -1236,6 +1242,8 @@ wachiman eval delete (<run-id> | --all | --older-than <days>) [--repo-dir <dir>]
   examples: [
     "wachiman eval run --dry-run",
     "wachiman eval run --arm opencode-free --runs 1 --budget 2",
+    "wachiman eval mine --limit 20",
+    "wachiman eval mine --since HEAD~200 --write",
     "wachiman eval compare --latest",
     "wachiman eval verdict bug-1 --bug bug-a missed --reason false-positive",
     "wachiman eval list --limit 10",
@@ -1268,6 +1276,25 @@ wachiman eval delete (<run-id> | --all | --older-than <days>) [--repo-dir <dir>]
       env: [HOME_ENV, ["WACHIMAN_BUDGET_USD", "Set per cell to the remaining eval budget"]],
       exit: evalExit,
       examples: ["wachiman eval run --dry-run", "wachiman eval run --arm opencode-free --budget 2"],
+      docs: evalDocs,
+    },
+    mine: {
+      usage:
+        "wachiman eval mine [--since <ref>] [--limit <n>] [--max-healthy <n>] [--write] [--force] [--out <file>] [--format terminal|json] [--repo-dir <dir>]",
+      summary:
+        "Mine draft eval cases offline from local Git history with rename-aware SZZ blame and size-matched healthy control commits. Never calls a model, network or gh. Pure-addition fixes are reported as skipped omission fixes instead of misblamed. Writes .wachiman/eval/cases.json only with --write.",
+      options: [
+        ["--since <ref>", "Only scan commits newer than this git ref, or since this date"],
+        ["--limit <n>", "The most bug cases to mine. Default: 20"],
+        ["--max-healthy <n>", "The most size-matched healthy controls to add. Default: the number of bug cases"],
+        ["--write", "Write the draft suite to .wachiman/eval/cases.json (or --out); refuses to overwrite without --force"],
+        ["--force", "With --write, overwrite an existing suite file"],
+        ["--out <file>", "With --write, write the suite to this file instead"],
+        ["--format terminal|json", "Summary or wachiman eval mine JSON. Default: terminal"],
+        REPO_DIR,
+      ],
+      exit: evalExit,
+      examples: ["wachiman eval mine --limit 20", "wachiman eval mine --since HEAD~200 --write", "wachiman eval mine --format json"],
       docs: evalDocs,
     },
     compare: {
