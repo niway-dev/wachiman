@@ -978,7 +978,7 @@ export const CHECKS: DoctorCheck[] = [
     id: "skills",
     level: "optional",
     run: ({ userHome, fs }) => {
-      const names = ["wachiman-review", "wachiman-loop", "wachiman-audit"] as const;
+      const names = ["wachiman-review", "wachiman-loop", "wachiman-audit", "wachiman-eval"] as const;
       const found = Object.fromEntries(names.map((n) => [n, fs.isDirectory(join(userHome, ".claude", "skills", n))])) as Record<
         (typeof names)[number],
         boolean

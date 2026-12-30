@@ -491,7 +491,7 @@ describe("configuration, profile and project rows", () => {
     const report = m.report();
     expect(row(report, "skills")).toMatchObject({
       status: "ok",
-      detail: { "wachiman-review": true, "wachiman-loop": false, "wachiman-audit": false },
+      detail: { "wachiman-review": true, "wachiman-loop": false, "wachiman-audit": false, "wachiman-eval": false },
     });
   });
 });

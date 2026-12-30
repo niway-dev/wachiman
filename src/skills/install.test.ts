@@ -1,7 +1,7 @@
 /**
  * `skills install|uninstall` on a fixture home: a temporary user home, Wachiman home and Claude
- * configuration directories, and a fixture copy of the two skills. Nothing here reads or writes
- * the real home.
+ * configuration directories, and a fixture copy of every skill in SKILL_NAMES. Nothing here reads
+ * or writes the real home.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import {
@@ -56,7 +56,7 @@ function fixture() {
 }
 
 describe("skills install: where the copies land", () => {
-  test("both skills are copied, not linked, into every target directory of the fixture home", () => {
+  test("every skill is copied, not linked, into every target directory of the fixture home", () => {
     const f = fixture();
     const configDir = temp("claude-config-dir-");
     const extra = join(temp("wachiman-skills-extra-"), "my-skills");

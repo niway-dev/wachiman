@@ -86,7 +86,7 @@ export async function readUsage(home: string, checkout: { repoKey: string; origi
       .query(
         `select id, project_id, command, target_kind, wachiman_version, effort, state, stop,
                 started_at, ended_at, cost_usd, credential
-         from runs where project_id in (${placeholders}) and state in ('complete', 'failed') and uploaded_at is null
+         from runs where project_id in (${placeholders}) and command != 'eval' and state in ('complete', 'failed') and uploaded_at is null
          order by started_at, id`,
       )
       .all(...projectRows.map((project) => project.id)) as RunSource[];

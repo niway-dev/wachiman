@@ -565,6 +565,16 @@ async function dispatch(argv: string[], env: Record<string, string | undefined>)
       return runPrState(parsed, defaultGh, io);
     }
     const { repoDir, rest: args } = extractRepoDir(argv);
+    if (mode === "eval") {
+      const { runEvalCommand } = await import("./eval/command");
+      return await runEvalCommand(
+        args.slice(1),
+        repoDir,
+        env,
+        { stdout: (text) => writeAll(1, text), stderr: (line) => console.error(line) },
+        { version: readVersion() },
+      );
+    }
     if (mode === "local") {
       // No GitHub: no token, no repository, no `gh` function anywhere on this path.
       const localArgs = parseLocalArgs(args.slice(1));

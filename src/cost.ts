@@ -18,11 +18,12 @@ import type { ProviderAuth } from "./providers/types";
  * - `reply`: the one call that answers the pending review-thread replies.
  * - `on-demand`: an operator's `/wachiman <question>` answered as a comment.
  * - `rank`: the finding ranker's calls to Jev, one summed row per run (not a model call of the review).
+ * - `judge`: a model call that grades an eval arm's output (docs/features/eval.md).
  *
  * There is no `description` kind: the engine never asks a model to write a pull request
  * description. The summary in a review is part of the review's own structured output.
  */
-export const OPERATIONS = ["review", "re-review", "reply", "on-demand", "verify", "rank"] as const;
+export const OPERATIONS = ["review", "re-review", "reply", "on-demand", "verify", "rank", "judge"] as const;
 export type Operation = (typeof OPERATIONS)[number];
 
 /**
