@@ -7,6 +7,7 @@ import { UsageError, type ProviderName } from "../config";
 import { runProvider, type CallLimits, type CallRecorder } from "../engine";
 import { openUsageRun } from "../local-usage";
 import { codexSignInHome, DEFAULT_MODELS, getProvider as defaultGetProvider, PROVIDER_NAMES } from "../providers";
+import { DEFAULT_VERIFIER_MODEL } from "../config";
 import type { Effort } from "../providers/types";
 import { listCellJudgments, saveJudgment, type EvalJudgmentRow } from "./store";
 import type { EvalBug, EvalCase, EvalFinding } from "./types";
@@ -45,7 +46,7 @@ export function parseJudgeSpec(spec: string): { provider: ProviderName; model: s
   const provider = rawProvider as ProviderName;
   const rawModel = colon === -1 ? undefined : trimmed.slice(colon + 1).trim();
   if (rawModel === "") throw new UsageError('--judge model after ":" cannot be empty.');
-  return { provider, model: rawModel ?? DEFAULT_MODELS[provider] };
+  return { provider, model: rawModel ?? selectModel(provider) };
 }
 
 function usesSubscription(provider: ProviderName, env: Record<string, string | undefined>): boolean {
@@ -77,8 +78,9 @@ function makeJudgeAdapter(
   });
 }
 
+/** The judge is a secondary role, like the verifier: on Claude Code it does not follow the review's default model. */
 function selectModel(provider: ProviderName): string {
-  return DEFAULT_MODELS[provider];
+  return provider === CLAUDE_CODE ? DEFAULT_VERIFIER_MODEL : DEFAULT_MODELS[provider];
 }
 
 export function resolveJudgeProvider(
