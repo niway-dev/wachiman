@@ -100,8 +100,8 @@ cells; Ctrl-C stops the matrix at exit 130. `wachiman eval list` lists stored ru
 ## 4. Diagnose misses and tune on dev only
 
 Read the `dev` section of `wachiman eval compare --latest` (terminal or `--format json`). **Never
-pass `--reveal-holdout` while tuning rules**: the holdout stays blinded to totals, and revealing it
-is recorded in `eval_reveals`.
+pass `--reveal-holdout` while tuning rules**: per-case holdout details stay hidden while holdout
+totals stay visible, and revealing holdout details is recorded in `eval_reveals`.
 
 Map each gap to the right lever:
 

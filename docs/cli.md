@@ -510,7 +510,7 @@ of each arm and the judge; review and judge spend is recorded in the [usage log]
 | `--max-healthy <n>` | `mine`: the most size-matched healthy control commits (default: the number of bug cases) |
 | `--write`, `--force`, `--out <file>` | `mine`: write the draft suite to `.wachiman/eval/cases.json` (or `--out`); refuse to overwrite without `--force` |
 | `--json` | `list`: print the runs as a JSON array |
-| `--all`, `--older-than <days>` | `delete`: remove every run and cached cell, or runs and unreferenced cached cells older than that many days |
+| `--all`, `--older-than <days>` | `delete`: remove every run, cached cell, and human verdict (`--all`), or runs and unreferenced cached cells older than that many days |
 | `--bug <bug-id> caught\|missed`, `--finding <fingerprint> real-bug\|noise` | `verdict`: record a human override for a bug or a healthy finding, with optional `--reason <text>` |
 
 Exit codes: 0 done, including `--dry-run`, `--help` and a budget-stopped run; 1 a run, provider or
