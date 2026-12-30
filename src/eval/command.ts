@@ -24,7 +24,7 @@ import { repositoryKey } from "../history/store";
 
 export const evalUsage = `wachiman eval run [--suite <file>] [--arms <file>] [--arm <spec>]… [--split dev|holdout|all] [--runs <n>]
                   [--budget <usd>] [--dry-run] [--no-cache] [--judge <provider[:model]> | --no-judge] [--format terminal|json] [--repo-dir <dir>]
-wachiman eval mine [--since <ref>] [--limit <n>] [--max-healthy <n>] [--write] [--force] [--out <file>] [--format terminal|json]
+wachiman eval mine [--since <ref>] [--limit <n>] [--max-healthy <n>] [--write] [--force] [--out <file>] [--format terminal|json] [--repo-dir <dir>]
 wachiman eval compare [--run <id> | --latest] [--suite <file>] [--format terminal|json] [--reveal-holdout] [--repo-dir <dir>]
 wachiman eval verdict <case-id> (--bug <bug-id> caught|missed | --finding <fingerprint> real-bug|noise) [--reason <text>] [--repo-dir <dir>]
 wachiman eval list [--json] [--limit <n>] [--repo-dir <dir>]
@@ -245,9 +245,21 @@ function runMine(argv: string[], repoDir: string, io: EvalRunIo, deps: EvalComma
     },
     deps.git ?? spawnGit,
   );
-  if (parsed.write) writeEvalSuiteFile(outPath, result.suite, parsed.force);
-  if (parsed.format === "json") io.stdout(`${JSON.stringify(result, null, 2)}\n`);
-  else io.stdout(formatMineTerminal(result, parsed.write ? outPath : undefined));
+  let wroteTo: string | undefined;
+  let emptyNote: string | undefined;
+  if (parsed.write) {
+    if (result.suite.cases.length > 0) {
+      writeEvalSuiteFile(outPath, result.suite, parsed.force);
+      wroteTo = outPath;
+    } else {
+      emptyNote = `No eval cases were mined; ${outPath} was not written.`;
+    }
+  }
+  if (parsed.format === "json") {
+    const output =
+      emptyNote === undefined ? result : { ...result, notice: [result.notice, emptyNote].filter((text) => text !== undefined).join(" ") };
+    io.stdout(`${JSON.stringify(output, null, 2)}\n`);
+  } else io.stdout(formatMineTerminal(result, wroteTo, emptyNote));
   return 0;
 }
 

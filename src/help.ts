@@ -1201,7 +1201,7 @@ const evalExit: readonly Row[] = [
 const evalPage: Page = {
   usage: `wachiman eval run [--suite <file>] [--arms <file>] [--arm <spec>]… [--split dev|holdout|all] [--runs <n>]
                   [--budget <usd>] [--dry-run] [--no-cache] [--judge <provider[:model]> | --no-judge] [--format terminal|json] [--repo-dir <dir>]
-wachiman eval mine [--since <ref>] [--limit <n>] [--max-healthy <n>] [--write] [--force] [--out <file>] [--format terminal|json]
+wachiman eval mine [--since <ref>] [--limit <n>] [--max-healthy <n>] [--write] [--force] [--out <file>] [--format terminal|json] [--repo-dir <dir>]
 wachiman eval compare [--run <id> | --latest] [--suite <file>] [--format terminal|json] [--reveal-holdout] [--repo-dir <dir>]
 wachiman eval verdict <case-id> (--bug <bug-id> caught|missed | --finding <fingerprint> real-bug|noise) [--reason <text>] [--repo-dir <dir>]
 wachiman eval list [--json] [--limit <n>] [--repo-dir <dir>]

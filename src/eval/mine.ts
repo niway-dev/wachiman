@@ -68,7 +68,10 @@ const SHA256 = (text: string) => createHash("sha256").update(text).digest("hex")
 
 function parseLog(git: GitRunner, repoDir: string, args: string[]): LoggedCommit[] {
   const out = runGit(git, repoDir, args);
-  if (out.status !== 0) throw new Error(`git ${args[0] ?? "log"} failed: ${out.stderr ?? out.error ?? out.status}`);
+  if (out.status !== 0) {
+    const detail = out.stderr?.trim() || out.error || (out.timedOut ? "timed out" : "unknown error");
+    throw new Error(`git ${args[0] ?? "log"} failed: ${detail}`);
+  }
   const commits: LoggedCommit[] = [];
   for (const record of out.stdout.split("\x1e")) {
     if (record.trim() === "") continue;
@@ -91,11 +94,26 @@ function parseLog(git: GitRunner, repoDir: string, args: string[]): LoggedCommit
   return commits;
 }
 
+function looksLikeDate(value: string): boolean {
+  const trimmed = value.trim();
+  if (/^(?:yesterday|today)$/i.test(trimmed)) return true;
+  if (/^\d+\s+(?:second|minute|hour|day|week|month|year)s?\s+ago$/i.test(trimmed)) return true;
+  if (/^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.test(trimmed)) return true;
+  if (
+    /^(?:[A-Za-z]{3,9},?\s+)?\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?(?:\s+(?:[A-Za-z]{2,5}|[+-]\d{4}))?$/.test(
+      trimmed,
+    )
+  )
+    return true;
+  return /^[A-Za-z]{3,9}\s+[A-Za-z]{3,9}\s+\d{1,2}\s+\d{1,2}:\d{2}:\d{2}\s+\d{4}(?:\s+[+-]\d{4})?$/.test(trimmed);
+}
+
 function sinceArgs(git: GitRunner, repoDir: string, since: string | undefined): { rev?: string; date?: string } {
   if (since === undefined) return {};
   if (since.startsWith("-")) throw new UsageError("--since must be a git ref or date, not an option.");
   const probe = runGit(git, repoDir, ["rev-parse", "--verify", "-q", `${since}^{commit}`]);
   if (probe.status === 0 && !probe.error && probe.stdout.trim() !== "") return { rev: `${probe.stdout.trim()}..HEAD` };
+  if (!looksLikeDate(since)) throw new UsageError(`--since "${since}" is not a git commit ref or a recognized date.`);
   return { date: since };
 }
 
@@ -123,7 +141,7 @@ function parentOf(git: GitRunner, repoDir: string, sha: string): string | undefi
 }
 
 function deletedRanges(git: GitRunner, repoDir: string, fixSha: string, file: string): number[][] | null {
-  const out = runGit(git, repoDir, ["diff", "-U0", "--no-renames", `${fixSha}^`, fixSha, "--", file]);
+  const out = runGit(git, repoDir, ["diff", "-U0", "--no-renames", `${fixSha}^`, fixSha, "--", `:(top,literal)${file}`]);
   if (out.status !== 0 || out.error) return null;
   const ranges: number[][] = [];
   for (const line of out.stdout.split("\n")) {
@@ -136,11 +154,21 @@ function deletedRanges(git: GitRunner, repoDir: string, fixSha: string, file: st
   return ranges;
 }
 
-function blameCounts(git: GitRunner, repoDir: string, rev: string, file: string, ranges: number[][]): Map<string, number> {
+function blameCounts(
+  git: GitRunner,
+  repoDir: string,
+  rev: string,
+  file: string,
+  ranges: number[][],
+): { counts: Map<string, number>; incomplete: boolean } {
   const counts = new Map<string, number>();
+  let incomplete = false;
   for (const [start, end] of ranges) {
     const out = runGit(git, repoDir, ["blame", "-M", "-C", "--porcelain", "-L", `${start},${end}`, rev, "--", file]);
-    if (out.status !== 0 || out.error) continue;
+    if (out.status !== 0 || out.error || out.timedOut || out.outputCut) {
+      incomplete = true;
+      continue;
+    }
     for (const line of out.stdout.split("\n")) {
       const match = /^\^?([0-9a-f]{40}) \d+ \d+(?: \d+)?$/.exec(line);
       if (!match) continue;
@@ -148,7 +176,7 @@ function blameCounts(git: GitRunner, repoDir: string, rev: string, file: string,
       counts.set(sha, (counts.get(sha) ?? 0) + 1);
     }
   }
-  return counts;
+  return { counts, incomplete };
 }
 
 function isAncestor(git: GitRunner, repoDir: string, ancestor: string, descendant: string): boolean {
@@ -156,9 +184,9 @@ function isAncestor(git: GitRunner, repoDir: string, ancestor: string, descendan
   return out.status === 0 && !out.error;
 }
 
-function commitNumstat(git: GitRunner, repoDir: string, sha: string): NumstatFile[] {
+function commitNumstat(git: GitRunner, repoDir: string, sha: string): NumstatFile[] | null {
   const out = runGit(git, repoDir, ["show", "--numstat", "--format=", "--no-renames", sha]);
-  if (out.status !== 0 || out.error) return [];
+  if (out.status !== 0 || out.error || out.timedOut || out.outputCut) return null;
   const files: NumstatFile[] = [];
   for (const line of out.stdout.split("\n")) {
     const match = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line);
@@ -283,11 +311,11 @@ export function mineEvalCandidates(repoDir: string, opts: EvalMineOptions = {}, 
     confidence: "high" | "medium";
   }
   const groups = new Map<string, BugGroup>();
-  const sizeCache = new Map<string, { files: number; lines: number; productionLines: number }>();
+  const sizeCache = new Map<string, { files: number; lines: number; productionLines: number } | null>();
   const cacheSize = (sha: string) => {
-    const cached = sizeCache.get(sha);
-    if (cached !== undefined) return cached;
-    const size = commitSize(commitNumstat(git, repoDir, sha));
+    if (sizeCache.has(sha)) return sizeCache.get(sha) ?? null;
+    const files = commitNumstat(git, repoDir, sha);
+    const size = files === null ? null : commitSize(files);
     sizeCache.set(sha, size);
     return size;
   };
@@ -319,25 +347,41 @@ export function mineEvalCandidates(repoDir: string, opts: EvalMineOptions = {}, 
       continue;
     }
     const counts = new Map<string, number>();
+    let incompleteBlame = false;
     for (const { file, ranges } of rangesByFile) {
-      for (const [sha, count] of blameCounts(git, repoDir, `${fix.sha}^`, file, ranges)) {
-        counts.set(sha, (counts.get(sha) ?? 0) + count);
-      }
+      const blame = blameCounts(git, repoDir, `${fix.sha}^`, file, ranges);
+      if (blame.incomplete) incompleteBlame = true;
+      for (const [sha, count] of blame.counts) counts.set(sha, (counts.get(sha) ?? 0) + count);
     }
-    if (counts.size === 0) continue;
+    if (incompleteBlame) {
+      skipped.push({ sha: fix.sha, subject: fix.subject, reason: "blame incomplete" });
+      continue;
+    }
+    if (counts.size === 0) {
+      skipped.push({ sha: fix.sha, subject: fix.subject, reason: "blame returned no commits" });
+      continue;
+    }
     const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-    let validTotal = 0;
+    const totalBlamed = ranked.reduce((total, [, count]) => total + count, 0);
     let sawLarge = false;
+    let sizeFailed = false;
     const valid: [string, number][] = [];
     for (const entry of ranked) {
       const size = cacheSize(entry[0]);
+      if (size === null) {
+        sizeFailed = true;
+        break;
+      }
       if (size.files > MAX_INTRODUCER_FILES || size.lines > MAX_INTRODUCER_LINES) {
         sawLarge = true;
         excludedIntroducers.add(entry[0]);
         continue;
       }
       valid.push(entry);
-      validTotal += entry[1];
+    }
+    if (sizeFailed) {
+      skipped.push({ sha: fix.sha, subject: fix.subject, reason: "could not read introducer size" });
+      continue;
     }
     if (valid.length === 0) {
       if (sawLarge) {
@@ -352,7 +396,7 @@ export function mineEvalCandidates(repoDir: string, opts: EvalMineOptions = {}, 
       skipped.push({ sha: fix.sha, subject: fix.subject, reason: "introducing commit is not an ancestor of the fix" });
       continue;
     }
-    const confidence: "high" | "medium" = topCount / validTotal >= 0.75 ? "high" : "medium";
+    const confidence: "high" | "medium" = topCount / totalBlamed >= 0.75 ? "high" : "medium";
     const bug: EvalBug = {
       id: `fix-${fix.sha.slice(0, 12)}`,
       description: `${fix.subject || "fix"} (fix ${fix.sha.slice(0, 7)}, confidence ${confidence})`,
@@ -389,7 +433,7 @@ export function mineEvalCandidates(repoDir: string, opts: EvalMineOptions = {}, 
     }))
     .sort((a, b) => a.head.localeCompare(b.head));
 
-  const bugSizes = [...groups.keys()].map((sha) => Math.max(1, cacheSize(sha).productionLines));
+  const bugSizes = [...groups.keys()].map((sha) => Math.max(1, cacheSize(sha)?.productionLines ?? 1));
 
   const healthyCases: EvalCase[] = [];
   const healthyLimit = opts.maxHealthy ?? bugCases.length;
@@ -403,6 +447,10 @@ export function mineEvalCandidates(repoDir: string, opts: EvalMineOptions = {}, 
       ...sinceOption,
       "--no-merges",
       "--no-renames",
+      "-i",
+      "-E",
+      "--invert-grep",
+      ...FIX_PATTERNS.map((pattern) => `--grep=${pattern}`),
       "-n",
       String(Math.max(scanLimit * 2, 500)),
       "--format=%x1e%H%x1f%cI%x1f%s",
@@ -462,7 +510,7 @@ export function writeEvalSuiteFile(path: string, suite: EvalSuite, force = false
   writeFileSync(path, `${JSON.stringify(suite, null, 2)}\n`);
 }
 
-export function formatMineTerminal(result: EvalMineResult, writtenTo?: string): string {
+export function formatMineTerminal(result: EvalMineResult, writtenTo?: string, writeNote?: string): string {
   const { stats, skipped, suite } = result;
   const lines: string[] = [];
   lines.push(
@@ -492,6 +540,7 @@ export function formatMineTerminal(result: EvalMineResult, writtenTo?: string): 
   }
   if (result.notice !== undefined) lines.push("", `Notice: ${result.notice}`);
   if (writtenTo !== undefined) lines.push("", `Wrote ${writtenTo}`);
+  else if (writeNote !== undefined) lines.push("", writeNote);
   else lines.push("", "Draft only: pass --write to create .wachiman/eval/cases.json.");
   return `${lines.join("\n")}\n`;
 }

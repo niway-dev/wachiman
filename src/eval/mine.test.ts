@@ -126,7 +126,7 @@ describe("mineEvalCandidates", () => {
     const dir = emptyRepo();
     const baseLines = Array.from({ length: 20 }, (_, i) => `export const base${i} = ${i};`).join("\n") + "\n";
     const base = commit(dir, { "src/base.ts": baseLines }, "base import");
-    const intro = commit(dir, { "src/bug.ts": "export function buggy() {\n  return 0;\n}\n" }, "feat: add buggy helper");
+    const intro = commit(dir, { "src/bug.ts": "export function buggy() {\n  return 0;\n}\n" }, "feat: add helper");
     const fix = commit(dir, { "src/bug.ts": "export function buggy() {\n  return 1;\n}\n" }, "fix: correct buggy helper");
     const healthy = commit(dir, { "src/small.ts": "export const small = 1;\nexport const small2 = 2;\n" }, "chore: add small module");
     const bigLines = Array.from({ length: 10 }, (_, i) => `export const big${i} = ${i};`).join("\n") + "\n";
@@ -174,6 +174,34 @@ describe("mine command", () => {
     const parsed = JSON.parse(jsonIo.read().stdout) as { stats: { minedBugCases: number }; suite: { cases: unknown[] } };
     expect(parsed.stats.minedBugCases).toBe(1);
     expect(parsed.suite.cases.length).toBeGreaterThan(0);
+  });
+
+  test("excludes older fix commits from healthy controls even beyond scanLimit", () => {
+    const dir = emptyRepo();
+    commit(dir, { "src/base.ts": Array.from({ length: 10 }, (_, i) => `export const b${i} = ${i};`).join("\n") + "\n" }, "base import");
+    const oldFix = commit(dir, { "src/old.ts": "export const oldA = 1;\nexport const oldB = 2;\n" }, "fix: old bug");
+    commit(dir, { "src/bug.ts": "export function buggy() {\n  return 0;\n}\n" }, "feat: add helper");
+    commit(dir, { "src/bug.ts": "export function buggy() {\n  return 1;\n}\n" }, "fix: new bug");
+    const result = mineEvalCandidates(dir, { limit: 5, scanLimit: 1, maxHealthy: 5 }, spawnGit);
+    expect(result.stats.minedBugCases).toBe(1);
+    const healthyHeads = result.suite.cases.filter((item) => item.kind === "healthy").map((item) => item.head);
+    expect(healthyHeads).not.toContain(oldFix);
+  });
+
+  test("rejects an invalid --since ref instead of mining an empty window", async () => {
+    const { dir } = simpleBugRepo();
+    const env = { PATH: process.env.PATH ?? "", HOME: dir };
+    await expect(runEvalCommand(["mine", "--since", "origin/mian"], dir, env, ios().io)).rejects.toThrow(UsageError);
+  });
+
+  test("--write does not create an empty suite when nothing was mined", async () => {
+    const dir = emptyRepo();
+    commit(dir, { "src/a.ts": "export const a = 1;\n" }, "base");
+    const env = { PATH: process.env.PATH ?? "", HOME: dir };
+    const captured = ios();
+    expect(await runEvalCommand(["mine", "--write"], dir, env, captured.io)).toBe(0);
+    expect(existsSync(defaultEvalSuitePath(dir))).toBe(false);
+    expect(captured.read().stdout).toContain("not written");
   });
 
   test("holdout split triggers at 15 bug cases and stays dev-only below 15", () => {
