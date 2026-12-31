@@ -7,6 +7,28 @@
 > source license. The `LICENSE` file in each release tag says which applies. See the README and
 > [the license rationale](https://github.com/niway-dev/wachiman/blob/main/README.md#why-this-license).
 
+## [2.0.0](https://github.com/niway-dev/wachiman/compare/v2.0.0-beta.6...v2.0.0) (2026-12-31)
+
+
+### Features
+
+* **eval:** add cross-family judge, eval compare, and human verdicts ([#602](https://github.com/niway-dev/wachiman/issues/602)) ([ab8d34e](https://github.com/niway-dev/wachiman/commit/ab8d34e5d576b84822073ccbe10e5d2c4db868bf))
+* **eval:** add eval suite, arms, SQLite store, matrix runner, and CLI ([#601](https://github.com/niway-dev/wachiman/issues/601)) ([2fcf9cb](https://github.com/niway-dev/wachiman/commit/2fcf9cb45eb5bdd2ae54ce134c088fcaf81b2222))
+* **eval:** add eval-mode engine seams, usage attribution, and zero-leak git fixture ([#599](https://github.com/niway-dev/wachiman/issues/599)) ([38dbf14](https://github.com/niway-dev/wachiman/commit/38dbf14b514c876f16791efeddddd4499e9c4eb9))
+* **eval:** add offline local-Git SZZ miner (wachiman eval mine) ([#603](https://github.com/niway-dev/wachiman/issues/603)) ([e0131a6](https://github.com/niway-dev/wachiman/commit/e0131a630a1ced4837295d8765918f4cda40e537))
+* **eval:** add wachiman-eval skill, packaging registration, and feature docs ([#604](https://github.com/niway-dev/wachiman/issues/604)) ([e725420](https://github.com/niway-dev/wachiman/commit/e725420ef48cf983bdd231a02a3aa6724078c92f))
+* exclude files the base commit marks linguist-generated or linguist-vendored, behind review.linguist_exclude ([b634d55](https://github.com/niway-dev/wachiman/commit/b634d554c5d17182ac3e326e1ede0b4a08af1585))
+* exclude files the base commit marks linguist-generated or linguist-vendored, behind review.linguist_exclude ([bbd6fad](https://github.com/niway-dev/wachiman/commit/bbd6fad75d404e3badacb72bf71506fbfb9be884))
+* **review:** ask Sonnet 5.6 the five questions by default ([#608](https://github.com/niway-dev/wachiman/issues/608)) ([d780751](https://github.com/niway-dev/wachiman/commit/d7807515cfab3f2522e8dbb16051c278b2ff432a))
+* **review:** make Claude Opus 5.6 the default model ([#607](https://github.com/niway-dev/wachiman/issues/607)) ([22caf87](https://github.com/niway-dev/wachiman/commit/22caf87393a980b84f838a2786ae7759c23b9f93))
+* support comma-separated multiple operators across engine, init, and reusable workflows ([#609](https://github.com/niway-dev/wachiman/issues/609)) ([fe0bc16](https://github.com/niway-dev/wachiman/commit/fe0bc16be7d751eb220b8b18f952df27fc794aac))
+
+
+### Bug Fixes
+
+* **antigravity:** default to high effort, enforce turn/budget caps, and harden agy settings ([#605](https://github.com/niway-dev/wachiman/issues/605)) ([9fb89fb](https://github.com/niway-dev/wachiman/commit/9fb89fb5f09395c3244bf75a808be7ac7479e8ff))
+* keep linguist-marked files out of the lockfile-only review ([7ba94f8](https://github.com/niway-dev/wachiman/commit/7ba94f8d05c6fae134c89f29630a1331a97081f0))
+
 ## [2.0.0-beta.6](https://github.com/niway-dev/wachiman/compare/v2.0.0-beta.5...v2.0.0-beta.6) (2026-12-29)
 
 

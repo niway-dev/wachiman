@@ -797,7 +797,7 @@ wachiman upgrade [--check] [--next] [--repo-only] [--to <version>] [--repo-dir <
 
 A caller that follows the major tag (`uses: niway-dev/wachiman/.github/workflows/review.yml@v1`, the default) already
 receives every stable 1.x release in CI, so `upgrade` leaves it alone and reports it as following. A caller that holds
-an exact release (`@v1.26.0`) never gets a new release without a change you review. <!-- x-release-please-version -->
+an exact release (`@v2.0.0`) never gets a new release without a change you review. <!-- x-release-please-version -->
 `upgrade` makes that change one command, in two steps.
 
 1. **The CLI.** It reads the latest version with `npm view wachiman version wachimanDataCollection wachimanRelease --json` (one request), then installs it with the package manager
