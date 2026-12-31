@@ -22,9 +22,7 @@ type Doc = { jobs?: Record<string, { steps?: Step[] }> };
 
 const operatorChecks = (file: string): Step[] => {
   const doc = Bun.YAML.parse(read(file)) as Doc;
-  return Object.values(doc.jobs ?? {}).flatMap((job) =>
-    (job.steps ?? []).filter((step) => step.name === "Check the operator input"),
-  );
+  return Object.values(doc.jobs ?? {}).flatMap((job) => (job.steps ?? []).filter((step) => step.name === "Check the operator input"));
 };
 
 const hasBash4 = (): boolean => {

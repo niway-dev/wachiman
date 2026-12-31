@@ -607,7 +607,10 @@ const initPage: Page = {
     "Write the GitHub Actions caller workflow (.github/workflows/wachiman-review.yml), or, with --mode local, write no workflow and hand over to setup (which may download ripgrep, see setup --help). With a repository kind, also write .wachiman.yml. It writes a pointer to the wachiman-loop skill into AGENTS.md (or CLAUDE.md). It can also install the PR description template. In a terminal it asks once, last, whether to share usage metrics (default No; not asked when DO_NOT_TRACK is set to anything but empty, 0 or false, WACHIMAN_TELEMETRY set to 0, false, off or no, CI or GITHUB_ACTIONS is set, you already answered, or with --dry-run; nothing is stored without a terminal).",
   options: [
     ["--mode github|local|both", "What to set up. Required without a terminal"],
-    ["--operator <login[,login...]>", "One GitHub login allowed to command the reviewer, or a comma-separated list with no spaces. Required for github and both without a terminal"],
+    [
+      "--operator <login[,login...]>",
+      "One GitHub login allowed to command the reviewer, or a comma-separated list with no spaces. Required for github and both without a terminal",
+    ],
     [
       "--version <tag>",
       "The ref written after review.yml@ (wachiman-platform.yml@ with --ledger): vX.Y.Z or a 40-character commit SHA, to hold one version. Default: the major tag of this build (v1), which follows every stable 1.x release",

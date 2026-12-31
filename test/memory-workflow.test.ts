@@ -48,9 +48,7 @@ describe("wachiman-memory.yml", () => {
   test("starts only for the operator's reply that says remember, on a head in this repository, and never for a bot", () => {
     const gate = jobs.remember.if ?? "";
     expect(gate).toContain("github.event_name == 'pull_request_review_comment'");
-    expect(gate).toContain(
-      "contains(format(',{0},', inputs.operator), format(',{0},', github.event.comment.user.login))",
-    );
+    expect(gate).toContain("contains(format(',{0},', inputs.operator), format(',{0},', github.event.comment.user.login))");
     expect(gate).toContain("github.event.comment.user.type != 'Bot'");
     expect(gate).toContain("github.event.comment.in_reply_to_id");
     expect(gate).toContain("contains(github.event.comment.body, 'remember')");

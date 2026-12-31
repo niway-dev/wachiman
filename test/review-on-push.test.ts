@@ -237,9 +237,7 @@ describe("thread replies without a push (docs/features/thread-replies.md)", () =
     const condition = job.match(/\n {4}if: \|\n([\s\S]*?)\n {4}runs-on:/)?.[1] ?? "";
     expect(condition).toContain("github.event_name == 'pull_request_review_comment'");
     expect(condition).toContain("github.event.comment.in_reply_to_id");
-    expect(condition).toContain(
-      "contains(format(',{0},', inputs.operator), format(',{0},', github.event.comment.user.login))",
-    );
+    expect(condition).toContain("contains(format(',{0},', inputs.operator), format(',{0},', github.event.comment.user.login))");
     expect(condition).toContain("github.event.comment.user.type != 'Bot'");
     expect(condition).toContain("github.event.pull_request.head.repo.full_name == github.repository");
   });

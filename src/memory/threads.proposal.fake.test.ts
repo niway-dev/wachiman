@@ -329,8 +329,12 @@ describe("the remember command is not a question", () => {
     // The operator is compared without regard to case, as the write job does.
     expect(pendingThreads([thread([FINDING(7), WACHI(800), OWNER("/wachiman remember 4c1e9a2")])], "/wachiman", true, "OWNER")).toEqual([]);
     // Any exact login in a comma-separated operator list counts; a substring does not.
-    expect(pendingThreads([thread([FINDING(7), WACHI(800), OWNER("/wachiman remember 4c1e9a2")])], "/wachiman", true, "bob,owner")).toEqual([]);
-    expect(pendingThreads([thread([FINDING(7), WACHI(800), OWNER("/wachiman remember 4c1e9a2")])], "/wachiman", true, "bob,owner2")).toHaveLength(1);
+    expect(pendingThreads([thread([FINDING(7), WACHI(800), OWNER("/wachiman remember 4c1e9a2")])], "/wachiman", true, "bob,owner")).toEqual(
+      [],
+    );
+    expect(
+      pendingThreads([thread([FINDING(7), WACHI(800), OWNER("/wachiman remember 4c1e9a2")])], "/wachiman", true, "bob,owner2"),
+    ).toHaveLength(1);
     // `comment` does not drop it silently either: it says only the operator may act on it.
     const t = setup(output());
     const warnings: string[] = [];

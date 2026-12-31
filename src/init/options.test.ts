@@ -80,12 +80,9 @@ describe("resolveInitOptions: modes", () => {
 });
 
 describe("resolveInitOptions: the operator", () => {
-  test.each(["me", "a", "Cristian-S", "a1-b2", "x".repeat(39), "a_b", "alice_acme", "Bob-2"])(
-    "%s is a login",
-    (login) => {
-      expect(ok({ mode: "github", operator: login }).github?.operator).toBe(login);
-    },
-  );
+  test.each(["me", "a", "Cristian-S", "a1-b2", "x".repeat(39), "a_b", "alice_acme", "Bob-2"])("%s is a login", (login) => {
+    expect(ok({ mode: "github", operator: login }).github?.operator).toBe(login);
+  });
   test.each([
     "",
     "-me",

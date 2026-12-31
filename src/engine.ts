@@ -9403,8 +9403,7 @@ export async function comment(deps: Deps, repo: string, pr: number, request: str
   const parsed = parseCommand(request, deps.config.mention);
   // Without an author, the caller is the operator (manual CLI use, as before), unless collaborators
   // may ask: then nobody is trusted without a login. A dry run posts nothing, so it keeps the manual path.
-  const operatorAsked =
-    author === undefined ? askers === "operator" || deps.config.dryRun : isOperator(author, operator);
+  const operatorAsked = author === undefined ? askers === "operator" || deps.config.dryRun : isOperator(author, operator);
   // `/wachiman remember <id>` is the memory write job's (layer 5). No shipped route sends it here: `routeMode` keeps it
   // in the thread run, which skips it, and the `comment` job only gets top-level comments. This guards a direct call:
   // the operator's own reply in a thread, with `memory_proposals` on, is left to the job and costs no model call.

@@ -427,11 +427,9 @@ describe("runPrTemplateWorkflow", () => {
     const second = fakeRunner({ body: OUT_OF_ORDER_BODY });
     const secondIo = makeIo();
     expect(
-      runPrTemplateWorkflow(
-        { ...commentEnv, WACHIMAN_OPERATOR: "csdev19,Second", WACHIMAN_COMMENT_AUTHOR: "SECOND" },
-        secondIo.io,
-        { run: second.run },
-      ),
+      runPrTemplateWorkflow({ ...commentEnv, WACHIMAN_OPERATOR: "csdev19,Second", WACHIMAN_COMMENT_AUTHOR: "SECOND" }, secondIo.io, {
+        run: second.run,
+      }),
     ).toBe(0);
     expect(second.state.editedBodies).toHaveLength(1);
 
@@ -439,11 +437,9 @@ describe("runPrTemplateWorkflow", () => {
     const substring = fakeRunner({ body: OUT_OF_ORDER_BODY });
     const substringIo = makeIo();
     expect(
-      runPrTemplateWorkflow(
-        { ...commentEnv, WACHIMAN_OPERATOR: "csdev19,bobby", WACHIMAN_COMMENT_AUTHOR: "bob" },
-        substringIo.io,
-        { run: substring.run },
-      ),
+      runPrTemplateWorkflow({ ...commentEnv, WACHIMAN_OPERATOR: "csdev19,bobby", WACHIMAN_COMMENT_AUTHOR: "bob" }, substringIo.io, {
+        run: substring.run,
+      }),
     ).toBe(0);
     expect(substring.state.commands).toEqual([]);
 
