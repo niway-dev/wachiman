@@ -20,7 +20,7 @@ name: Wachiman PR template
 #     under `on:`, change `pull-requests: read` to `pull-requests: write`, add `issues: read` to
 #     `permissions:`, and set `operator: <your-github-login>` under `with:`.
 #
-# Follows the floating `@v1` tag; pin an exact release tag (`@vX.Y.Z`) or full commit SHA to hold
+# Follows the floating `@v2` tag; pin an exact release tag (`@vX.Y.Z`) or full commit SHA to hold
 # one version. See `docs/pr-template.md`.
 on:
   pull_request: { types: [opened, edited, synchronize, ready_for_review, labeled, unlabeled] }
@@ -30,7 +30,7 @@ permissions: { contents: read, pull-requests: read }
 # permissions: { contents: read, pull-requests: write, issues: read }
 jobs:
   pr-template:
-    uses: niway-dev/wachiman/.github/workflows/pr-template.yml@v1
+    uses: niway-dev/wachiman/.github/workflows/pr-template.yml@v2
     with:
       mode: check
       # auto_format: true
