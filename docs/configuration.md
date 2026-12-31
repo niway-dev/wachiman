@@ -178,11 +178,11 @@ differ. The old name `review-platform.yml` still works: the generator writes it 
 | Skips | A head branch starting with a `skip_branch_prefixes` entry. The job still starts and fails first if `operator` is invalid. | A fork pull request (by its `if:`). It has no draft, Dependabot or branch-prefix gate: a head that was never reviewed has nothing to answer, and the engine exits. | A fork pull request: the job stops with an error before reading the head. It has no draft, Dependabot or branch-prefix gate. |
 | Checks `operator` | Only that it is set | That it is valid, the login membership above, and again in the engine | That it is valid, and the login membership above |
 | Time limit | 30 minutes | 30 minutes | 30 minutes |
-| Concurrency | One group per pull request, **never cancelling** a running review: GitHub keeps one pending run, which reviews what changed since the last reviewed commit | One group per pull request, **never cancelling**: a reply must not cancel the review of a push. GitHub keeps one pending run per group, and a run answers every pending thread, so a dropped pending run loses nothing | One group per pull request; a new run cancels the earlier run of this job |
+| Concurrency | One group per pull request, **never cancelling** a running review: GitHub keeps one pending run, which reviews what changed since the last reviewed commit | One group per pull request, **never cancelling**: a reply must not cancel the review of a push. GitHub keeps one pending run per group, and a run answers every pending thread, so a dropped pending run loses nothing | Operator `review` comments share one cancelling group per pull request; questions use a separate non-cancelling `-ask` group so they never cancel a running review |
 
 The three jobs use separate concurrency groups. A comment-started run does not cancel an automatic
 review, and an automatic review does not cancel a comment-started run, so both can run at once on
-the same pull request, each with its own budgets. A cancelled run (an on-demand run replaced by a newer comment, or one ended by hand) posts nothing
+the same pull request, each with its own budgets. A cancelled run (an operator `review` comment replaced by a newer operator `review` comment, or one ended by hand) posts nothing
 further, but calls it had already made may have spent money; that spend is in no footer, so
 `auto_budget_usd` does not count it.
 

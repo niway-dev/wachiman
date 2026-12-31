@@ -27,8 +27,17 @@ const operatorChecks = (file: string): Step[] => {
   );
 };
 
+const hasBash4 = (): boolean => {
+  const probe = spawnSync("bash", ["-c", 'printf %s "${BASH_VERSINFO[0]:-0}"'], {
+    env: { PATH: process.env.PATH ?? "" },
+    encoding: "utf8",
+  });
+  return probe.status === 0 && Number.parseInt(probe.stdout.trim(), 10) >= 4;
+};
+
 describe("the reusable workflows' operator input check", () => {
   const checks = FILES.flatMap((file) => operatorChecks(file).map((step) => ({ file, step })));
+  const bashTest = hasBash4() ? test : test.skip;
 
   test("every reusable workflow has the same bash step, in every job that carries it", () => {
     expect(checks.map(({ file }) => file)).toEqual([
@@ -49,7 +58,7 @@ describe("the reusable workflows' operator input check", () => {
     }
   });
 
-  test("the extracted step accepts single, comma-separated and Enterprise Managed User logins", () => {
+  bashTest("the extracted step accepts single, comma-separated and Enterprise Managed User logins", () => {
     const run = checks[0]?.step.run ?? "";
     for (const operator of ["alice", "alice,bob", "alice_emu,Bob-2"]) {
       const result = spawnSync("bash", ["-c", run], {
@@ -60,7 +69,7 @@ describe("the reusable workflows' operator input check", () => {
     }
   });
 
-  test("the extracted step rejects empty entries, whitespace, newlines and placeholders", () => {
+  bashTest("the extracted step rejects empty entries, whitespace, newlines and placeholders", () => {
     const run = checks[0]?.step.run ?? "";
     for (const operator of [
       "",

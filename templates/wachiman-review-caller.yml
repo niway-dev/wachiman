@@ -38,7 +38,7 @@ jobs:
     # exact pin must be that release or later. Leave all of this out and nothing changes.
     uses: niway-dev/wachiman/.github/workflows/review.yml@v1
     with:
-      # One GitHub login, or comma-separated logins with no spaces (alice,bob), reuse workflows only.
+      # One GitHub login, or comma-separated logins with no spaces (alice,bob), reusable workflows only.
       operator: EDIT-THIS-github-login
       # provider: opencode     # review on OpenCode instead of Claude Code (docs/providers/opencode.md)
       # opencode_version: 2.6.6   # pinned OpenCode version when provider is opencode
