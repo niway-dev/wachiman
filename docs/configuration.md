@@ -62,7 +62,7 @@ engine through the environment variable in the third column; those variables are
 
 | Input | Type | Sent to | Default | What it changes |
 | --- | --- | --- | --- | --- |
-| `operator` | string, required | `WACHIMAN_OPERATOR` | none | The one GitHub login whose comments can start an on-demand run. Both jobs fail early while it is empty or a template placeholder (`EDIT…`, `your-github-login`, compared case-insensitively, whitespace removed). This is true of the automatic job too, even though it never compares the operator to anyone. |
+| `operator` | string, required | `WACHIMAN_OPERATOR` | none | One GitHub login, or a comma-separated list of GitHub logins with no spaces (for example `alice` or `alice,bob`), whose comments can start an on-demand run, reply in threads and approve memory. Each login may contain letters, digits, `_` or `-`. Both jobs fail early while it is empty, contains whitespace, has an empty comma-separated entry, or has a template placeholder (`EDIT…`, `your-github-login`, checked per login and compared case-insensitively). This is true of the automatic job too, even though it never compares the operator to anyone. |
 | `mention` | string | `WACHIMAN_MENTION` | `/wachiman` | The command word the on-demand job listens for, next to `/wachiman`, `/wachi` and `@claude`, which always work. See [Mentions and commands](#mentions-and-commands). |
 | `budget_usd` | number | `WACHIMAN_BUDGET_USD` | `3` | Total for one review invocation, across all its batches and retries. Not a monthly or per-pull-request limit: that is `auto_budget_usd`. A review whose estimate is above the room is skipped until the operator approves a budget for that head ([the room gate](costs.md#the-room-gate)); one that started and stopped short records the files it did not reach, and the next push reviews them. See [Budgets](#budgets) and [Incremental reviews](cli.md#incremental-reviews). |
 | `auto_budget_usd` | number | `WACHIMAN_AUTO_BUDGET_USD` | `6` | The most **all automatic runs on one pull request** may spend together: the first review, push reviews and thread-reply runs ([ADR 0012](adr/0012-automatic-thread-replies-and-a-per-pr-ceiling.md)). **New in v1.5.0.** The engine sums it from the cost line of its own signed review footers marked automatic, so it needs no server. A run starts with at most what is left; at the ceiling it posts one notice and stops. The operator's `/wachiman review` is not limited by it. A number greater than 0. See [Budgets](#budgets). |
@@ -160,16 +160,16 @@ differ. The old name `review-platform.yml` still works: the generator writes it 
 | | `review` (automatic) | `threads` (thread replies) | `on-demand` |
 | --- | --- | --- | --- |
 | Event | `pull_request` | `pull_request_review_comment` (created) | `issue_comment` on a pull request |
-| Runs when | The pull request is not a draft, its head is in the same repository (not a fork), and the actor is not `dependabot[bot]`. The caller's `on:` decides which activity types arrive; the templates list `opened`, `ready_for_review` and `synchronize`. For a `synchronize` (a push) the input `review_on_push` must also be `true`. | The comment is a reply (`in_reply_to_id` is set), its author's login equals `operator` and is not a bot, and the pull request's head is in the same repository. Anyone else's reply starts a job that GitHub shows as skipped, before any paid step. | The commenter's login equals `operator` and the comment body contains `mention`, `/wachi` or `@claude` (a substring check, see [Mentions and commands](#mentions-and-commands)). |
+| Runs when | The pull request is not a draft, its head is in the same repository (not a fork), and the actor is not `dependabot[bot]`. The caller's `on:` decides which activity types arrive; the templates list `opened`, `ready_for_review` and `synchronize`. For a `synchronize` (a push) the input `review_on_push` must also be `true`. | The comment is a reply (`in_reply_to_id` is set), its author's login is one of the comma-separated `operator` logins and is not a bot, and the pull request's head is in the same repository. Anyone else's reply starts a job that GitHub shows as skipped, before any paid step. | The commenter's login is one of the comma-separated `operator` logins and the comment body contains `mention`, `/wachi` or `@claude` (a substring check, see [Mentions and commands](#mentions-and-commands)). |
 | Then the engine | Reviews, within `auto_budget_usd` for the pull request. | Exits without a model call unless the head was already reviewed; then answers every Wachiman thread that waits for an answer. Counts against `auto_budget_usd`. | Reviews or answers, never limited by `auto_budget_usd`. |
 | Skips | A head branch starting with a `skip_branch_prefixes` entry. The job still starts and fails first if `operator` is invalid. | A fork pull request (by its `if:`). It has no draft, Dependabot or branch-prefix gate: a head that was never reviewed has nothing to answer, and the engine exits. | A fork pull request: the job stops with an error before reading the head. It has no draft, Dependabot or branch-prefix gate. |
-| Checks `operator` | Only that it is set | That it is set, the login match above, and again in the engine | That it is set, and the login match above |
+| Checks `operator` | Only that it is set | That it is valid, the login membership above, and again in the engine | That it is valid, and the login membership above |
 | Time limit | 30 minutes | 30 minutes | 30 minutes |
-| Concurrency | One group per pull request, **never cancelling** a running review: GitHub keeps one pending run, which reviews what changed since the last reviewed commit | One group per pull request, **never cancelling**: a reply must not cancel the review of a push. GitHub keeps one pending run per group, and a run answers every pending thread, so a dropped pending run loses nothing | One group per pull request; a new run cancels the earlier run of this job |
+| Concurrency | One group per pull request, **never cancelling** a running review: GitHub keeps one pending run, which reviews what changed since the last reviewed commit | One group per pull request, **never cancelling**: a reply must not cancel the review of a push. GitHub keeps one pending run per group, and a run answers every pending thread, so a dropped pending run loses nothing | Operator comments containing `review` share one cancelling group per pull request; other operator comments and collaborator questions use a separate non-cancelling `-ask` group |
 
 The three jobs use separate concurrency groups. A comment-started run does not cancel an automatic
 review, and an automatic review does not cancel a comment-started run, so both can run at once on
-the same pull request, each with its own budgets. A cancelled run (an on-demand run replaced by a newer comment, or one ended by hand) posts nothing
+the same pull request, each with its own budgets. A cancelled run (an operator comment containing `review` replaced by a newer one, or one ended by hand) posts nothing
 further, but calls it had already made may have spent money; that spend is in no footer, so
 `auto_budget_usd` does not count it.
 
@@ -184,7 +184,7 @@ applies.
 
 | Variable | Type | Default | Valid values | What it changes | Provider |
 | --- | --- | --- | --- | --- | --- |
-| `WACHIMAN_OPERATOR` | string | empty | A GitHub login | Who may command the tool. Only `comment` uses it, and `comment` refuses to run (exit 1) while it is empty or a placeholder. `review` never checks it. | both |
+| `WACHIMAN_OPERATOR` | string | empty | One GitHub login, or comma-separated logins with no spaces (`alice` or `alice,bob`) | Who may command the tool: the exact, case-insensitive logins listed, never a substring. `comment` and `threads` refuse to run (exit 1) while it is empty, contains whitespace, has an empty entry, or has a placeholder; `review` never checks it. | both |
 | `WACHIMAN_MENTION` | string | `/wachiman` | Any non-empty string | The command word `comment` looks for, in addition to `/wachiman`, `/wachi` and `@claude`. An empty value counts as unset. | both |
 | `WACHIMAN_BUDGET_USD` | number | `3` | Finite, greater than 0 | Total for one `review` invocation. See [Budgets](#budgets). | both |
 | `WACHIMAN_AUTO_BUDGET_USD` | number | `6` | Finite, greater than 0 | Ceiling for all automatic runs on one pull request, summed from the engine's own signed review footers. **New in v1.5.0.** Applies only when `WACHIMAN_TRIGGER` names an automatic run; `/wachiman review` (`comment`) ignores it. See [Budgets](#budgets). | both |
@@ -510,7 +510,7 @@ Read directly, not through `loadConfig`.
 | `GH_TOKEN` | `review`, `comment` | Token the `gh` CLI uses. Must be set (exit 2 if not). The engine never passes it to the agent. In the workflow it is the run's `github.token`. |
 | `GITHUB_REPOSITORY` | `review`, `comment` | `owner/name` of the repository. Must be set (exit 2 if not). |
 | `REQUEST` | `comment` | The comment text. Must be set (exit 2 if not). The workflow passes it through the environment, never interpolated into a shell command. |
-| `WACHIMAN_COMMENT_AUTHOR` | `comment`, optional | Login of the comment's author. If set and different from the operator (compared case-insensitively), `comment` prints a notice and exits 0 without doing anything. If unset or empty, the engine does no author check of its own, so a caller that runs `comment` directly must restrict who can reach it. The workflow sets it from the event. |
+| `WACHIMAN_COMMENT_AUTHOR` | `comment`, optional | Login of the comment's author. If set and not one of the comma-separated `operator` logins (compared case-insensitively, exact login match), `comment` prints a notice and exits 0 without doing anything. If unset or empty, the engine does no author check of its own, so a caller that runs `comment` directly must restrict who can reach it. The workflow sets it from the event. |
 | `ANTHROPIC_API_KEY` | Claude provider | Required unless `WACHIMAN_DRY_RUN=1`, or unless `CLAUDE_CODE_OAUTH_TOKEN` is set. Checked before any paid call: with neither, `Neither ANTHROPIC_API_KEY nor CLAUDE_CODE_OAUTH_TOKEN is set` exits 1. |
 | `CLAUDE_CODE_OAUTH_TOKEN` | Claude provider | In the GitHub modes a non-empty value selects the subscription route and wins over `ANTHROPIC_API_KEY`: the agent gets the token and never the key. An empty value counts as unset. `local` and `ask` do not let the token win: they still refuse to start when `ANTHROPIC_API_KEY` is set. They forward a non-empty token to `claude` only on the `default` profile; a named profile ignores it ([ADR 0082](adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md)). |
 | `OPENAI_API_KEY` | Codex provider | Required unless `WACHIMAN_DRY_RUN=1`; handed to Codex as `CODEX_API_KEY`. `OPENAI_API_KEY is not set` exits 1. |
@@ -530,9 +530,10 @@ On-demand runs are triggered by a comment from the operator. Two pieces of code 
 comment counts, and they accept the same words.
 
 1. **The workflow's check** (the `on-demand` job's `if:`) decides whether a job starts at all. It
-   requires the commenter's login to equal `operator` and the comment body to *contain* `mention`,
-   `/wachi` or `@claude`. It is a substring check, and GitHub's expression
-   `contains` ignores case, per GitHub's documentation. `/wachi` also matches `/wachiman`.
+   requires the commenter's login to be one of the comma-separated `operator` logins (exact,
+   case-insensitive membership) and the comment body to *contain* `mention`, `/wachi` or `@claude`.
+   It is a substring check, and GitHub's expression `contains` ignores case, per GitHub's
+   documentation. `/wachi` also matches `/wachiman`.
 2. **The engine's parser** (`parseCommand` in `src/engine.ts`) decides what a started job does.
    It accepts `mention`, `/wachiman`, `/wachi` and `@claude`, case-sensitively, and
    only when the word stands alone (rules below).
@@ -1200,8 +1201,8 @@ Each of these is a fixed behaviour of the engine at this release:
 | `Neither ANTHROPIC_API_KEY nor CLAUDE_CODE_OAUTH_TOKEN is set` / `OPENAI_API_KEY is not set` | Missing credential outside a dry run. | 1 |
 | `The Claude Code binary "claude" did not run (--version)` / `The Codex binary "codex" did not run (--version)` | The binary is missing or broken. | 1 |
 | `No price is known for model "…"` | Codex model without a built-in price and without `WACHIMAN_PRICE_PER_MTOK`. | 1 |
-| `The operator login is empty.` / `…is still the template placeholder "…".` | `comment` ran with an empty or placeholder operator. | 1 |
-| Workflow annotation `operator is not set` | The `operator` input is empty or a placeholder. | job fails |
+| `The operator login is empty.` / `…must not contain whitespace…` / `…has an empty entry…` / `…is not a GitHub login…` / `…is still the template placeholder "…".` | `comment`, `threads` or `memory remember` ran with an invalid or placeholder operator list. | 1 |
+| Workflow annotation `operator is not set` | The `operator` input is invalid, empty or a placeholder. | job fails |
 
 The full list of exit codes, including ones that can follow a posted review, is in
 [cli.md](cli.md#exit-codes). Symptom-by-symptom recovery is in

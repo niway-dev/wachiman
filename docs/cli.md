@@ -17,7 +17,7 @@ bun src/cli.ts threads <pr> [--repo-dir <dir>]   # answer the pending Wachiman t
 bun src/cli.ts local [paths…] [--base <ref> | --from <commit> | --commit <commit> | --working-tree staged|all] [--max-depth <n>] [--repo-dir <dir>] [--input <file>] \
   [--format terminal|markdown|json] [--output <file>] [--profile default|isolated[:<name>]] [--agent-prompt]
 bun src/cli.ts setup [--profile <name>] [--repo-dir <dir>] [--yes] [--json]
-bun src/cli.ts init [--mode github|local|both] [--project-kind monorepo|single] [--operator <login>] [--version <tag>] [--path <file>] \
+bun src/cli.ts init [--mode github|local|both] [--project-kind monorepo|single] [--operator <login[,login...]>] [--version <tag>] [--path <file>] \
   [--force] [--dry-run] [--yes] [--json] [--repo-dir <dir>]
 bun src/cli.ts doctor [--json] [--profile <name> | --all-profiles] [--repo-dir <dir>] [--redact-paths]
 bun src/cli.ts profile list|create|add|login|remove|default ...
@@ -148,10 +148,10 @@ therefore widen a review instead of narrowing it. Details and the exact matching
 
 The checks run in this order:
 
-1. If `WACHIMAN_OPERATOR` is empty or a template placeholder (`EDIT…`, `your-github-login`),
-   `comment` fails with exit 1. This is checked before anything else, including before it looks at
-   the comment.
-2. If `WACHIMAN_COMMENT_AUTHOR` is set and is not the operator (case-insensitive), it prints a
+1. If `WACHIMAN_OPERATOR` is empty, contains whitespace or an empty entry, or has a template
+   placeholder (`EDIT…`, `your-github-login`), `comment` fails with exit 1. This is checked before
+   anything else, including before it looks at the comment.
+2. If `WACHIMAN_COMMENT_AUTHOR` is set and is not one of the comma-separated `operator` logins (exact, case-insensitive), it prints a
    notice and exits 0 without doing anything, unless `WACHIMAN_ASKERS=write`; then see
    [Questions from collaborators](#questions-from-collaborators). If it is unset, the engine does no
    author check under `askers: operator`: a caller that runs `comment` directly decides who may reach
@@ -174,7 +174,7 @@ even a comment that would do nothing needs a working provider binary and credent
 
 ### Questions from collaborators
 
-Only the operator's comments run a review. With `WACHIMAN_ASKERS=write`, a collaborator's
+Only an operator's comments run a review. With `WACHIMAN_ASKERS=write`, a collaborator's
 comment that asks a question is answered too. In the reusable workflow that is the `askers` input
 (default `operator`), and the ceiling in step 4 is the `ask_ceiling_usd` input (default `3`); the
 copy template sets both at the top of its file. After step 1 above, such a comment must pass these
@@ -201,8 +201,8 @@ A call that fails still posts a note with its cost, so the ceiling counts what w
 `WACHIMAN_AUTO_BUDGET_USD` ([ADR 0012](adr/0012-automatic-thread-replies-and-a-per-pr-ceiling.md)).
 The checks run in this order, and each "exits 0" ends the run without a model call:
 
-1. An empty or placeholder `WACHIMAN_OPERATOR` is an error (exit 1).
-2. If `WACHIMAN_COMMENT_AUTHOR` is set and is not the operator (case-insensitive), it prints a
+1. An empty, malformed or placeholder `WACHIMAN_OPERATOR` is an error (exit 1).
+2. If `WACHIMAN_COMMENT_AUTHOR` is set and is not one of the comma-separated `operator` logins (exact, case-insensitive), it prints a
    notice and exits 0.
 3. If the last reviewed commit (the signed marker) is not the head, it exits 0: the review of that
    push reads the same replies and answers them. The same when no review exists.
@@ -512,7 +512,7 @@ listed, never described as undone.
 ### `init`
 
 ```sh
-wachiman init [--mode github|local|both] [--project-kind monorepo|single] [--operator <login>] [--version <tag>] [--path <file>] \
+wachiman init [--mode github|local|both] [--project-kind monorepo|single] [--operator <login[,login...]>] [--version <tag>] [--path <file>] \
   [--force] [--dry-run] [--pr-template | --no-pr-template] [--no-agent-pointer] [--yes] [--json] [--repo-dir <dir>]
 ```
 
@@ -594,7 +594,7 @@ command that binds the repository later.
 | --- | --- |
 | `--mode` | Mandatory without a terminal |
 | `--project-kind <kind>` | `monorepo` or `single`; `distributed` is refused as not available yet. Written to `.wachiman.yml` in every mode. Asked on a terminal when absent; without a terminal and without it, the file is not touched |
-| `--operator <login>` | Mandatory for `github` and `both` without a terminal; a GitHub login |
+| `--operator <login[,login...]>` | Mandatory for `github` and `both` without a terminal; one GitHub login or comma-separated logins with no spaces (letters, digits, `_` or `-`) |
 | `--version <tag>` | The ref written after `review.yml@`, to hold one version: `vX.Y.Z`, a major tag `vX`, or a 40-character commit SHA. Default: the major tag of this build (`DEFAULT_WORKFLOW_REF`, `v1` for 1.x), which follows every stable 1.x release; the CLI's own version is never used as a tag |
 | `--path <file>` | Default `.github/workflows/wachiman-review.yml`, relative to the repository top level (also when run from a subdirectory); a `.yml` or `.yaml` file directly in `.github/workflows/` |
 | `--force` | Replaces an existing workflow after copying it to `<file>.bak-<YYYYMMDD-HHMMSS>` (an existing backup is never overwritten); without it, an existing file that differs is exit 2 (one that is identical is reported unchanged). With `--project-kind` it also lets a run without a terminal change a different `kind:` in `.wachiman.yml` (no backup; only that line changes), and it is accepted in `--mode local` for that |
@@ -1123,7 +1123,7 @@ lists nothing. Check the commit out to get the assists.
 **Seeding memory in Actions.** The reusable workflow `wachiman-memory-seed.yml` runs the seed for a repository
 and opens one draft pull request, so no one needs a laptop with a signed-in Claude Code. Its only trigger is
 `workflow_call`; your caller starts it by hand with `workflow_dispatch`, and the `operator` input is required.
-Both jobs run only when the person who dispatched is that `operator` login (compared without regard to case), and
+Both jobs run only when the person who dispatched is one of the comma-separated `operator` logins (exact, case-insensitive), and
 that dispatch is the request ADR 0056 requires before Wachiman writes a memory branch to a repository that has none.
 
 ```yaml
@@ -1276,7 +1276,7 @@ caller did not grant: a `contents: write` job inside `review.yml` would stop eve
 holds `contents: write` and `pull-requests: write`, passes no model key and calls no model. It does this,
 in order:
 
-1. It starts only for a reply by the `operator` login that begins with the command word and says
+1. It starts only for a reply by one of the `operator` logins that begins with the command word and says
    `remember`, on a pull request whose head is in this repository. A comment from anyone else starts a
    skipped job, and the engine checks the login again: it writes nothing and posts nothing.
 2. It reads the thread from GitHub and takes the proposal from Wachiman's own signed replies in that
@@ -1591,7 +1591,7 @@ Required for `review`, `comment` and `threads`:
 | `WACHIMAN_COMMENT_ID` | Optional, for `comment` and `threads` on a review comment: that comment's id. With it, a question is answered in the comment's thread. |
 | `WACHIMAN_COMMENT_IN_REPLY_TO` | Optional: the id of the comment this one replies to. The answer is posted as a reply under the thread's first comment. |
 | `WACHIMAN_COMMENT_PATH`, `WACHIMAN_COMMENT_LINE` | Optional: the file and the line the review comment is on (`line`, or `original_line` when the line moved). The question is about that line first. |
-| `WACHIMAN_COMMENT_AUTHOR` | Optional, for `comment` and `threads`: the login of the comment's author. When set and not the operator, nothing runs unless `WACHIMAN_ASKERS=write` (see [Questions from collaborators](#questions-from-collaborators)). |
+| `WACHIMAN_COMMENT_AUTHOR` | Optional, for `comment` and `threads`: the login of the comment's author. When set and not one of the comma-separated `operator` logins (exact, case-insensitive), nothing runs unless `WACHIMAN_ASKERS=write` (see [Questions from collaborators](#questions-from-collaborators)). |
 | Provider credentials | For `claude-code`: `ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` (a subscription token from `claude setup-token`; it wins when both are set, and `local` and `ask` read it only on the `default` profile: see [local-review.md](local-review.md#remote-or-headless-machines-claude_code_oauth_token)). For `codex`: `OPENAI_API_KEY`. Neither is needed with `WACHIMAN_DRY_RUN=1`, which uses the machine's own login. `local` uses the signed-in `claude` and refuses to start when `ANTHROPIC_API_KEY` is set. |
 
 The `gh` CLI and the provider's binary (`claude` for `claude-code`, `codex` for `codex`) must be on

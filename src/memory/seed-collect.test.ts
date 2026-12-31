@@ -67,6 +67,11 @@ describe("per-pull-request facts", () => {
     expect(facts.get(6)?.operator).toBe(false);
     expect(pullFactsOf([thread(5, [human("Ana")])], undefined).get(5)?.operator).toBe(false);
   });
+  test("a comma-separated operator list counts any exact login, never a substring", () => {
+    const facts = pullFactsOf([thread(7, [human("Bob")]), thread(8, [human("bobby")])], "ana,Bob");
+    expect(facts.get(7)?.operator).toBe(true);
+    expect(facts.get(8)?.operator).toBe(false);
+  });
 });
 
 describe("files at the commit (AC9)", () => {

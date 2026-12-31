@@ -154,6 +154,20 @@ const limitNotice = (at: string): Ledger => ({
 const QUESTION = "/wachiman why does the retry ignore the budget?";
 
 describe("who may ask (R1, R2, R3)", () => {
+  test("a second login in a comma-separated operator list is the operator, and a substring is not", async () => {
+    const s = site();
+    const provider = new FakeProvider();
+    await comment(depsFor(provider, s, { WACHIMAN_OPERATOR: "boss,Second" }), "o/r", 7, QUESTION, "second");
+    expect(provider.requests).toHaveLength(1);
+    expect(s.posted).toHaveLength(1);
+
+    const s2 = site();
+    const p2 = new FakeProvider();
+    await comment(depsFor(p2, s2, { WACHIMAN_OPERATOR: "boss,bobby" }), "o/r", 7, QUESTION, "bob");
+    expect(p2.requests).toHaveLength(0);
+    expect(s2.posted).toHaveLength(0);
+  });
+
   test("under the default operator setting a write collaborator is ignored, with the existing warning", async () => {
     const s = site({ permissions: { carol: WRITER } });
     const provider = new FakeProvider();

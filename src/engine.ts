@@ -95,6 +95,7 @@ import { batchStartFloor, estimateReview, type ReviewEstimate } from "./estimate
 import {
   UsageError,
   isAutomatic,
+  isOperator,
   operatorProblem,
   type ContextLspSetting,
   type EngineConfig,
@@ -3021,7 +3022,7 @@ export function pendingThreads(threads: RawThread[], keyword = DEFAULT_MENTION, 
     const nodes = byId.get(t.comment_id)?.comments.nodes ?? [];
     const latest = nodes.length > 1 ? nodes[nodes.length - 1] : undefined;
     if (!latest || latest.author?.login === "github-actions" || !TRUSTED.has(latest.authorAssociation)) return [];
-    const byOperator = operator !== undefined && latest.author?.login.toLowerCase() === operator.trim().toLowerCase();
+    const byOperator = isOperator(latest.author?.login, operator);
     if (memoryProposals && byOperator && parseCommand(latest.body, keyword)?.kind === "remember") return [];
     const wachiReplies = nodes.slice(1).filter(isWachiReply).length;
     return wachiReplies < MAX_WACHI_REPLIES ? [{ ...t, wachi_replies: wachiReplies }] : [];
@@ -6156,7 +6157,7 @@ export async function threadReplies(deps: Deps, repo: string, pr: number, author
   // placeholder operator) starts no paid step. The workflow's `if:` checks the same login.
   const problem = operatorProblem(config.operator);
   if (problem) throw new Error(problem);
-  if (author && author.toLowerCase() !== config.operator.toLowerCase()) {
+  if (author && !isOperator(author, config.operator)) {
     deps.warn(`Reply by ${author}, not the operator ${config.operator}; nothing to do.`);
     return;
   }
@@ -6251,7 +6252,7 @@ export async function threadReplies(deps: Deps, repo: string, pr: number, author
       }
       const fields = proposed as NonNullable<typeof reply.memory>;
       const latest = pending.find((t) => t.comment_id === reply.comment_id)?.replies.at(-1);
-      if (latest?.author.toLowerCase() !== config.operator.trim().toLowerCase()) {
+      if (!isOperator(latest?.author, config.operator)) {
         deps.warn(`Memory proposal for thread ${reply.comment_id} dropped: the latest reply there is not the operator's.`);
         dropped.set(reply.comment_id, "the latest reply in this thread is not the operator's");
         continue;
@@ -7936,8 +7937,7 @@ export async function comment(deps: Deps, repo: string, pr: number, request: str
   const parsed = parseCommand(request, deps.config.mention);
   // Without an author, the caller is the operator (manual CLI use, as before), unless collaborators
   // may ask: then nobody is trusted without a login. A dry run posts nothing, so it keeps the manual path.
-  const operatorAsked =
-    author === undefined ? askers === "operator" || deps.config.dryRun : author.toLowerCase() === operator.toLowerCase();
+  const operatorAsked = author === undefined ? askers === "operator" || deps.config.dryRun : isOperator(author, operator);
   // `/wachiman remember <id>` is the memory write job's (layer 5). No shipped route sends it here: `routeMode` keeps it
   // in the thread run, which skips it, and the `comment` job only gets top-level comments. This guards a direct call:
   // the operator's own reply in a thread, with `memory_proposals` on, is left to the job and costs no model call.

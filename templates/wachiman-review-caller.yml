@@ -38,6 +38,7 @@ jobs:
     # exact pin must be that release or later. Leave all of this out and nothing changes.
     uses: niway-dev/wachiman/.github/workflows/review.yml@v1
     with:
+      # One GitHub login, or comma-separated logins with no spaces (alice,bob), reusable workflows only.
       operator: EDIT-THIS-github-login
       # review_on_push: false   # review only on open, ready for review and `/wachiman review`
       # push_debounce_seconds: 180   # a push waits this long first; a newer push cancels it unspent (0 = no wait)

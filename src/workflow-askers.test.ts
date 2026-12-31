@@ -71,8 +71,14 @@ describe("the workflows let a collaborator's question reach the engine, and noth
         const block = ifBlockOf(text, job);
         expect(block, `${path} ${job}`).toContain('fromJSON(\'["OWNER","MEMBER","COLLABORATOR"]\')');
         expect(block, `${path} ${job}`).toMatch(/startsWith\(github\.event\.comment\.body, [^)]*\)/);
-        // The operator's login is still the only way in for a comment that is not from a collaborator.
-        expect(block, `${path} ${job}`).toMatch(/github\.event\.comment\.user\.login == (inputs\.operator|'your-github-login')/);
+        // Only an operator's login is the way in for a comment that is not from a collaborator.
+        if (path === REUSABLE) {
+          expect(block, `${path} ${job}`).toContain(
+            "contains(format(',{0},', inputs.operator), format(',{0},', github.event.comment.user.login))",
+          );
+        } else {
+          expect(block, `${path} ${job}`).toMatch(/github\.event\.comment\.user\.login == 'your-github-login'/);
+        }
       }
     });
 
@@ -94,8 +100,10 @@ describe("the workflows let a collaborator's question reach the engine, and noth
 
   test("review.yml: a top-level comment is routed only from the operator or a write collaborator starting with the mention", () => {
     const block = ifBlockOf(read(REUSABLE), "threads");
-    // A reply is required only for the operator's comments that do not start with the mention.
-    expect(block).toMatch(/github\.event\.comment\.user\.login == inputs\.operator && github\.event\.comment\.in_reply_to_id/);
+    // A reply is required only for an operator's comments that do not start with the mention.
+    expect(block).toContain(
+      "contains(format(',{0},', inputs.operator), format(',{0},', github.event.comment.user.login)) && github.event.comment.in_reply_to_id",
+    );
     expect(block).not.toMatch(/^\s*github\.event\.comment\.in_reply_to_id &&/m);
     // The collaborator branch is gated by the askers input, and the fork check stays.
     expect(block).toMatch(/inputs\.askers == 'write' &&\s*contains\(fromJSON/);
@@ -145,12 +153,14 @@ describe("the workflows let a collaborator's question reach the engine, and noth
     expect(text).toMatch(/^ {6}# ask_ceiling_usd: 3\b/m);
   });
 
-  test("review.yml: the on-demand concurrency keeps the operator's group and cancels only for the operator", () => {
+  test("review.yml: the on-demand review group cancels only for an operator review, while questions never cancel", () => {
     const concurrency = jobOf(read(REUSABLE), "on-demand").match(/\n    concurrency:\n([\s\S]*?)\n    permissions:/)?.[1] ?? "";
     expect(concurrency).toContain(
-      "      group: wachiman-review-on-demand-${{ github.event.issue.number }}${{ github.event.comment.user.login != inputs.operator && '-ask' || '' }}",
+      "      group: wachiman-review-on-demand-${{ github.event.issue.number }}${{ !(contains(format(',{0},', inputs.operator), format(',{0},', github.event.comment.user.login)) && contains(github.event.comment.body, 'review')) && '-ask' || '' }}",
     );
-    expect(concurrency).toContain("      cancel-in-progress: ${{ github.event.comment.user.login == inputs.operator }}");
+    expect(concurrency).toContain(
+      "      cancel-in-progress: ${{ contains(format(',{0},', inputs.operator), format(',{0},', github.event.comment.user.login)) && contains(github.event.comment.body, 'review') }}",
+    );
     expect(jobOf(read(REUSABLE), "threads")).toContain("cancel-in-progress: false");
   });
 
