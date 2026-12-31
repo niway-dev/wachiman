@@ -772,7 +772,10 @@ describe("parseOperators and isOperator", () => {
     expect(parseOperators("alice,")).toEqual([]);
     expect(parseOperators(",alice")).toEqual([]);
     expect(parseOperators("alice,,bob")).toEqual([]);
-    expect(parseOperators("alice, your-github-login")).toEqual([]);
+    expect(parseOperators("alice, bob!")).toEqual([]);
+    // Placeholder filtering lives in operatorProblem, not parseOperators, so real logins like `edith` work in local seed.
+    expect(parseOperators("edith")).toEqual(["edith"]);
+    expect(isOperator("edith", "edith")).toBe(true);
   });
 
   test("isOperator is an exact case-insensitive membership check, never a substring", () => {

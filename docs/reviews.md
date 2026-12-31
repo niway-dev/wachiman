@@ -41,9 +41,9 @@ Rules that apply to all of them:
 - **A custom `mention` adds a word.** With `mention: /reviewbot`, both `/reviewbot review` and
   `/wachiman review` start a run: the workflow and the engine accept the same words.
 - **A new review comment cancels an unfinished review.** Two on-demand review runs on the same
-  pull request do not run side by side: an operator's new `review` comment cancels the previous
-  operator review if it is still running. Questions (from operators or collaborators) stay in a
-  non-cancelling group, so they never cancel a review.
+  pull request do not run side by side: an operator comment containing `review` cancels an earlier
+  unfinished one. Other operator comments and collaborator questions stay in a non-cancelling
+  `-ask` group so they do not cancel a running review.
 - **First install.** The pull request that adds the caller file gets only the automatic review.
   Commands become available once the caller file is on the default branch, including on existing
   open pull requests. See [install.md](install.md).

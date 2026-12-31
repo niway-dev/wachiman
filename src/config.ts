@@ -1022,7 +1022,9 @@ const isPlaceholderOperator = (login: string) => {
 
 /**
  * The GitHub logins in the comma-separated `operator` list, trimmed and deduplicated without regard
- * to case (the first spelling wins). Empty, malformed or placeholder input yields `[]`.
+ * to case (the first spelling wins). Empty or malformed input yields `[]`. Placeholder checks live
+ * in `operatorProblem` so real signed-in logins (for example `edith` in local memory seed) are not
+ * silently dropped here.
  */
 export function parseOperators(operator: string | undefined): string[] {
   if (operator === undefined) return [];
@@ -1030,7 +1032,7 @@ export function parseOperators(operator: string | undefined): string[] {
   const seen = new Set<string>();
   for (const part of operator.split(",")) {
     const login = part.trim();
-    if (login === "" || !OPERATOR_LOGIN.test(login) || isPlaceholderOperator(login)) return [];
+    if (login === "" || !OPERATOR_LOGIN.test(login)) return [];
     const key = login.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
