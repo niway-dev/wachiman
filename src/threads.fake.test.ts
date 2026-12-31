@@ -97,6 +97,12 @@ describe("pendingThreads", () => {
     expect(pendingThreads([thread([FINDING(7), node("rando", "CONTRIBUTOR", "lol")])])).toEqual([]);
   });
 
+  test("a comma-separated operator list matches each exact login, never a substring", () => {
+    const remember = (login: string) => node(login, "OWNER", "/wachiman remember 4c1e9a2", 901);
+    expect(pendingThreads([thread([FINDING(7), remember("alice")])], "/wachiman", true, "bob,alice")).toEqual([]);
+    expect(pendingThreads([thread([FINDING(7), remember("alice2")])], "/wachiman", true, "bob,alice")).toHaveLength(1);
+  });
+
   test("a collaborator's reply counts, and resolved or foreign threads never do", () => {
     expect(pendingThreads([thread([FINDING(7), node("mate", "COLLABORATOR", "done")])])).toHaveLength(1);
     expect(pendingThreads([thread([FINDING(7), OWNER_REPLY()], { isResolved: true })])).toEqual([]);
@@ -321,8 +327,8 @@ describe("threadReplies (cli.ts threads)", () => {
     expect(t.warnings.length).toBeGreaterThan(0);
   });
 
-  test("the operator comparison ignores case, and a placeholder operator is refused", async () => {
-    const t = setup({ operator: "Owner" });
+  test("the operator comparison uses the comma-separated list, ignores case, and refuses a placeholder", async () => {
+    const t = setup({ operator: "Other,Owner" });
     await threadReplies(t.deps, "o/r", 7, "OWNER");
     expect(t.replies).toHaveLength(1);
     const bad = setup({ operator: "your-github-login" });
@@ -330,6 +336,13 @@ describe("threadReplies (cli.ts threads)", () => {
     expect(bad.calls).toEqual([]);
     const empty = setup({ operator: "" });
     await expect(threadReplies({ ...empty.deps, config: { ...empty.deps.config, operator: "" } }, "o/r", 7)).rejects.toThrow("empty");
+  });
+
+  test("a substring of an operator login starts nothing", async () => {
+    const t = setup({ operator: "bob,owner" });
+    await threadReplies(t.deps, "o/r", 7, "bobby");
+    expect(t.provider.requests).toHaveLength(0);
+    expect(t.calls).toEqual([]);
   });
 
   test("a third owner reply in a thread with two Wachiman replies gets no answer and no model call", async () => {

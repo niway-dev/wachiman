@@ -231,6 +231,17 @@ describe("remember: the operator's `/wachiman remember <id>`", () => {
     expect(hasBranch(bad.w.bare)).toBe(false);
   });
 
+  test("a second login in a comma-separated operator list can approve, but a substring cannot", () => {
+    const second = setup([thread(FINDING(7), proposalReply())], { operator: "owner,Bob" });
+    expect(second.run(COMMAND(CANDIDATE.id), "bob")).toBe(0);
+    expect(hasBranch(second.w.bare)).toBe(true);
+
+    const substring = setup([thread(FINDING(7), proposalReply())], { operator: "owner,bobby" });
+    expect(substring.run(COMMAND(CANDIDATE.id), "bob")).toBe(0);
+    expect(hasBranch(substring.w.bare)).toBe(false);
+    expect(substring.posts).toEqual([]);
+  });
+
   test("a proposal in another thread is not used by a command written in this one", () => {
     const other = thread(
       FINDING(20),

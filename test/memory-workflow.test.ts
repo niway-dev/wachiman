@@ -48,7 +48,7 @@ describe("wachiman-memory.yml", () => {
   test("starts only for the operator's reply that says remember, on a head in this repository, and never for a bot", () => {
     const gate = jobs.remember.if ?? "";
     expect(gate).toContain("github.event_name == 'pull_request_review_comment'");
-    expect(gate).toContain("github.event.comment.user.login == inputs.operator");
+    expect(gate).toContain("contains(format(',{0},', inputs.operator), format(',{0},', github.event.comment.user.login))");
     expect(gate).toContain("github.event.comment.user.type != 'Bot'");
     expect(gate).toContain("github.event.comment.in_reply_to_id");
     expect(gate).toContain("contains(github.event.comment.body, 'remember')");
@@ -149,7 +149,8 @@ describe("wachiman-memory-seed.yml", () => {
   });
 
   test("both jobs run only when the actor is the operator input", () => {
-    for (const job of Object.values(doc.jobs)) expect(job.if).toContain("github.actor == inputs.operator");
+    for (const job of Object.values(doc.jobs))
+      expect(job.if).toContain("contains(format(',{0},', inputs.operator), format(',{0},', github.actor))");
   });
 
   test("the draft job installs the pinned Claude Code binary before it drafts, like review.yml", () => {

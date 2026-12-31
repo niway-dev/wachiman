@@ -70,15 +70,33 @@ describe("resolveInitOptions: modes", () => {
 });
 
 describe("resolveInitOptions: the operator", () => {
-  test.each(["me", "a", "Cristian-S", "a1-b2", "x".repeat(39)])("%s is a login", (login) => {
+  test.each(["me", "a", "Cristian-S", "a1-b2", "x".repeat(39), "a_b", "alice_acme", "Bob-2"])("%s is a login", (login) => {
     expect(ok({ mode: "github", operator: login }).github?.operator).toBe(login);
   });
-  test.each(["", "-me", "me-", "a--b", "x".repeat(40), "a b", "a_b", "me\nname", "EDIT-THIS-github-login ", "a/b"])(
-    "%j is refused",
-    (login) => {
-      expect(error({ mode: "github", operator: login })).toMatch(/operator/);
-    },
-  );
+  test.each([
+    "",
+    "-me",
+    "me-",
+    "a--b",
+    "x".repeat(40),
+    "a b",
+    "me\nname",
+    "EDIT-THIS-github-login ",
+    "a/b",
+    "alice,",
+    ",alice",
+    "alice,,bob",
+    "alice, bob,",
+    "alice,your-github-login",
+  ])("%j is refused", (login) => {
+    expect(error({ mode: "github", operator: login })).toMatch(/operator/);
+  });
+
+  test("comma-separated logins are accepted, trimmed around commas, deduplicated and written compactly", () => {
+    expect(ok({ mode: "github", operator: "alice, bob" }).github?.operator).toBe("alice,bob");
+    expect(ok({ mode: "github", operator: " alice , Bob , ALICE " }).github?.operator).toBe("alice,Bob");
+    expect(ok({ mode: "github", operator: "alice_acme,Bob-2" }).github?.operator).toBe("alice_acme,Bob-2");
+  });
 });
 
 describe("resolveInitOptions: the pinned tag", () => {

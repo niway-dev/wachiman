@@ -31,7 +31,7 @@ on:
   workflow_call:
     inputs:
       operator:
-        description: GitHub login allowed to approve a memory entry
+        description: GitHub login, or a comma-separated list of logins with no spaces, allowed to approve a memory entry
         type: string
         required: true
       mention:
@@ -49,7 +49,7 @@ jobs:
     if: |
       github.event_name == 'pull_request_review_comment' &&
       github.event.comment.user.type != 'Bot' &&
-      github.event.comment.user.login == inputs.operator &&
+      contains(format(',{0},', inputs.operator), format(',{0},', github.event.comment.user.login)) &&
       github.event.comment.in_reply_to_id &&
       (startsWith(github.event.comment.body, inputs.mention) ||
        startsWith(github.event.comment.body, '/wachi') ||
@@ -74,12 +74,18 @@ jobs:
         env:
           OPERATOR: ${{ inputs.operator }}
         run: |
-          op="${OPERATOR//[[:space:]]/}"
-          lower="${op,,}"
-          if [ -z "$op" ] || [[ "$lower" == edit* ]] || [ "$lower" = "your-github-login" ]; then
-            echo "::error title=operator is not set::The workflow input 'operator' is empty or still a template placeholder ('$op'). Set it to your GitHub login in the caller workflow. A placeholder can be registered by anyone and would make them the operator."
+          if [[ "$OPERATOR" == *$'\n'* ]] || ! [[ "$OPERATOR" =~ ^[A-Za-z0-9_-]+(,[A-Za-z0-9_-]+)*$ ]]; then
+            echo "::error title=operator is not set::The workflow input 'operator' must be one GitHub login or a comma-separated list of logins with no spaces (for example alice or alice,bob), not empty or a template placeholder ('$OPERATOR'). Set it to your GitHub login in the caller workflow."
             exit 1
           fi
+          IFS=',' read -r -a ops <<< "$OPERATOR"
+          for op in "${ops[@]}"; do
+            lower="${op,,}"
+            if [[ "$lower" == edit* ]] || [ "$lower" = "your-github-login" ]; then
+              echo "::error title=operator is not set::The workflow input 'operator' is still a template placeholder ('$op'). Set it to your GitHub login in the caller workflow. A placeholder can be registered by anyone and would make them the operator."
+              exit 1
+            fi
+          done
 
       # See the `review` job of review.yml for why this is `job.workflow_sha` and not `github.workflow_sha`.
       - name: Checkout the engine at this workflow's version
