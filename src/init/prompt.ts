@@ -148,7 +148,7 @@ export async function promptForInit(
   const operator =
     flags.operator ??
     (await prompter.text(
-      "Your GitHub username, as in https://github.com/<username>: only this person's /wachiman comments start a paid run",
+      "Your GitHub username, or comma-separated GitHub usernames with no spaces (as in https://github.com/<username>): only their /wachiman comments start a paid run",
       suggested,
       (v) => operatorProblem(v),
     ));

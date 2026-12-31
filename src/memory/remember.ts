@@ -14,7 +14,7 @@
  * with a signature that is not the thread-reply signature, so the reply does not count toward the
  * two-reply cap, and it never resolves the thread.
  */
-import { loadConfig, operatorProblem, UsageError } from "../config";
+import { isOperator, loadConfig, operatorProblem, UsageError } from "../config";
 import { defaultGh, fetchThreads, isWachiReply, neutralise, parseCommand, type GhFn } from "../engine";
 import { proposeCandidate, type ProposeResult, type PullRequests } from "./propose";
 import { candidateFromShown, proposalsIn, REMEMBER_SIGNATURE } from "./proposal";
@@ -64,7 +64,7 @@ export function remember(deps: RememberDeps, repo: string, pr: number, request: 
   // Before anything else, as `comment` does: a placeholder operator would let a stranger who registered that login write memory.
   const problem = operatorProblem(operator);
   if (problem) throw new Error(problem);
-  if (request.author === undefined || request.author.toLowerCase() !== operator.toLowerCase()) {
+  if (request.author === undefined || !isOperator(request.author, operator)) {
     deps.warn(`Comment by ${request.author ?? "an unknown author"}, not the operator ${operator}; nothing was written.`);
     return 0;
   }

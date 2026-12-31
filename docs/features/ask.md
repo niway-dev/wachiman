@@ -53,8 +53,9 @@ review that already ran, references the engine has checked, and the same answer 
 
 ## Contracts
 
-- **Who is answered:** the operator always; with `askers: write` a collaborator GitHub confirms has
-  write access; nobody else, ever. A non-operator question that would pass the ceiling
+- **Who is answered:** every login in the comma-separated `operator` list always (one login or
+  several with no spaces); with `askers: write` a collaborator GitHub confirms has write access;
+  nobody else, ever. A non-operator question that would pass the ceiling
   (`spent + answer_budget_usd > ask_ceiling_usd`) is refused with a comment and spends nothing.
 - **Grounded and checked:** every reference in a posted answer exists at the head; the text names
   a path or line only when the same reference is in its section. The prompt tells the model to stay
@@ -88,7 +89,8 @@ review that already ran, references the engine has checked, and the same answer 
   no service, and competes with the agent the
   developer already has). *Reopen when:* (proposed) follow-ups on GitHub regularly need context the
   thread does not hold.
-- **The operator by default; write collaborators opt in.** *Rejected:* anyone who can comment (a
+- **The operator list by default; write collaborators opt in.** `operator` may hold one GitHub
+  login or a comma-separated list with no spaces, matched as exact logins. *Rejected:* anyone who can comment (a
   stranger could spend the operator's money and feed the model crafted text); write collaborators
   by default (the owner's first stated default, but an upgrade would silently widen who can spend;
   it is one setting away). *Reopen when:* non-operator questions regularly hit the ask ceiling, or a

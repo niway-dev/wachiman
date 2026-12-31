@@ -3,7 +3,7 @@
  * steps 2 and 3, docs/features/repository-memory.md): files at one commit through git, the merged pull requests before that
  * commit's date and their review threads through `gh`. Every git and `gh` call goes through a seam.
  */
-import { UsageError } from "../config";
+import { isOperator, UsageError } from "../config";
 import { fetchThreadPages, GhTimeoutError, type GhFn } from "../engine";
 import type { GitRunner } from "../evidence";
 import type { PullFacts, SeedInputs } from "./seed";
@@ -49,7 +49,7 @@ export function pullFactsOf(threads: readonly SeedThread[], operator: string | u
     if (!keepSeedThread(t)) continue;
     const f = facts.get(t.pr) ?? { fixed: false, operator: false };
     if (t.outdated) f.fixed = true;
-    if (operator !== undefined && t.comments.some((c) => !c.bot && c.author.toLowerCase() === operator.toLowerCase())) f.operator = true;
+    if (t.comments.some((c) => !c.bot && isOperator(c.author, operator))) f.operator = true;
     facts.set(t.pr, f);
   }
   return facts;

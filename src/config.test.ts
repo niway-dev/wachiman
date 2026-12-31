@@ -3,9 +3,11 @@ import { applyRepoSettings, parseRepoSettings } from "./repo-settings";
 import {
   callTimeoutForProvider,
   isAutomatic,
+  isOperator,
   loadConfig,
   operatorProblem,
   parseK9Providers,
+  parseOperators,
   removedSettingNotices,
   UsageError,
 } from "./config";
@@ -759,14 +761,62 @@ describe("loadConfig", () => {
   });
 });
 
+describe("parseOperators and isOperator", () => {
+  test("parseOperators splits, trims, deduplicates without case and keeps the first spelling", () => {
+    expect(parseOperators(undefined)).toEqual([]);
+    expect(parseOperators("")).toEqual([]);
+    expect(parseOperators("alice")).toEqual(["alice"]);
+    expect(parseOperators("alice,bob")).toEqual(["alice", "bob"]);
+    expect(parseOperators(" alice , Bob , ALICE ")).toEqual(["alice", "Bob"]);
+    expect(parseOperators("alice_emu,Bob-2")).toEqual(["alice_emu", "Bob-2"]);
+    expect(parseOperators("alice,")).toEqual([]);
+    expect(parseOperators(",alice")).toEqual([]);
+    expect(parseOperators("alice,,bob")).toEqual([]);
+    expect(parseOperators("alice, your-github-login")).toEqual([]);
+  });
+
+  test("isOperator is an exact case-insensitive membership check, never a substring", () => {
+    expect(isOperator("alice", "alice,bob")).toBe(true);
+    expect(isOperator("bob", "alice,bob")).toBe(true);
+    expect(isOperator("BOB", "alice,Bob")).toBe(true);
+    expect(isOperator("bobby", "alice,bob")).toBe(false);
+    expect(isOperator("bob", "bobby")).toBe(false);
+    expect(isOperator("alice_acme", "bob,Alice_Acme")).toBe(true);
+    expect(isOperator("", "alice,bob")).toBe(false);
+    expect(isOperator(undefined, "alice,bob")).toBe(false);
+    expect(isOperator("bob", undefined)).toBe(false);
+  });
+});
+
 describe("operatorProblem", () => {
   test("flags empty and placeholder logins, accepts a real one", () => {
     expect(operatorProblem(undefined)).toContain("empty");
     expect(operatorProblem("")).toContain("empty");
+    expect(operatorProblem("   ")).toContain("empty");
     expect(operatorProblem("EDIT-THIS-github-login")).toContain("placeholder");
     expect(operatorProblem("your-github-login")).toContain("placeholder");
     expect(operatorProblem("editor-bot")).toContain("placeholder"); // anything starting with "edit"
     expect(operatorProblem("csdev19")).toBeUndefined();
+  });
+
+  test("accepts comma-separated logins, including Enterprise Managed User logins", () => {
+    expect(operatorProblem("alice,bob")).toBeUndefined();
+    expect(operatorProblem("alice_acme,Bob-2")).toBeUndefined();
+  });
+
+  test.each([
+    ["a,", "empty entry"],
+    [",a", "empty entry"],
+    ["a,,b", "empty entry"],
+    ["a, b", "spaces"],
+    ["alice bob", "spaces"],
+    [" alice", "spaces"],
+    ["alice\nbob", "spaces"],
+    ["alice,your-github-login", "placeholder"],
+    ["alice,EDIT-THIS", "placeholder"],
+    ["alice,b.o", "not a GitHub login"],
+  ])("rejects %j (%s)", (operator, expected) => {
+    expect(operatorProblem(operator)).toContain(expected);
   });
 });
 

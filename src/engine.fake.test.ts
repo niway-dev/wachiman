@@ -1116,13 +1116,13 @@ describe("the on-demand answer reports its cost", () => {
         throw new Error(`unexpected gh call: ${line}`);
       },
       provider,
-      config: explicitConfig({ WACHIMAN_OPERATOR: "boss" }),
+      config: explicitConfig({ WACHIMAN_OPERATOR: "boss,Second" }),
       repoDir: mkdtempSync(join(tmpdir(), "head-")),
       costs,
       log: () => {},
       warn: () => {},
     };
-    await comment(deps, "o/r", 7, "/wachiman why is this here?", "boss");
+    await comment(deps, "o/r", 7, "/wachiman why is this here?", "second");
     expect(posted[0]).toContain("effort high · on-demand · 50 in / 60 out / 7.0k cache read / 800 cache write · $0.07</sub>");
     expect(costs).toMatchObject([{ operation: "on-demand", label: "question", usage, costUsd: 0.07, pr: 7, repo: "o/r" }]);
   });

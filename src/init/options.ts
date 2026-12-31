@@ -97,7 +97,7 @@ export const DEFAULT_WORKFLOW_REF: string | undefined = "v1";
 export const DEFAULT_WORKFLOW_PATH = ".github/workflows/wachiman-review.yml";
 const WORKFLOWS_DIR = ".github/workflows/";
 
-const OPERATOR = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+const OPERATOR = /^[A-Za-z0-9](?:[A-Za-z0-9_]|-(?=[A-Za-z0-9_])){0,38}$/;
 const TAG = /^(?:v\d+(?:\.\d+\.\d+)?|[0-9a-f]{40})$/;
 const BETA_TAG = /^v\d+\.\d+\.\d+-beta\.\d+$/;
 /** Scheme, host, port and path only: nothing that can end the quoted YAML string or start a GitHub `${{ }}` expression. */
@@ -111,11 +111,40 @@ const GITHUB_ONLY_FLAGS = [
 
 export const initModes: readonly InitMode[] = ["github", "local", "both"];
 
-/** Why `login` cannot be the operator, or undefined when it can. */
-export function operatorProblem(login: string): string | undefined {
-  return OPERATOR.test(login)
-    ? undefined
-    : `--operator "${login}" is not a GitHub login: 1 to 39 letters, digits or single dashes, starting and ending with a letter or digit.`;
+/** Why `operator` cannot be the operator list, or undefined when it can. */
+export function operatorProblem(operator: string): string | undefined {
+  if (operator.trim() === "") {
+    return "--operator is empty: give one GitHub login or comma-separated logins with no spaces (for example alice or alice,bob).";
+  }
+  if (/[\r\n]/.test(operator)) return `--operator "${operator}" contains a line break; give GitHub logins separated by commas.`;
+  for (const part of operator.split(",")) {
+    const login = part.trim();
+    if (login === "") {
+      return `--operator "${operator}" has an empty login between commas: give one GitHub login or comma-separated logins with no spaces (for example alice or alice,bob).`;
+    }
+    const lower = login.toLowerCase();
+    if (lower.startsWith("edit") || lower === "your-github-login") {
+      return `--operator "${login}" is still the template placeholder; set it to your GitHub login or comma-separated logins.`;
+    }
+    if (!OPERATOR.test(login)) {
+      return `--operator "${login}" is not a GitHub login: 1 to 39 letters, digits, underscores or single dashes, starting with a letter or digit.`;
+    }
+  }
+  return undefined;
+}
+
+/** The validated operator list in the compact form written to the caller workflow, deduplicated without regard to case. */
+export function normaliseOperator(operator: string): string {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const part of operator.split(",")) {
+    const login = part.trim();
+    const key = login.toLowerCase();
+    if (login === "" || seen.has(key)) continue;
+    seen.add(key);
+    out.push(login);
+  }
+  return out.join(",");
 }
 
 /** Why `tag` cannot be written, or undefined when it can. */
@@ -257,10 +286,11 @@ export function resolveInitOptions(
 
   if (flags.operator === undefined)
     return fail(
-      `init --mode ${mode} needs --operator <github login> when it cannot ask: the one person whose /wachiman comments start a run.`,
+      `init --mode ${mode} needs --operator <github login> when it cannot ask: one GitHub login whose /wachiman comments start a run, or a comma-separated list of logins with no spaces.`,
     );
   const operatorError = operatorProblem(flags.operator);
   if (operatorError) return fail(operatorError);
+  const operator = normaliseOperator(flags.operator);
 
   let tag = flags.version;
   if (tag === undefined) {
@@ -285,7 +315,7 @@ export function resolveInitOptions(
     options: {
       mode,
       github: {
-        operator: flags.operator,
+        operator,
         tag,
         path: path.path,
         ...(ledger.ledgerUrl !== undefined ? { ledgerUrl: ledger.ledgerUrl } : {}),

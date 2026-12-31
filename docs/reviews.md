@@ -23,8 +23,9 @@ approves, never requests changes and never blocks a merge, including when a find
 
 Rules that apply to all of them:
 
-- **Only the operator can start a run by comment.** The operator is the one GitHub login you set
-  as `operator` in the caller workflow. A comment from anyone else does nothing.
+- **Only an operator can start a run by comment.** The operators are the GitHub logins you set
+  as `operator` in the caller workflow, one login or a comma-separated list with no spaces
+  (`alice,bob`). A comment from anyone else does nothing.
 - **The automatic review skips** draft pull requests, pull requests from forks, Dependabot's pull
   requests and head branches that start with a skipped prefix (default `release-please--`).
   These checks apply only to the automatic review. A comment from the operator also works on a
@@ -39,8 +40,10 @@ Rules that apply to all of them:
   asks for a walkthrough of the change.
 - **A custom `mention` adds a word.** With `mention: /reviewbot`, both `/reviewbot review` and
   `/wachiman review` start a run: the workflow and the engine accept the same words.
-- **A new comment cancels an unfinished one.** Two on-demand runs on the same pull request do
-  not run side by side: starting the second cancels the first if it is still running.
+- **A new review comment cancels an unfinished review.** Two on-demand review runs on the same
+  pull request do not run side by side: an operator's new `review` comment cancels the previous
+  operator review if it is still running. Questions (from operators or collaborators) stay in a
+  non-cancelling group, so they never cancel a review.
 - **First install.** The pull request that adds the caller file gets only the automatic review.
   Commands become available once the caller file is on the default branch, including on existing
   open pull requests. See [install.md](install.md).
@@ -430,9 +433,9 @@ Each inline finding is a normal review thread. You can reply to it, and Wachiman
 
 **Without a push: a thread-reply run.** The caller listens to `pull_request_review_comment`
 (created) as well as `pull_request` and `issue_comment` ([thread replies](features/thread-replies.md)).
-When **you** (the `operator`) reply in a thread, a short job starts:
+When an operator (any login in the `operator` list) replies in a thread, a short job starts:
 
-- It starts only for the operator's reply, on a head in the same repository, never for a bot. A
+- It starts only for an operator's reply, on a head in the same repository, never for a bot. A
   collaborator's or a stranger's reply starts nothing, and the Actions list shows the job skipped.
   (Their replies are still read inside runs you start.)
 - It acts only when the head was **already reviewed**. If you reply seconds after a push, the
@@ -510,7 +513,7 @@ answered as a question:
   sections (what it does, how it is built, what it connects to, open findings, what was not
   covered).
 
-- **Only the operator asks by default.** With `WACHIMAN_ASKERS=write` a collaborator may ask
+- **Only an operator asks by default.** With `WACHIMAN_ASKERS=write` a collaborator may ask
   too, but only a question, never `review`. GitHub must report that person as `admin`, `maintain` or
   `write` on the repository; the engine checks this on each question and does not trust the
   comment's `author_association`. A refused collaborator gets no comment, only a line in the job log.

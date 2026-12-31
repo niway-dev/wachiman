@@ -19,13 +19,14 @@ keeps the rules behind it.
 ## How it works
 
 1. The `threads` job of `review.yml` starts on a new review comment. It runs for a reply written by
-   the operator, and for a comment that begins with the mention (`/wachi`, `/wachiman`, `@claude`) from the
-   operator or, with `askers: write`, from a collaborator. A bot comment, or a head from a fork,
-   never starts it.
+   an operator (any login in the comma-separated `operator` list), and for a comment that begins
+   with the mention (`/wachi`, `/wachiman`, `@claude`) from an operator or, with `askers: write`,
+   from a collaborator. A bot comment, or a head from a fork, never starts it.
 2. `routeMode` in `src/cli.ts` sends a mention-prefixed question to the question path. Any other
    comment runs `threadReplies` in `src/engine.ts`.
-3. `threadReplies` makes no model call unless the operator login matches, and unless the last
-   reviewed commit is the head. If the head moved, the review of that push answers the replies.
+3. `threadReplies` makes no model call unless the author's login is one of the `operator` logins
+   (exact, case-insensitive membership), and unless the last reviewed commit is the head. If the
+   head moved, the review of that push answers the replies.
 4. `pendingThreads` picks the threads to answer: unresolved threads Wachiman opened, whose latest
    comment is from OWNER, MEMBER or COLLABORATOR, and that hold fewer than two Wachiman replies.
 5. One model call answers all of them. It sees each thread's latest reply and the numbered code
@@ -43,15 +44,16 @@ keeps the rules behind it.
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
 | --- | --- | --- | --- | --- |
 | `threads_budget_usd` (workflow input, `WACHIMAN_THREADS_BUDGET_USD`) | 0.25 | Input sets the variable; the default applies when unset | Caps the one model call of a thread run. The room left under the pull request's ceiling also caps it | Thread runs are priced per reply, not per call |
-| `askers` | `operator` | Workflow input, shared with questions | `write` lets collaborators start a mention-prefixed comment in a thread. A plain reply still starts a run only for the operator | No caller needs anyone but the operator to ask |
+| `askers` | `operator` | Workflow input, shared with questions | `write` lets collaborators start a mention-prefixed comment in a thread. A plain reply still starts a run only for an operator (any login in the comma-separated `operator` list) | No caller needs anyone but the operator to ask |
 
 ## Contracts
 
 - **Replies from people with access only:** the model reads replies from OWNER, MEMBER and
   COLLABORATOR only. A stranger's reply on a public repository never reaches the model
   (`openBotThreads`). Other bots' comments are never read.
-- **The operator starts a run:** a reply starts a thread run only when the operator wrote it. The
-  engine checks the same login before it reads anything.
+- **An operator starts a run:** a reply starts a thread run only when one of the logins in the
+  comma-separated `operator` list wrote it. The engine checks the same login list before it reads
+  anything.
 - **Only threads the engine handed over:** a reply for a comment id the model made up is dropped,
   and each thread gets at most one reply per run.
 - **Never resolve:** no code path in `src/` calls a resolve mutation. The thread stays open for the
@@ -80,7 +82,8 @@ keeps the rules behind it.
   round (two agents can still alternate across pushes); a counter in Wachiman's marker (it drifts
   when a run is cancelled between the reply and the marker). *Reopen when:* real recurrences go
   unanswered after the cap; then reset the count when the thread's lines change.
-- **Only the operator's reply starts a run.** On a public repository, a reply from anyone else would
+- **Only an operator's reply starts a run.** `operator` accepts one GitHub login or a
+  comma-separated list with no spaces, each matched exactly. On a public repository, a reply from anyone else would
   spend the owner's key. *Rejected:* any commenter (a stranger could spend the key); collaborators'
   replies are read inside runs the operator starts. *Reopen when:* a team needs collaborator replies
   answered without the operator present; that needs its own trust decision.

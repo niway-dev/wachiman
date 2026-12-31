@@ -40,7 +40,7 @@ on:
   workflow_call:
     inputs:
       operator:
-        description: GitHub login allowed to start on-demand runs by comment
+        description: GitHub login, or a comma-separated list of logins with no spaces (alice or alice,bob), allowed to start on-demand runs by comment
         type: string
         required: true
       mention:
@@ -338,12 +338,18 @@ jobs:
         env:
           OPERATOR: ${{ inputs.operator }}
         run: |
-          op="${OPERATOR//[[:space:]]/}"
-          lower="${op,,}"
-          if [ -z "$op" ] || [[ "$lower" == edit* ]] || [ "$lower" = "your-github-login" ]; then
-            echo "::error title=operator is not set::The workflow input 'operator' is empty or still a template placeholder ('$op'). Set it to your GitHub login in the caller workflow. A placeholder can be registered by anyone and would make them the operator."
+          if [[ "$OPERATOR" == *$'\n'* ]] || ! [[ "$OPERATOR" =~ ^[A-Za-z0-9_-]+(,[A-Za-z0-9_-]+)*$ ]]; then
+            echo "::error title=operator is not set::The workflow input 'operator' must be one GitHub login or a comma-separated list of logins with no spaces (for example alice or alice,bob), not empty or a template placeholder ('$OPERATOR'). Set it to your GitHub login in the caller workflow."
             exit 1
           fi
+          IFS=',' read -r -a ops <<< "$OPERATOR"
+          for op in "${ops[@]}"; do
+            lower="${op,,}"
+            if [[ "$lower" == edit* ]] || [ "$lower" = "your-github-login" ]; then
+              echo "::error title=operator is not set::The workflow input 'operator' is still a template placeholder ('$op'). Set it to your GitHub login in the caller workflow. A placeholder can be registered by anyone and would make them the operator."
+              exit 1
+            fi
+          done
 
       - name: Skip branches that are not reviewed
         id: gate
@@ -614,11 +620,11 @@ jobs:
     if: |
       github.event_name == 'pull_request_review_comment' &&
       github.event.comment.user.type != 'Bot' &&
-      ((github.event.comment.user.login == inputs.operator && github.event.comment.in_reply_to_id) ||
+      ((contains(format(',{0},', inputs.operator), format(',{0},', github.event.comment.user.login)) && github.event.comment.in_reply_to_id) ||
        ((startsWith(github.event.comment.body, inputs.mention) ||
          startsWith(github.event.comment.body, '/wachi') ||
          startsWith(github.event.comment.body, '@claude')) &&
-        (github.event.comment.user.login == inputs.operator ||
+        (contains(format(',{0},', inputs.operator), format(',{0},', github.event.comment.user.login)) ||
          (inputs.askers == 'write' &&
           contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))))) &&
       github.event.pull_request.head.repo.full_name == github.repository
@@ -641,12 +647,18 @@ jobs:
         env:
           OPERATOR: ${{ inputs.operator }}
         run: |
-          op="${OPERATOR//[[:space:]]/}"
-          lower="${op,,}"
-          if [ -z "$op" ] || [[ "$lower" == edit* ]] || [ "$lower" = "your-github-login" ]; then
-            echo "::error title=operator is not set::The workflow input 'operator' is empty or still a template placeholder ('$op'). Set it to your GitHub login in the caller workflow. A placeholder can be registered by anyone and would make them the operator."
+          if [[ "$OPERATOR" == *$'\n'* ]] || ! [[ "$OPERATOR" =~ ^[A-Za-z0-9_-]+(,[A-Za-z0-9_-]+)*$ ]]; then
+            echo "::error title=operator is not set::The workflow input 'operator' must be one GitHub login or a comma-separated list of logins with no spaces (for example alice or alice,bob), not empty or a template placeholder ('$OPERATOR'). Set it to your GitHub login in the caller workflow."
             exit 1
           fi
+          IFS=',' read -r -a ops <<< "$OPERATOR"
+          for op in "${ops[@]}"; do
+            lower="${op,,}"
+            if [[ "$lower" == edit* ]] || [ "$lower" = "your-github-login" ]; then
+              echo "::error title=operator is not set::The workflow input 'operator' is still a template placeholder ('$op'). Set it to your GitHub login in the caller workflow. A placeholder can be registered by anyone and would make them the operator."
+              exit 1
+            fi
+          done
 
       # The head is data, as in the `review` job: it goes into `head/`.
       - name: Checkout the pull request head
@@ -754,7 +766,7 @@ jobs:
     if: |
       github.event_name == 'issue_comment' &&
       github.event.issue.pull_request &&
-      (github.event.comment.user.login == inputs.operator ||
+      (contains(format(',{0},', inputs.operator), format(',{0},', github.event.comment.user.login)) ||
        (github.event.comment.user.type != 'Bot' &&
         inputs.askers == 'write' &&
         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
@@ -766,12 +778,12 @@ jobs:
        contains(github.event.comment.body, '@claude'))
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 30 # batches run one after another
-    # The operator's runs keep the group they always had and cancel one another. A collaborator's
-    # question gets its own group that never cancels, so it cannot cancel the operator's review of
-    # the same pull request.
+    # An operator's `review` comment keeps the group it always had and cancels the previous operator
+    # review of the same pull request. Operator questions and collaborators' questions get their own
+    # group that never cancels, so a question cannot cancel a review.
     concurrency:
-      group: wachiman-review-on-demand-${{ github.event.issue.number }}${{ github.event.comment.user.login != inputs.operator && '-ask' || '' }}
-      cancel-in-progress: ${{ github.event.comment.user.login == inputs.operator }}
+      group: wachiman-review-on-demand-${{ github.event.issue.number }}${{ !(contains(format(',{0},', inputs.operator), format(',{0},', github.event.comment.user.login)) && contains(github.event.comment.body, 'review')) && '-ask' || '' }}
+      cancel-in-progress: ${{ contains(format(',{0},', inputs.operator), format(',{0},', github.event.comment.user.login)) && contains(github.event.comment.body, 'review') }}
     permissions:
       contents: read
       pull-requests: write
@@ -782,12 +794,18 @@ jobs:
         env:
           OPERATOR: ${{ inputs.operator }}
         run: |
-          op="${OPERATOR//[[:space:]]/}"
-          lower="${op,,}"
-          if [ -z "$op" ] || [[ "$lower" == edit* ]] || [ "$lower" = "your-github-login" ]; then
-            echo "::error title=operator is not set::The workflow input 'operator' is empty or still a template placeholder ('$op'). Set it to your GitHub login in the caller workflow. A placeholder can be registered by anyone and would make them the operator."
+          if [[ "$OPERATOR" == *$'\n'* ]] || ! [[ "$OPERATOR" =~ ^[A-Za-z0-9_-]+(,[A-Za-z0-9_-]+)*$ ]]; then
+            echo "::error title=operator is not set::The workflow input 'operator' must be one GitHub login or a comma-separated list of logins with no spaces (for example alice or alice,bob), not empty or a template placeholder ('$OPERATOR'). Set it to your GitHub login in the caller workflow."
             exit 1
           fi
+          IFS=',' read -r -a ops <<< "$OPERATOR"
+          for op in "${ops[@]}"; do
+            lower="${op,,}"
+            if [[ "$lower" == edit* ]] || [ "$lower" = "your-github-login" ]; then
+              echo "::error title=operator is not set::The workflow input 'operator' is still a template placeholder ('$op'). Set it to your GitHub login in the caller workflow. A placeholder can be registered by anyone and would make them the operator."
+              exit 1
+            fi
+          done
 
       # `issue_comment` carries no head repository, so check it before anything reads the
       # head: on a fork's pull request the job stops instead of running its code with the key.

@@ -141,6 +141,12 @@ describe("init --mode github without --dry-run", () => {
     expect(readdirSync(join(w.repo, ".github", "workflows"))).toEqual(["wachiman-review.yml"]);
   });
 
+  test("writes comma-separated operators compactly, deduplicated without case", async () => {
+    const w = world();
+    expect(await init(w, ["--mode", "github", "--operator", "alice, Bob, ALICE"])).toBe(0);
+    expect(readFileSync(w.target, "utf8")).toContain('      operator: "alice,Bob"\n');
+  });
+
   test("--version and --path are honoured", async () => {
     const w = world();
     expect(await init(w, ["--mode", "github", "--operator", "me", "--version", "v2.0.1", "--path", ".github/workflows/review.yaml"])).toBe(

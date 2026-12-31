@@ -3,7 +3,7 @@ import { parseFlags } from "../flags";
 import type { RawInitFlags } from "./options";
 
 export const initUsage =
-  "wachiman init [--mode github|local|both] [--project-kind monorepo|single] [--prompt <file> [--prompt-runs instead|beside]] [--operator <login>] [--version <tag>] [--path <file>] [--ledger <url>] [--force] [--dry-run] [--pr-template | --no-pr-template] [--no-agent-pointer] [--yes] [--json] [--repo-dir <dir>]";
+  "wachiman init [--mode github|local|both] [--project-kind monorepo|single] [--prompt <file> [--prompt-runs instead|beside]] [--operator <login[,login...]>] [--version <tag>] [--path <file>] [--ledger <url>] [--force] [--dry-run] [--pr-template | --no-pr-template] [--no-agent-pointer] [--yes] [--json] [--repo-dir <dir>]";
 
 /** The arguments after `init` (`--repo-dir` is already taken out and arrives as `repoDir`). Pure; an unknown flag is a usage error. */
 export function parseInitFlags(argv: string[], repoDir: string): RawInitFlags {

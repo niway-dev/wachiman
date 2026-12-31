@@ -423,6 +423,30 @@ describe("runPrTemplateWorkflow", () => {
     expect(runPrTemplateWorkflow(commentEnv, okIo.io, { run: ok.run })).toBe(0);
     expect(ok.state.editedBodies).toHaveLength(1);
 
+    // A second login in a comma-separated operator list works, case-insensitively.
+    const second = fakeRunner({ body: OUT_OF_ORDER_BODY });
+    const secondIo = makeIo();
+    expect(
+      runPrTemplateWorkflow(
+        { ...commentEnv, WACHIMAN_OPERATOR: "csdev19,Second", WACHIMAN_COMMENT_AUTHOR: "SECOND" },
+        secondIo.io,
+        { run: second.run },
+      ),
+    ).toBe(0);
+    expect(second.state.editedBodies).toHaveLength(1);
+
+    // A substring of an operator login is not an operator.
+    const substring = fakeRunner({ body: OUT_OF_ORDER_BODY });
+    const substringIo = makeIo();
+    expect(
+      runPrTemplateWorkflow(
+        { ...commentEnv, WACHIMAN_OPERATOR: "csdev19,bobby", WACHIMAN_COMMENT_AUTHOR: "bob" },
+        substringIo.io,
+        { run: substring.run },
+      ),
+    ).toBe(0);
+    expect(substring.state.commands).toEqual([]);
+
     // Non-operator ignored
     const other = fakeRunner({ body: OUT_OF_ORDER_BODY });
     const otherIo = makeIo();

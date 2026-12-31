@@ -1012,18 +1012,62 @@ export function loadConfig(
 
 /** Template values that look like a login but belong to nobody the consumer chose. */
 const PLACEHOLDER_OPERATORS = ["your-github-login"];
+/** Characters a GitHub login (or an Enterprise Managed User login) may contain in `operator`. */
+const OPERATOR_LOGIN = /^[A-Za-z0-9_-]+$/;
+
+const isPlaceholderOperator = (login: string) => {
+  const lower = login.toLowerCase();
+  return lower.startsWith("edit") || PLACEHOLDER_OPERATORS.includes(lower);
+};
 
 /**
- * Why `operator` cannot be trusted as the operator's login, or undefined when it can. The
+ * The GitHub logins in the comma-separated `operator` list, trimmed and deduplicated without regard
+ * to case (the first spelling wins). Empty, malformed or placeholder input yields `[]`.
+ */
+export function parseOperators(operator: string | undefined): string[] {
+  if (operator === undefined) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const part of operator.split(",")) {
+    const login = part.trim();
+    if (login === "" || !OPERATOR_LOGIN.test(login) || isPlaceholderOperator(login)) return [];
+    const key = login.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(login);
+  }
+  return out;
+}
+
+/** Whether `login` is one of the exact, case-insensitive logins in `operator`; never a substring match. */
+export function isOperator(login: string | undefined, operator: string | undefined): boolean {
+  const candidate = (login ?? "").trim();
+  if (candidate === "") return false;
+  const lower = candidate.toLowerCase();
+  return parseOperators(operator).some((entry) => entry.toLowerCase() === lower);
+}
+
+/**
+ * Why `operator` cannot be trusted as the operator's login list, or undefined when it can. The
  * templates ship placeholders that are valid, possibly registrable logins: whoever registered one
- * would become the operator of every repository that forgot to edit it.
+ * would become an operator of every repository that forgot to edit it.
  */
 export function operatorProblem(operator: string | undefined): string | undefined {
-  const login = (operator ?? "").trim();
-  if (login === "") return "The operator login is empty. Set `operator` (WACHIMAN_OPERATOR) to your GitHub login.";
-  const lower = login.toLowerCase();
-  if (lower.startsWith("edit") || PLACEHOLDER_OPERATORS.includes(lower)) {
-    return `The operator login is still the template placeholder "${login}". Set \`operator\` (WACHIMAN_OPERATOR) to your GitHub login.`;
+  const raw = operator ?? "";
+  if (raw.trim() === "") return "The operator login is empty. Set `operator` (WACHIMAN_OPERATOR) to your GitHub login.";
+  if (/\s/.test(raw)) {
+    return `The operator login must not contain whitespace (spaces, tabs or newlines); use GitHub logins separated by commas with no spaces, got "${raw}". Set \`operator\` (WACHIMAN_OPERATOR) to your GitHub login or comma-separated logins.`;
+  }
+  for (const login of raw.split(",")) {
+    if (login === "") {
+      return `The operator login has an empty entry between commas in "${raw}". Set \`operator\` (WACHIMAN_OPERATOR) to one or more comma-separated GitHub logins.`;
+    }
+    if (isPlaceholderOperator(login)) {
+      return `The operator login is still the template placeholder "${login}". Set \`operator\` (WACHIMAN_OPERATOR) to your GitHub login.`;
+    }
+    if (!OPERATOR_LOGIN.test(login)) {
+      return `The operator login "${login}" is not a GitHub login: use letters, digits, underscores or hyphens, separated by commas with no spaces.`;
+    }
   }
   return undefined;
 }

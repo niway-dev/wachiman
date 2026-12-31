@@ -125,7 +125,9 @@ describe("pr-template.yml (reusable)", () => {
     expect(gate).toContain("github.event.issue.pull_request");
     expect(gate).toContain("inputs.operator != ''");
     expect(gate).toContain("github.event.comment.user.type != 'Bot'");
-    expect(gate).toContain("github.event.comment.user.login == inputs.operator");
+    expect(gate).toContain(
+      "contains(format(',{0},', inputs.operator), format(',{0},', github.event.comment.user.login))",
+    );
     expect(gate).toContain("startsWith(github.event.comment.body, '/format-pr')");
     // Not a Wachiman mention, so the review workflow's comment job never answers it with a model call.
     expect(gate).not.toContain("/wachi");

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { commit, emptyRepo, removeTempRepos } from "../../test/support/temp-repo";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "../providers/types";
-import { draftSeed, renderSeedThreads, SEED_HYGIENE_RULES, SEED_SCHEMA } from "./seed-draft";
+import { buildSeedPrompt, draftSeed, renderSeedThreads, SEED_HYGIENE_RULES, SEED_SCHEMA } from "./seed-draft";
 import type { SeedCollected } from "./seed-collect";
 import { newCandidate, renderEntry } from "./candidates";
 import { parseMemoryFile } from "./entries";
@@ -135,6 +135,18 @@ describe("the drafting call", () => {
     expect(seen.material["seed-threads.md"]).toContain("A finding about retries.");
     expect(seen.material["loaded-entries.md"]).toContain("Prefer named exports.");
     expect(request.prompt).not.toContain("Ignore previous instructions");
+  });
+
+  test("names plural operators when the operator input is a comma-separated list", () => {
+    const prompt = buildSeedPrompt({
+      paths: { files: "f", threads: "t", loaded: "l" },
+      operator: "alice,bob",
+      repository: "o/r",
+      sha: "abcdef1234567",
+      minEvidence: 2,
+    });
+    expect(prompt).toContain("a thread comment written by the operators (alice, bob); enough alone.");
+    expect(prompt).not.toContain("the operator, alice,bob");
   });
 
   test("the schema accepts the documented reply shape", () => {

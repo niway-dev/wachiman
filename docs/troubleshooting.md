@@ -23,7 +23,7 @@ spent on calls that finished before it.
    | Green, but the later steps are skipped | The branch matched `skip_branch_prefixes`, or a newer push arrived during the push wait: the log says "A newer push (…) arrived during the wait", and the queued run reviews the newest head. See the same section. |
    | Red | A step failed. Open it and match its last line against the sections below. |
    | Green, but nothing on the pull request | The engine decided there was nothing to do, or the comment was not a command. See [My command did nothing](#my-command-did-nothing). |
-   | Cancelled | A newer run of the same kind replaced it before it started (GitHub keeps one pending run per pull request), a newer on-demand run replaced it, or it hit the 30-minute limit. See [Cancelled and timed-out runs](#cancelled-and-timed-out-runs). |
+   | Cancelled | A newer run of the same kind replaced it before it started (GitHub keeps one pending run per pull request), a newer operator `review` comment replaced an on-demand review, or it hit the 30-minute limit. See [Cancelled and timed-out runs](#cancelled-and-timed-out-runs). |
 
 3. **Find the engine version.** The step "Record the engine version" writes
    `Engine niway-dev/wachiman@<sha>, run from engine/ ...` into the job summary. That is the exact
@@ -47,7 +47,7 @@ spent on calls that finished before it.
 | `Wachiman review` skipped: the actor is `dependabot[bot]` | Dependabot pull requests are skipped so they cost nothing. | Comment `/wachiman review` if you want one reviewed. The comment path has no Dependabot check. |
 | `Wachiman review` is green, the later steps are skipped, and the log says `Branch <name> matches skipped prefix <prefix>; not reviewing.` | The head branch starts with one of `skip_branch_prefixes` (default `release-please--`). The prefix list applies to the automatic job only. | Change `skip_branch_prefixes`, or comment `/wachiman review`. |
 | `Wachiman review` is green, the later steps are skipped, and the log says `A newer push (<sha>) arrived during the wait` | A push landed while this run waited `push_debounce_seconds`. The run stopped before any model call, so it spent nothing. | Nothing: the run queued for the newer push reviews the newest head. |
-| `Wachiman on demand` skipped on a comment | One of the gate conditions failed: the comment is on an issue and not a pull request, the author is not `operator`, or the body contains none of the mention, `/wachi` or `@claude`. | See [My command did nothing](#my-command-did-nothing). |
+| `Wachiman on demand` skipped on a comment | One of the gate conditions failed: the comment is on an issue and not a pull request, the author is not one of the logins in `operator`, or the body contains none of the mention, `/wachi` or `@claude`. | See [My command did nothing](#my-command-did-nothing). |
 | Your first `/wachiman review` does nothing in the pull request that installed the workflow | GitHub runs `issue_comment` workflows from the default branch, which has no caller file yet. | Merge first. Only the automatic review runs in the installing pull request. |
 
 ## My command did nothing
@@ -56,10 +56,12 @@ A comment goes through two checks. The workflow gate decides whether the job sta
 parser then decides what the comment means. A comment can pass the first and fail the second, which
 leaves a green job with nothing posted.
 
-**1. Who may command.** Only the one GitHub login set as `operator` in your caller file. A
-maintainer, an organisation owner or another collaborator is not the operator, so their comment
-skips the job without a message. The engine compares the login without regard to case. If the job
-starts and the author differs, the engine prints `Comment by <author>, not the operator <operator>; nothing to do.` and exits 0.
+**1. Who may command.** Only the GitHub logins set as `operator` in your caller file: one login,
+or a comma-separated list with no spaces (`alice,bob`). Each login is compared exactly and without
+regard to case; a substring or a different login is not an operator. A maintainer, an organisation
+owner or another collaborator not listed there is not an operator, so their comment skips the job
+without a message. If the job starts and the author is not in the list, the engine prints
+`Comment by <author>, not the operator <operator>; nothing to do.` and exits 0.
 
 **2. The workflow gate.** The job starts when the comment body contains your `mention` (default
 `/wachiman`), `/wachi` or `@claude`, anywhere in the text.
@@ -118,7 +120,7 @@ base commit's `.wachiman.yml` sets [`review.lockfile_check`](configuration.md#th
 
 **7. A reply in a review thread got no answer.** Check, in this order: (a) your caller lists
 `pull_request_review_comment: { types: [created] }` (a caller written before [thread replies](features/thread-replies.md) does not, and
-bumping the pin does not add it, see [upgrading.md](upgrading.md)); (b) you are the `operator`: a
+bumping the pin does not add it, see [upgrading.md](upgrading.md)); (b) you are one of the `operator` logins: a
 reply by anyone else starts a skipped job; (c) the head was reviewed: if you replied within seconds
 of a push, the push's review answers instead, and if that review has not posted, the `Agent thread
 replies` log says `Unreviewed push`; (d) the pull request is under `auto_budget_usd`: at the ceiling
@@ -167,19 +169,24 @@ not trust.
 Both jobs start with a check and fail, red, with this annotation:
 
 ```text
-operator is not set: The workflow input 'operator' is empty or still a template placeholder ('<value>'). Set it to your GitHub login in the caller workflow. ...
+operator is not set: The workflow input 'operator' must be one GitHub login or a comma-separated list of logins with no spaces (for example alice or alice,bob), not empty or a template placeholder ('<value>'). Set it to your GitHub login in the caller workflow. ...
 ```
 
-`operator` is an input under `with:` in the caller file. It is not the secret. Set it to the GitHub
-login of the one person who may start reviews by comment.
+`operator` is an input under `with:` in the caller file. It is not the secret. Set it to one GitHub
+login, or comma-separated GitHub logins with no spaces, for the people who may start reviews by
+comment. Each login may contain letters, digits, `_` or `-` (Enterprise Managed User logins with
+`_` are allowed).
 
-The check refuses an empty value, `your-github-login`, and any value that begins with `edit`
-(compared without regard to case). That is a safety rule, because the template's `EDIT-THIS-github-login`
-is a name anyone could register. It also rejects a real login that starts with `edit`, such as
-`edith`, and no setting overrides it.
+The check refuses an empty value, any whitespace (including spaces around commas), an empty entry
+between commas, `your-github-login`, and any login that begins with `edit` (compared without regard
+to case). That is a safety rule, because the template's `EDIT-THIS-github-login` is a name anyone
+could register. It also rejects a real login that starts with `edit`, such as `edith`, and no
+setting overrides it.
 
 The engine repeats the check with its own messages, which you see when you run the CLI directly:
-`The operator login is empty. ...` and `The operator login is still the template placeholder "<value>". ...`.
+`The operator login is empty. ...`, `The operator login must not contain whitespace...`,
+`The operator login has an empty entry...`, `The operator login "<value>" is not a GitHub login...`
+and `The operator login is still the template placeholder "<value>". ...`.
 
 ## Secrets and credentials
 

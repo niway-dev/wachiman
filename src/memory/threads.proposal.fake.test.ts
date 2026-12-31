@@ -71,7 +71,7 @@ const MEMORY = {
 };
 const HEAD = "head1234567";
 
-function setup(output: unknown, opts: { memoryProposals?: boolean; threads?: RawThread[] } = {}) {
+function setup(output: unknown, opts: { memoryProposals?: boolean; threads?: RawThread[]; operator?: string } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "head-"));
   mkdirSync(join(dir, "src"));
   writeFileSync(join(dir, "src/a.ts"), Array.from({ length: 20 }, (_, i) => `row ${i + 1}`).join("\n"));
@@ -106,7 +106,7 @@ function setup(output: unknown, opts: { memoryProposals?: boolean; threads?: Raw
   };
   const provider = new FakeProvider(output);
   const env: Record<string, string> = {
-    WACHIMAN_OPERATOR: "owner",
+    WACHIMAN_OPERATOR: opts.operator ?? "owner",
     ...(opts.memoryProposals === false ? {} : { WACHIMAN_MEMORY_PROPOSALS: "1" }),
   };
   const deps: Deps = {
@@ -165,6 +165,15 @@ describe("a thread reply that proposes a memory entry", () => {
     expect(JSON.stringify(on.provider.requests[0].outputSchema)).toContain('"holds_while"');
     expect(on.provider.requests[0].prompt).toContain("memory");
     expect(on.provider.requests[0].prompt).toContain("do not review");
+  });
+
+  test("a second login in a comma-separated operator list can have a proposal shown", async () => {
+    const t = setup(output(MEMORY), {
+      operator: "owner,Bob",
+      threads: [thread([FINDING(7), node("Bob", "OWNER", "Please never flag stale dates.")])],
+    });
+    await threadReplies(t.deps, "o/r", 7, "bob");
+    expect(proposalsIn(t.replies[0].body)).toHaveLength(1);
   });
 
   test("a thread whose latest reply is not the operator's gets no proposal: a collaborator cannot propose memory", async () => {
@@ -319,6 +328,9 @@ describe("the remember command is not a question", () => {
     expect(pendingThreads([thread(nodes)], "/wachiman", true, "owner")).toHaveLength(1);
     // The operator is compared without regard to case, as the write job does.
     expect(pendingThreads([thread([FINDING(7), WACHI(800), OWNER("/wachiman remember 4c1e9a2")])], "/wachiman", true, "OWNER")).toEqual([]);
+    // Any exact login in a comma-separated operator list counts; a substring does not.
+    expect(pendingThreads([thread([FINDING(7), WACHI(800), OWNER("/wachiman remember 4c1e9a2")])], "/wachiman", true, "bob,owner")).toEqual([]);
+    expect(pendingThreads([thread([FINDING(7), WACHI(800), OWNER("/wachiman remember 4c1e9a2")])], "/wachiman", true, "bob,owner2")).toHaveLength(1);
     // `comment` does not drop it silently either: it says only the operator may act on it.
     const t = setup(output());
     const warnings: string[] = [];

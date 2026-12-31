@@ -21,7 +21,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { operatorProblem, UsageError } from "../config";
+import { isOperator, operatorProblem, UsageError } from "../config";
 import { CHOICE_FILE, loadCatalog, loadRepoChoice, type Catalog } from "./catalog";
 import { withLockedFromCatalog } from "./check";
 import { DEFAULT_BASE, runCheck, type PrTemplateDeps, type PrTemplateIo } from "./check-run";
@@ -211,7 +211,7 @@ export function runPrTemplateWorkflow(env: Record<string, string | undefined>, i
     const pr = parsePrNumber(env.PR);
 
     if (event === "issue_comment") {
-      const operator = (env.WACHIMAN_OPERATOR ?? "").trim();
+      const operator = env.WACHIMAN_OPERATOR ?? "";
       const opErr = operatorProblem(operator);
       if (opErr) throw new UsageError(opErr);
 
@@ -221,7 +221,7 @@ export function runPrTemplateWorkflow(env: Record<string, string | undefined>, i
         io.stdout(`${PREFIX}: ignoring bot comment by ${author || "unknown"}.\n`);
         return 0;
       }
-      if (!author || author.toLowerCase() !== operator.toLowerCase()) {
+      if (!author || !isOperator(author, operator)) {
         io.stdout(`${PREFIX}: comment by ${author || "unknown"}, not operator ${operator}; nothing to do.\n`);
         return 0;
       }

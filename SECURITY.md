@@ -85,8 +85,11 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
   setting, retention). The token "can only make model requests", so a leak does not expose the
   account's sign-in, but it can spend the plan's usage until you revoke it. Wachiman never falls back
   from the token to an API key.
-- **Only trusted people can start a run on demand.** Only the operator's `/wachiman` comment (or its `@claude` alias) starts
-  an on-demand run, and only replies from `OWNER`, `MEMBER` or `COLLABORATOR` reach the agent.
+- **Only trusted people can start a run on demand.** Only an operator's `/wachiman` comment (or its `@claude` alias) starts
+  an on-demand run. `operator` may list several GitHub logins, comma-separated with no spaces
+  (`alice,bob`); each is matched exactly and case-insensitively, and every consumer choosing that
+  list is trusting every listed account. Only replies from `OWNER`, `MEMBER` or `COLLABORATOR`
+  reach the agent.
 
 - **Supply chain, and the maintainer.** The ref a consumer names decides which code runs with
   their key. The default is the floating major tag `@v1`: each stable 1.x release, security fixes

@@ -29,8 +29,9 @@ You need:
 - **Permission to add a repository secret and a workflow file.** Creating repository secrets
   usually needs admin access. If your organisation restricts which actions and reusable
   workflows may run, allow `niway-dev/wachiman/.github/workflows/review.yml`.
-- **Your GitHub login**, spelled exactly as on GitHub. It becomes the `operator`: the only person
-  whose comments can start a review on demand.
+- **One or more GitHub logins**, spelled exactly as on GitHub, comma-separated with no spaces
+  (`alice` or `alice,bob`). They become the `operator`: the people whose comments can start a
+  review on demand, reply in threads and approve memory entries.
 - **Pull requests from branches in the same repository.** Fork pull requests are skipped on
   purpose.
 
@@ -67,7 +68,7 @@ full commit SHA). To enroll in a [spend ledger](#optional-enroll-in-a-spend-ledg
 `--ledger https://ledger.example.com`.
 
 On a terminal, `wachiman init` asks for whatever the flags leave out: the review mode and your
-operator login. The workflow ref and the workflow file path are not asked: the ref is `@v1` unless you
+operator login (or comma-separated logins; `--operator alice,bob` works too). The workflow ref and the workflow file path are not asked: the ref is `@v1` unless you
 pass `--version <tag>`, and the path is `.github/workflows/wachiman-review.yml` unless you pass `--path`. It previews the file before it
 writes it. `--dry-run` prints the file and writes nothing; `--force` replaces an existing file
 and keeps a `<file>.bak-<timestamp>` copy. It never commits, pushes or opens the pull request. Copying the file by
@@ -98,10 +99,11 @@ hand, as below, works the same.
    the permission ceiling (`permissions:`). The reusable workflow cannot exceed that ceiling.
    `pull-requests: write` is what lets it post the review; only the comment job requests
    `issues: read`. [configuration.md](configuration.md) lists every other input.
-2. **Set the operator.** Replace `operator: EDIT-THIS-github-login` with your GitHub login (`init
-   --operator` does this for you). The jobs fail with an `operator is not set` error while it is
-   empty or still a placeholder (`EDIT…`, `your-github-login`), because anyone could register a
-   placeholder login and become the operator.
+2. **Set the operator.** Replace `operator: EDIT-THIS-github-login` with your GitHub login, or a
+   comma-separated list with no spaces (`alice,bob`) for several operators (`init --operator` does
+   this for you). The jobs fail with an `operator is not set` error while it is empty, contains
+   whitespace, has an empty entry, or still has a placeholder (`EDIT…`, `your-github-login`),
+   because anyone could register a placeholder login and become an operator.
 3. **Add one secret.** The caller passes both names, so create only the one you have, and edit
    nothing (Settings, Secrets and variables, Actions, **Repository secrets**, or the command
    line). An organisation secret shared with the repository also works. An *environment* secret
@@ -211,7 +213,7 @@ provider's console ([costs.md](costs.md)).
 
 ## Ask for a review
 
-Only the operator's comments count, unless `askers` allows collaborators to ask (see
+Only an operator's comments count, unless `askers` allows collaborators to ask (see
 [Ask a question](reviews.md#ask-a-question)). Comment on the pull request:
 
 | You write | What happens |
@@ -241,8 +243,8 @@ pull request from then on, including ones opened earlier.
   path: `/wachiman review <path>`, or name a mode (`/wachiman review --mode patrol`), which reviews the whole pull request. Replies in finding threads are not processed in the
   unchanged-head case either (next point).
 - **Your reply in a finding's thread gets an answer, with conditions.** The template lists
-  `pull_request_review_comment`, so your reply (only yours, as `operator`) starts a short job that
-  answers the threads waiting for an answer, once the head has been reviewed. A reply that asks a
+  `pull_request_review_comment`, so an operator's reply (any login listed in `operator`) starts a
+  short job that answers the threads waiting for an answer, once the head has been reviewed. A reply that asks a
   question (it starts with the command word and is not `review`) is answered in that thread. A new
   comment in the review panel (not a reply) that asks a question after the command word is answered
   under itself, with the file and line it was written on. Anyone else's comment starts nothing,
@@ -312,7 +314,8 @@ then stays on the previous release). A repository admin can also move it, which 
 
 - The secret `ANTHROPIC_API_KEY` (or `CLAUDE_CODE_OAUTH_TOKEN`, if you review on a subscription)
   exists in the repository (or the organisation, shared with it), and the caller passes it.
-- The operator login is yours, spelled exactly as on GitHub.
+- Every operator login is a real GitHub login, spelled exactly as on GitHub (comma-separated with
+  no spaces when there is more than one).
 - You are not expecting fork reviews: fork pull requests are skipped on purpose.
 - Everyone who can push to the repository is someone you trust with the key. Read
   [SECURITY.md](../SECURITY.md).
@@ -389,9 +392,9 @@ rules it is reviewed under. See [review-policy.md](review-policy.md).
 
 ## Optional: settings
 
-Only `operator` is required. Every other input, with its default, type and the environment
-setting it becomes, is in [configuration.md](configuration.md#inputs); that page is the only place
-the inputs are listed. The ones people change first are `mention` (the command word), the budgets
+Only `operator` is required; it takes one GitHub login or a comma-separated list with no spaces.
+Every other input, with its default, type and the environment setting it becomes, is in
+[configuration.md](configuration.md#inputs); that page is the only place the inputs are listed. The ones people change first are `mention` (the command word), the budgets
 (`budget_usd`, `auto_budget_usd`, `batch_budget_usd`, `answer_budget_usd`), `skip_branch_prefixes` and
 `review_on_push`. `askers` (default `operator`) lets collaborators with write access ask questions,
 with `ask_ceiling_usd` (default `3`) as the most their questions may spend on one pull request. The
