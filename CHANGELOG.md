@@ -7,6 +7,14 @@
 > source license. The `LICENSE` file in each release tag says which applies. See the README and
 > [the license rationale](https://github.com/niway-dev/wachiman/blob/main/README.md#why-this-license).
 
+## [2.0.1](https://github.com/niway-dev/wachiman/compare/v2.0.0...v2.0.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **eval:** keep same-size changes in the fixture head ([#614](https://github.com/niway-dev/wachiman/issues/614)) ([7be0c5b](https://github.com/niway-dev/wachiman/commit/7be0c5bd69958442d2783f8a993a78b247af5c79))
+* **memory:** pass injected git runner to repositoryKey ([#583](https://github.com/niway-dev/wachiman/issues/583)) ([2404cae](https://github.com/niway-dev/wachiman/commit/2404caeeddb524316e394e851ecd241679c30bd5))
+
 ## [2.0.0](https://github.com/niway-dev/wachiman/compare/v2.0.0-beta.6...v2.0.0) (2026-12-31)
 
 
