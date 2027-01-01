@@ -125,7 +125,7 @@ function holdsCommit(gh: GhFn, repo: string, sha: string): boolean {
  * root commit; a remote it cannot confirm is a usage error.
  */
 export function githubSlug(repoDir: string, gh: GhFn, git: GitRunner): string {
-  const remote = repositoryKey(repoDir).remote;
+  const remote = repositoryKey(repoDir, git).remote;
   const m = remote ? /^[a-z+]+:\/\/([^/:]+)(?::\d+)?\/([^/]+)\/([^/]+)$/.exec(remote) : null;
   if (!m)
     throw new UsageError(
@@ -433,7 +433,7 @@ export async function runSeedCommand(
   const started = Date.now();
   const gh = deps.gh ?? ghWithin(() => SEED_GH_BUDGET_MS - (Date.now() - started));
   const home = wachimanHome(env);
-  const key = repositoryKey(repoDir).key;
+  const key = repositoryKey(repoDir, git).key;
   const settings = loadMemorySettings(repoDir, (n) => io.stderr(`note: ${n}`));
   const date = (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
   // A job token cannot answer `gh api user`, so Actions takes the login from the workflow input (docs/cli.md).

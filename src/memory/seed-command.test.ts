@@ -5,13 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UsageError } from "../config";
 import type { GhFn } from "../engine";
-import { spawnGit } from "../evidence";
+import { spawnGit, type GitRunner } from "../evidence";
 import { repositoryKey } from "../history/store";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "../providers/types";
 import { commit, emptyRepo, git, removeDirSync, removeTempRepos } from "../../test/support/temp-repo";
 import { newCandidate, renderEntry } from "./candidates";
 import { runMemory } from "./command";
-import { parseSeedArgs, runSeedCommand, type SeedCommandDeps } from "./seed-command";
+import { githubSlug, parseSeedArgs, runSeedCommand, type SeedCommandDeps } from "./seed-command";
 import { readSeedDrafts } from "./seed";
 import { explicitConfig } from "../test-config";
 
@@ -645,5 +645,37 @@ describe("memory seed --write-remote", () => {
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("no valid draft");
     expect(s.provider.requests).toEqual([]);
+  });
+
+  test("githubSlug passes the injected git runner to repositoryKey", () => {
+    const dir = emptyRepo();
+    const calls: string[][] = [];
+    const fakeGit: GitRunner = (args) => {
+      calls.push(args);
+      if (args[0] === "rev-parse") return { status: 0, stdout: `${dir}/.git\n`, stderr: "" };
+      if (args[0] === "remote") return { status: 0, stdout: "https://github.com/acme/widgets.git\n", stderr: "" };
+      return { status: 1, stdout: "", stderr: "" };
+    };
+    expect(githubSlug("/no-such-checkout", () => "acme/widgets\n", fakeGit)).toBe("acme/widgets");
+    expect(calls.map((a) => a[0])).toEqual(["rev-parse", "remote"]);
+  });
+
+  test("runSeedCommand passes the injected git runner to repositoryKey", async () => {
+    const dir = tmpdir();
+    const calls: string[][] = [];
+    const spyGit: GitRunner = (args, opts) => {
+      calls.push(args);
+      return spawnGit(args, opts);
+    };
+    await expect(
+      runSeedCommand(
+        ["--write-remote", join(tmpdir(), "unused.json")],
+        dir,
+        { WACHIMAN_HOME: join(tmpdir(), "unused-home") },
+        { stdout: () => {}, stderr: () => {}, engineVersion: "0.0.0-test" },
+        { git: spyGit },
+      ),
+    ).rejects.toThrow(UsageError);
+    expect(calls.some((a) => a[0] === "rev-parse" && a[1] === "--git-common-dir")).toBe(true);
   });
 });
