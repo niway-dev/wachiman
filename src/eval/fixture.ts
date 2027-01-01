@@ -84,7 +84,9 @@ function commitFixture(dir: string, message: string): string {
   return runFixtureGit(dir, ["rev-parse", "HEAD"]).trim();
 }
 
+/** Empties the index too, so the next `git add` reads every file. Why: docs/features/eval-builder.md, "Gotchas". */
 function clearWorkingTree(dir: string): void {
+  runFixtureGit(dir, ["read-tree", "--empty"]);
   for (const name of readdirSync(dir)) {
     if (name === ".git") continue;
     rmSync(join(dir, name), { recursive: true, force: true });
