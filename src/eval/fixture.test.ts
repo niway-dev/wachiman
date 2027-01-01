@@ -122,9 +122,7 @@ describe("buildZeroLeakFixture", () => {
     }
   });
 
-  // Git skips a file whose stat data matches the index. `git archive` stamps both trees with their commit
-  // time and ext4 reuses inodes, so two commits from the same second can leave nothing that differs.
-  // The `git` on PATH here ignores the inode, so the collision happens on every file system.
+  // The `git` on PATH ignores inodes, so the collision happens on every file system. See docs/features/eval-builder.md, "Gotchas".
   test.skipIf(process.platform === "win32")("records a same-size change between two commits made in the same second", () => {
     const dir = emptyRepo();
     const identity = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"];
