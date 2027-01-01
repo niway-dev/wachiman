@@ -1,7 +1,7 @@
 ---
 title: Eval builder
 description: A local multi-model code-review eval (`wachiman eval`) that mines past repository bugs, runs cached budget-capped review matrices in zero-leak fixtures, judges findings cross-family, and scores Recall, Noise, Guardrail and Cost with a blinded holdout.
-lastVerified: 2026-12-29
+lastVerified: 2027-01-01
 paths:
   - src/eval/
   - skills/wachiman-eval/
@@ -194,6 +194,10 @@ invalid suite/arms/temporal leakage, 130 interrupted with Ctrl-C. Notes and warn
 - **The fingerprint for `eval verdict --finding` is deterministic, not printed by compare.** It is
   the 16-hex digest of `path`, the 10-line bucket (`floor(line / 10)`), `topic` and the normalized
   title, so it stays the same across runs of the same finding in that case.
+- **The fixture empties its index between the two commits.** `git archive` stamps every file with its
+  commit's time, and git skips a file whose time, size and inode match the index. For two commits
+  made in the same second, on a file system that reuses inodes (ext4), a kept index can leave a
+  same-size change out of `fixtureHead`, and the arm then reviews the old code with no error.
 - **`.wachiman/eval/` is a top-level path in the repository.** Repositories with path allowlists or
   push hooks that only allow certain top-level directories may reject `.wachiman`; check the
   repository's path policy before committing a suite. A suite pins commit SHAs, so a rebase or

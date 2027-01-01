@@ -3,7 +3,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UsageError } from "../config";
-import { spawnGit } from "../evidence";
+import { gitEnv, spawnGit } from "../evidence";
 import { commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
 import { buildZeroLeakFixture, resolveCaseCommits } from "./fixture";
 
@@ -117,6 +117,44 @@ describe("buildZeroLeakFixture", () => {
       expect(git(built.dir, "show", `${built.baseSha}:ignored.txt`)).toBe("tracked base\n");
       expect(git(built.dir, "show", `${built.headSha}:ignored.txt`)).toBe("tracked head\n");
       expect(git(built.dir, "ls-files").trim().split("\n")).toContain("ignored.txt");
+    } finally {
+      built.release();
+    }
+  });
+
+  // Git skips a file whose stat data matches the index. `git archive` stamps both trees with their commit
+  // time and ext4 reuses inodes, so two commits from the same second can leave nothing that differs.
+  // The `git` on PATH here ignores the inode, so the collision happens on every file system.
+  test.skipIf(process.platform === "win32")("records a same-size change between two commits made in the same second", () => {
+    const dir = emptyRepo();
+    const identity = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"];
+    const commitAt = (content: string) => {
+      writeFileSync(join(dir, "src.ts"), content);
+      git(dir, "add", "-A");
+      const made = spawnGit(
+        [...identity, "commit", "-q", "-m", content.trim()],
+        { cwd: dir, timeoutMs: 30_000 },
+        { ...gitEnv(), GIT_COMMITTER_DATE: "1700000000 +0000" },
+      );
+      expect(made.status).toBe(0);
+      return git(dir, "rev-parse", "HEAD").trim();
+    };
+    const base = commitAt("const n = 1;\n");
+    const head = commitAt("const n = 2;\n");
+    const bin = emptyRepo();
+    writeFileSync(join(bin, "git"), `#!/bin/sh\nexec "${Bun.which("git")}" -c core.checkStat=minimal -c core.trustctime=false "$@"\n`);
+    chmodSync(join(bin, "git"), 0o755);
+    const path = process.env.PATH;
+    let built: ReturnType<typeof buildZeroLeakFixture>;
+    try {
+      process.env.PATH = `${bin}:${path}`;
+      built = buildZeroLeakFixture(dir, base, head);
+    } finally {
+      process.env.PATH = path;
+    }
+    try {
+      expect(show(built.dir, `${built.baseSha}:src.ts`)).toBe("const n = 1;\n");
+      expect(show(built.dir, `${built.headSha}:src.ts`)).toBe("const n = 2;\n");
     } finally {
       built.release();
     }

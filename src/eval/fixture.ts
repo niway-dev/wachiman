@@ -84,7 +84,13 @@ function commitFixture(dir: string, message: string): string {
   return runFixtureGit(dir, ["rev-parse", "HEAD"]).trim();
 }
 
+/**
+ * Empties the working tree and the index. The index must go too: `git archive` stamps files with the
+ * commit time, so against a kept index a same-size change can look unmodified and `git add` skips it.
+ * Why: docs/features/eval-builder.md, "Gotchas".
+ */
 function clearWorkingTree(dir: string): void {
+  runFixtureGit(dir, ["read-tree", "--empty"]);
   for (const name of readdirSync(dir)) {
     if (name === ".git") continue;
     rmSync(join(dir, name), { recursive: true, force: true });
